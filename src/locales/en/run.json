@@ -242,5 +242,7 @@
     "run.fittedParts.instead": "{count, plural, one {{parts} ran as its fitted version, since it cannot run live here.} other {{parts} ran as their fitted versions, since they cannot run live here.}}",
     "run.fittedParts.part.node": "node {name}",
     "run.fittedParts.part.ownPart": "node {name}’s own part",
-    "run.fittedParts.part.relationship": "relationship {name}"
+    "run.fittedParts.part.relationship": "relationship {name}",
+    "run.constraintsNote": "This model has conditions found at every instant. Every method meets them at each step; Stiff is usually fastest for circuits.",
+    "run.constraintsUseStiff": "Use Stiff"
 }

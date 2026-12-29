@@ -241,6 +241,7 @@
     "canvas.validation.growth.unmarked": "Growth no longer marked as intended",
     "canvas.validation.modelValidation": "Model validation",
     "canvas.validation.noIssues": "This model is structurally valid and ready for a simulation runtime.",
+    "canvas.validation.constraintUnitsDiffer": "{node}'s {state} is found so that its parts sum to zero, but its equation adds {firstQuantity} ({first}) to {secondQuantity} ({second}). Give every part the unit of the balance.",
     "canvas.validation.panelTitle": "{errors, plural, one {# error} other {# errors}} · {warnings, plural, one {# warning} other {# warnings}}",
     "canvas.validation.run": "Run simulation",
     "canvas.validation.runWithErrors": "Run settings (resolve model errors before starting)",
@@ -339,5 +340,6 @@
     "toolstrip.transform": "Transform",
     "toolstrip.undoButtonLabel": "Undo",
     "canvas.subsystem.placeholderTag": "Placeholder",
-    "canvas.subsystem.placeholderTitle": "Placeholder component with no implementation yet; open its card to replace it with its FMU."
+    "canvas.subsystem.placeholderTitle": "Placeholder component with no implementation yet; open its card to replace it with its FMU.",
+    "canvas.label.algebraicState": "Found at every instant so that its parts sum to zero"
 }

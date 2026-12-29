@@ -122,6 +122,8 @@
     "tuning.gradient.exact": "梯度：精确。",
     "tuning.gradient.mixed": "梯度：{count} 个参数中 {exact} 个为精确梯度，其余为差分，因为{reason}。",
     "tuning.gradient.switchesNotLocated": "在 Euler（逐节点）下不定位切换时刻，所以梯度看不到它们；Runge–Kutta 4 给出能看到它们的梯度。",
+    "tuning.gradientReason.constraints": "某些值在每个时刻求得，梯度尚未跟随该求解",
+    "tuning.gradientReason.constraintsUnderStiff": "某些值在每个时刻求得，刚性方法的步不对其求导",
     "tuning.gradientReason.jacobianByDifferences": "刚性方法的雅可比矩阵设为有限差分",
     "tuning.gradientReason.latched": "某个条件被锁存，尚未求导",
     "tuning.gradientReason.methodNotDifferentiated": "模型使用 {method}，其步尚未求导",

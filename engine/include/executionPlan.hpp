@@ -301,6 +301,9 @@ struct NodeProviderOutputBinding {
     // A node with events' discrete output (an FMU's, variability discrete): worked out at the stages, it changes only at the FMU's events,
     // whose jumps the sensitivities do not follow (sensitivities.cpp, modelExchangeDiscrete).
     bool discrete = false;
+    // A version 2 program's output onto an algebraic state (docs/proposals/algebraicConstraints.md, Programs and FMUs): a part of the state's
+    // residual, summed into it wherever the instant system is solved (engine/src/instantSystem.cpp), never a rate and never integrated.
+    bool residual = false;
     bool declaresDependencies = false;
     std::vector<std::string> dependsOn;
     // The state's unit, and the state in words, for a version 2 program's output.
@@ -959,6 +962,13 @@ struct ExecutionPlan {
     bool hasCompiledAbsoluteTolerances = false;
     std::vector<std::pair<EntityId, std::string>> stateAbsoluteToleranceTexts;
     std::unordered_map<EntityId, std::string> stateRingLabels;
+    // The algebraic states (kind "algebraic"), as plan indexes in state order; empty for every model without one.
+    std::vector<std::size_t> constraintStates;
+    // Per node (by id), the parts reaching its algebraic states: its own part and each relationship's term into one, bindings as for a
+    // contribution of that node. Never integrated: each state's parts sum to its residual, which the instant system keeps at zero wherever
+    // stage values are worked out (applyInstantSystem). Held here, not in NodeExecutionPlan, so that the nodes every step reads keep their
+    // size and layout (models without algebraic states run exactly as fast as before).
+    std::unordered_map<EntityId, std::vector<ContributionTask>> residualTasks;
 };
 
 struct EvaluatedContribution {
@@ -966,6 +976,10 @@ struct EvaluatedContribution {
     std::size_t outputStateIndex = 0;
     double value = 0;
 };
+
+// Whether anything is worked out at the instant from the Rate states: nodes with events' outputs at the stages, or an instant system
+// (a ring of them, or algebraic states). False for nearly every model, which then takes none of these paths.
+inline bool hasInstantValues(const ExecutionPlan& plan) noexcept { return !plan.stageValueNodes.empty() || plan.instantSystem != nullptr; }
 
 ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document);
 ExecutionPlan compileExecutionPlan(const ModelSource& source);
@@ -1258,7 +1272,12 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
 void integrateNodeInto(const NodeExecutionPlan& node, const StateValues& synchronizationSnapshot, const EntityValues& liveParameterValues,
                        double simulationTime, double synchronizationStep, ProviderEvaluator* providerEvaluator,
                        const std::vector<ParameterSchedule>& activeSchedules, double synchronizationEndTime, bool timeNode,
-                       const std::vector<double>* stepSharedValues, NodeIntegrationResult& result);
+                       const std::vector<double>* stepSharedValues, NodeIntegrationResult& result,
+                       const std::function<void(double, StateValues&)>* afterSubstep = nullptr);
+// Whether node `index` has blocks of algebraic states of its own, solved again at its substeps (docs/proposals/algebraicConstraints.md, Per
+// method), and the call integrateNodeInto then makes at the start of each substep after the first (solveNodeBlocks): false for nearly every
+// model, which passes none.
+bool solvesAtSubsteps(const ExecutionPlan& plan, std::size_t index);
 // The plan's stepSharedTerms (or any such terms) evaluated from the whole vector `states`, into `values`: what each stands for reads.
 void evaluateSharedTerms(const std::vector<ContributionTask>& terms, const StateValues& states, const EntityValues& liveParameterValues,
                          const std::vector<ParameterSchedule>& activeSchedules, double time, const std::vector<double>* latches,

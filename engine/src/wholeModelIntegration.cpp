@@ -2,6 +2,7 @@
 
 #include "wholeModelIntegration.hpp"
 #include "computeClock.hpp"
+#include "instantSystem.hpp"
 #include "messageArguments.hpp"
 #include <algorithm>
 #include <bit>
@@ -435,9 +436,10 @@ const std::set<std::string>& knownRequirements() {
     // written in chunks (docs/kjtFormat.md), which only a chunked file's prelude lists. The one list: the chunked file's prelude is
     // checked against it too (projectContainer.cpp). equalityTolerance, an = or ≠ with a tolerance of its own (docs/proposals/equalityTolerance.md).
     // fittedParts, a part read as the equations fitted to it rather than its program (docs/proposals/fittedParts.md). fmiModelExchange,
-    // an FMU integrated by Konjugate rather than by itself (docs/proposals/modelExchange.md).
+    // an FMU integrated by Konjugate rather than by itself (docs/proposals/modelExchange.md). algebraicStates, a state found at every instant so
+    // that the sum of its parts is zero (docs/proposals/algebraicConstraints.md).
     static const std::set<std::string> known{"settlingNodePrograms", "resets", "resetCrossings", "relationshipArrays", "chunkedModel", "equalityTolerance", "fittedParts",
-        "fmiModelExchange"};
+        "fmiModelExchange", "algebraicStates"};
     return known;
 }
 
@@ -484,7 +486,7 @@ WholeModelPlan buildWholeModelPlan(const ExecutionPlan& plan, const ProviderEval
             integrated.insert(task.outputStateIndex);
         }
         if (provider) {
-            for (const auto& output : provider->outputs) if (!output.setsValue && !output.stageValue) integrated.insert(output.stateIndex);
+            for (const auto& output : provider->outputs) if (!output.setsValue && !output.stageValue && !output.residual) integrated.insert(output.stateIndex);
         }
         for (const auto local : integrated) {
             compiled.integratedStates.push_back(node.stateIndexes.at(local));
@@ -848,10 +850,57 @@ std::vector<std::vector<std::size_t>> stageReads(const ExecutionPlan& plan, cons
             }
         }
     }
-    // A node with events' output worked out at the stages (NodeProviderOutputBinding::stageValue) is no state of the method's: a term
-    // reading it reads, at the same instant, the states it is worked out from (in its order, stageValueOrder, so the states of the outputs
-    // it reads are already expanded).
-    if (!plan.stageValueNodes.empty()) {
+    // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2) are no states of the method's either: each, and each output of a
+    // node with events in its instant system, reads every state its block's rows read outside it, through the blocks before it.
+    if (plan.instantSystem && plan.instantSystem->implicit) {
+        constexpr auto none = std::numeric_limits<std::size_t>::max();
+        const auto& system = *plan.instantSystem;
+        std::vector<unsigned char> instant(reads.size(), 0);
+        for (const auto& entry : system.entries) instant[entry.state] = 1;
+        std::vector<std::vector<std::size_t>> through(reads.size());
+        for (const auto& block : system.blocks) {
+            std::vector<std::size_t> found;
+            const auto add = [&](std::size_t state) {
+                if (state == none) return;
+                if (!instant[state]) found.push_back(state);
+                else found.insert(found.end(), through[state].begin(), through[state].end());
+            };
+            for (const auto& derivative : block.derivatives) add(derivative.state);
+            for (const auto& [residualNode, task] : block.programParts) {
+                const auto& node = (*system.residualNodes)[residualNode];
+                for (const auto& binding : node.contributions[task].bindings) add(boundState(node, binding));
+            }
+            for (const auto planNode : block.programNodes) {
+                const auto& node = plan.nodes[planNode];
+                for (const auto& binding : node.nodeProvider->bindings) add(boundState(node, binding));
+            }
+            for (const auto entry : block.entries) {
+                const auto& at = system.entries[entry];
+                if (at.implicit) {
+                    // An explicit block of one output, or a ring of them: what its node binds.
+                    continue;
+                }
+                const auto& node = plan.nodes[at.node];
+                const auto& provider = *node.nodeProvider;
+                std::vector<unsigned char> used(provider.bindings.size(), 1);
+                narrow(node.nodeId, provider.outputs[at.output].key, provider.bindings, used);
+                for (std::size_t binding = 0; binding < provider.bindings.size(); ++binding) if (used[binding]) add(boundState(node, provider.bindings[binding]));
+            }
+            std::sort(found.begin(), found.end());
+            found.erase(std::unique(found.begin(), found.end()), found.end());
+            for (const auto entry : block.entries) through[system.entries[entry].state] = found;
+        }
+        for (std::size_t state = 0; state < reads.size(); ++state) {
+            if (instant[state]) continue;
+            std::vector<std::size_t> result;
+            for (const auto read : reads[state]) {
+                if (!instant[read]) result.push_back(read);
+                else result.insert(result.end(), through[read].begin(), through[read].end());
+            }
+            reads[state] = std::move(result);
+        }
+        for (std::size_t state = 0; state < reads.size(); ++state) if (instant[state]) reads[state] = std::move(through[state]);
+    } else if (!plan.stageValueNodes.empty()) {
         std::vector<unsigned char> stageValue(reads.size(), 0);
         for (const auto index : plan.stageValueNodes) {
             const auto& node = plan.nodes[index];
@@ -917,6 +966,14 @@ std::vector<std::vector<std::size_t>> stageReads(const ExecutionPlan& plan, cons
 }
 
 bool stagesReadTime(const ExecutionPlan& plan, const WholeModelPlan& whole) {
+    // An algebraic state's part reading the time (or a scheduled parameter, or a program, given the time) moves it within a step.
+    if (plan.instantSystem && plan.instantSystem->implicit) {
+        for (const auto& block : plan.instantSystem->blocks) {
+            if (!block.implicit) continue;
+            if (!block.exactTime) return true;
+            for (const auto& derivative : block.derivatives) if (derivative.state == std::numeric_limits<std::size_t>::max()) return true;
+        }
+    }
     for (std::size_t index = 0; index < plan.nodes.size(); ++index) {
         const auto& wholeNode = whole.nodes[index];
         if (wholeNode.stepped) continue;

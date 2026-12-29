@@ -19,7 +19,8 @@ export const knownProjectRequirements = Object.freeze([
     'chunkedModel', // src/projectFileForms.mjs
     'equalityTolerance', // src/equalityTolerance.mjs
     'fittedParts', // src/fittedParts.mjs
-    'fmiModelExchange' // src/nodeProgram.mjs
+    'fmiModelExchange', // src/nodeProgram.mjs
+    'algebraicStates' // src/algebraicStates.mjs
 ]);
 
 const known = new Set(knownProjectRequirements);
@@ -34,6 +35,12 @@ export function unknownProjectRequirement(document) {
 
 // Sentinel relationship placed first in a file that needs a feature released versions lack: its source node (0) does not exist, so
 // every released app refuses the file at open, naming it, while this version recognises it by `sentinel`.
+// Algebraic states' sentinel name (src/algebraicStates.mjs): English in every language, since it is data; the version is the first release
+// that reads algebraic states. Here, with the notice a component's description starts with beside it, so that relationship arrays' held form
+// (src/relationshipArrays.mjs, which algebraicStates.mjs's imports reach) takes that notice off as it takes off its own.
+export const algebraicStatesSentinelName = 'Needs a newer Konjugate (3.2 or later): algebraic states';
+export const algebraicStatesNotice = `${algebraicStatesSentinelName}.`;
+
 export function sentinelEdge({ id, name, requirement }) {
     return {
         id,

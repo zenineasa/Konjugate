@@ -1,0 +1,791 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// Algebraic states (docs/proposals/algebraicConstraints.md, stage 2): a state with kind "algebraic" is never integrated; it is found at
+// every instant so that the sum of its parts is zero, by Newton in the instant system (engine/src/instantSystem.cpp), wherever the model's
+// derivatives are evaluated.
+//
+//   - The diode clamp (fixtures/algebraicModels.mjs): every method against a reference worked out here, independently of the engine (the
+//     capacitor's charge by Runge–Kutta 4 at h = 1e-6, the junction by Newton at every stage), and the junction's equation holding at every
+//     sample; the run's summary of the constraint.
+//   - A kinematic four-bar linkage: the coupler's and rocker's angles against the closed form, the loop closed (rods exact) at every sample.
+//   - Robertson's kinetics with c algebraic (1 - a - b - c = 0) against benchmarks/chemistry/robertson/reference.json under Rodas4,
+//     Rodas5P and BDF.
+//   - A series RLC told by relationships, the junction algebraic, against the exact solution.
+//   - Fractions summing to one under Runge–Kutta 4: order 4 with the rest algebraic, order 1 with it an Update (held through the stages).
+//   - What the model check finds: an algebraic state with nothing in it, a constraint of index 2, two equations fixing the same thing, an
+//     equation of time alone, an Update or a reset onto an algebraic state; a constraint with no solution refused at the start by name.
+//   - A run continued from a checkpoint equal to the uninterrupted run to the bit; a session back at a checkpoint with a charge replaced
+//     re-solving there, and refusing to replace an algebraic state; a session's state given back (restoreState) running on to the bit, and
+//     given back inconsistent found again; a reset of the charge re-solving the junction at the instant.
+//   - Serial, thread-pool and partitioned backends giving the same bits; tuning gradients left to differences (constraints,
+//     constraintsUnderStiff), the objective with sensitivities equal to the one without.
+//   - The diode clamp's file opened and saved again byte-identical and running to the same bits; five junctions linked by a relationship
+//     array held packed, one block as the editor names it (algebraicBlocks).
+//   - Conditions after jumps (stage 2 review): a reset putting an algebraic state on another branch of its condition re-solves it there at
+//     the instant, so a reset reading it fires in the next round; the same after a live parameter set; a restore replacing an algebraic state
+//     refused before anything changes; a consistent state given back on another root kept to the bit; the stiff Jacobian of a part with a
+//     condition reading its latches (jacobian "check"); a sliding switch continued from each checkpoint, and a session back at each, to the bit.
+//   - With OpenModelica and Julia installed (npm run benchmark:setup): the diode clamp at 1e-10 under OpenModelica's IDA and DASSL and
+//     Julia's Rodas5P and FBDF with a singular mass matrix, each against the same independent reference as Konjugate's.
+//   - Models without algebraic states are covered by exampleDigests.mjs (bit-identical) and the performance gate.
+//
+//   node tests/engine/algebraicConstraints.mjs
+
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { checkGradientWithEngine, runWithEngine, startEngineRun, validateWithEngine } from '../../src/engineAdapter.mjs';
+import { EngineSession } from '../../src/engineSession.mjs';
+import { algebraicBlocks } from '../../src/algebraicStates.mjs';
+import { createModel, difference, negate, parameter, state, sum, time } from '../../benchmarks/lib/project.mjs';
+import {
+    diode, diodeClamp, diodeReference, diodeResidual, fourBar, fractionExact, fractions, linkage, linkageClosedForm, rlcCircuit, rlcExactCharge, robertsonDae
+} from './fixtures/algebraicModels.mjs';
+
+const root = join(import.meta.dirname, '..', '..');
+const options = { applicationPath: root, resourcesPath: '', packaged: false };
+const lines = [];
+const METHODS = ['euler', 'rungeKutta4', 'dormandPrince54', 'tsit5', 'rodas4', 'rodas5p', 'bdf'];
+
+async function run(document, configuration) {
+    try {
+        const outcome = await runWithEngine(JSON.stringify(document), { pacing: { mode: 'fastest' }, ...configuration }, options);
+        if (outcome.error || !outcome.result) return { error: String(outcome.error ?? outcome.diagnostics ?? 'no result') };
+        return outcome.result;
+    } catch (error) {
+        return { error: error.message };
+    }
+}
+
+async function samplesOf(document, configuration) {
+    const result = await run(document, configuration);
+    if (result.error) throw new Error(result.error);
+    return result;
+}
+
+const valueAt = (sample, stateId) => sample.states.find((entry) => entry.stateId === stateId).value;
+
+function configurationFor(method, { step, stop, interval, relative = 1e-10, absolute = 1e-10 }) {
+    if (method === 'euler') return { targetTime: stop, globalTimeStep: step, outputInterval: interval };
+    if (method === 'rungeKutta4') return { targetTime: stop, globalTimeStep: step, outputInterval: interval, method };
+    return { targetTime: stop, globalTimeStep: interval, outputInterval: interval, method, tolerance: { relative, absolute } };
+}
+
+function sameBits(label, whole, later) {
+    let compared = 0;
+    for (const sample of later.samples) {
+        const match = whole.samples.find((candidate) => candidate.time === sample.time);
+        assert.ok(match, `${label}: the whole run has no sample at t = ${sample.time}.`);
+        for (const entry of sample.states) {
+            const other = valueAt(match, entry.stateId);
+            assert.ok(Object.is(entry.value, other), `${label}: state ${entry.stateId} at t = ${sample.time} is ${entry.value}, ${other} in the run it is compared with.`);
+            compared += 1;
+        }
+    }
+    assert.ok(compared > 0, `${label}: nothing compared.`);
+    return compared;
+}
+
+const exp = (value) => value.toExponential(1);
+
+// ---- The diode clamp, every method ---------------------------------------------------------------------------------------------------
+{
+    const clamp = diodeClamp();
+    const times = [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1];
+    const reference = diodeReference(times);
+    // Each method's bound on the capacitor's voltage against the reference: Euler's first order at 1e-6, Runge–Kutta 4 at 1e-5, the
+    // error-controlled methods at 1e-10 (the charge's absolute tolerance 1e-16 C, it being near 1e-5 C).
+    const bound = { euler: 1e-4, rungeKutta4: 1e-8, dormandPrince54: 1e-8, tsit5: 1e-8, rodas4: 1e-8, rodas5p: 1e-8, bdf: 1e-8 };
+    const errors = [];
+    for (const method of METHODS) {
+        const result = await samplesOf(clamp.document, configurationFor(method, { step: method === 'euler' ? 1e-6 : 1e-5, stop: 0.1, interval: 0.01, absolute: 1e-16 }));
+        let worst = 0;
+        let residual = 0;
+        for (const sample of result.samples) {
+            const voltage = valueAt(sample, clamp.voltage);
+            const charge = valueAt(sample, clamp.charge);
+            // Within each method's own Newton threshold: the residual in amperes, its slope at least 1 / R1 + 1 / R2 = 2e-3 A/V.
+            residual = Math.max(residual, Math.abs(diodeResidual(sample.time, voltage, charge)));
+            const expected = reference.find((entry) => Math.abs(entry.time - sample.time) < 1e-12);
+            if (expected) worst = Math.max(worst, Math.abs(charge - expected.charge) / 1e-5);
+        }
+        assert.ok(worst <= bound[method], `The diode clamp under ${method}: the capacitor's voltage is ${worst} off the reference.`);
+        assert.ok(residual <= 1e-9, `The diode clamp under ${method}: the junction's equation is ${residual} A off at a sample.`);
+        const constraints = result.constraints;
+        assert.equal(constraints?.states, 1, `${method}: the summary counts the algebraic state (${JSON.stringify(constraints)}).`);
+        assert.equal(constraints.blocks, 1);
+        assert.deepEqual(constraints.list.map((entry) => [entry.stateIds, entry.unknowns]), [[[clamp.voltage], 1]]);
+        assert.ok(constraints.list[0].nodeIds.includes(clamp.junction), `${method}: the summary names the junction (${JSON.stringify(constraints.list)}).`);
+        assert.ok(constraints.solves > 0 && constraints.iterations >= constraints.solves, `${method}: ${JSON.stringify(constraints)}`);
+        errors.push(`${method} ${exp(worst)}`);
+    }
+    lines.push(`The diode clamp: the capacitor's voltage against the reference worked out here, every method (${errors.join(', ')}); the junction's equation within 1e-9 A at every sample; the summary names the junction's voltage.`);
+}
+
+// ---- The kinematic four-bar ----------------------------------------------------------------------------------------------------------
+{
+    const bar = fourBar();
+    const found = [];
+    for (const method of METHODS) {
+        const result = await samplesOf(bar.document, configurationFor(method, { step: 0.01, stop: 1, interval: 0.05 }));
+        let worst = 0;
+        let rods = 0;
+        for (const sample of result.samples) {
+            const a = valueAt(sample, bar.a);
+            const b = valueAt(sample, bar.b);
+            const c = valueAt(sample, bar.c);
+            const closed = linkageClosedForm(a);
+            worst = Math.max(worst, Math.abs(b - closed.coupler), Math.abs(c - closed.rocker));
+            // The coupler's length from its two ends, each placed from the angles found.
+            const ax = linkage.crank * Math.cos(a);
+            const ay = linkage.crank * Math.sin(a);
+            const bx = linkage.ground + linkage.rocker * Math.cos(c);
+            const by = linkage.rocker * Math.sin(c);
+            rods = Math.max(rods, Math.abs(Math.hypot(bx - ax, by - ay) - linkage.coupler));
+        }
+        assert.ok(worst <= 1e-9, `The four-bar under ${method}: the angles are ${worst} off the closed form.`);
+        assert.ok(rods <= 1e-9, `The four-bar under ${method}: the coupler is ${rods} m off its length.`);
+        assert.equal(result.constraints.largest, 2, 'The coupler and rocker angles are solved together.');
+        // The editor's "solved together with ›" (algebraicBlocks, worked out before a run) names the blocks the engine solved.
+        assert.deepEqual(algebraicBlocks(bar.document.nodes, bar.document.edges).map((block) => block.states),
+            result.constraints.list.map((entry) => [...entry.stateIds].sort((left, right) => left - right)));
+        found.push(`${method} ${exp(worst)}`);
+    }
+    lines.push(`A kinematic four-bar, its crank turning once: the coupler's and rocker's angles against the closed form (${found.join(', ')}), the coupler's length exact within 1e-9 m at every sample; the two angles solved together.`);
+}
+
+// ---- Robertson's kinetics, c algebraic ----------------------------------------------------------------------------------------------
+{
+    const reference = JSON.parse(await readFile(join(root, 'benchmarks', 'chemistry', 'robertson', 'reference.json'), 'utf8'));
+    const { document, ids } = robertsonDae();
+    const at = reference.times.indexOf(40);
+    const found = [];
+    for (const method of ['rodas4', 'rodas5p', 'bdf']) {
+        const result = await samplesOf(document, { targetTime: 40, globalTimeStep: 0.4, outputInterval: 0.4, method, tolerance: { relative: 1e-10, absolute: 1e-12 } });
+        const last = result.samples.at(-1);
+        const worst = Math.max(...ids.map((id, species) => Math.abs(valueAt(last, id) - reference.states[at][species]) / reference.states[at][species]));
+        assert.ok(worst <= 1e-7, `Robertson with c algebraic under ${method}: ${worst} off the reference at t = 40.`);
+        const sum = ids.reduce((total, id) => total + valueAt(last, id), 0);
+        assert.ok(Math.abs(sum - 1) <= 1e-12, `Robertson under ${method}: the species sum to ${sum}.`);
+        found.push(`${method} ${exp(worst)}`);
+    }
+    lines.push(`Robertson's kinetics with c algebraic (1 - a - b - c = 0) at t = 40 against the reference, relative (${found.join(', ')}), the species summing to one.`);
+}
+
+// ---- A series RLC told by relationships ---------------------------------------------------------------------------------------------
+{
+    const circuit = rlcCircuit();
+    const bound = { euler: 1e-4, rungeKutta4: 1e-8, dormandPrince54: 1e-9, tsit5: 1e-9, rodas4: 1e-9, rodas5p: 1e-9, bdf: 1e-9 };
+    const found = [];
+    for (const method of METHODS) {
+        const result = await samplesOf(circuit.document, configurationFor(method, { step: method === 'euler' ? 1e-4 : 0.01, stop: 5, interval: 0.25 }));
+        let worst = 0;
+        for (const sample of result.samples) {
+            worst = Math.max(worst, Math.abs(valueAt(sample, circuit.q) - rlcExactCharge(sample.time)));
+            // The junction's equation: v = Vs - R i, i = flux / L.
+            assert.ok(Math.abs(valueAt(sample, circuit.v) - (1 - valueAt(sample, circuit.flux))) <= 1e-9, `The RLC under ${method}: the junction at t = ${sample.time}.`);
+        }
+        assert.ok(worst <= bound[method], `The RLC under ${method}: the charge is ${worst} off the exact solution.`);
+        assert.deepEqual(algebraicBlocks(circuit.document.nodes, circuit.document.edges).map((block) => block.states),
+            result.constraints.list.map((entry) => [...entry.stateIds].sort((left, right) => left - right)), 'The editor names the blocks the engine solved.');
+        found.push(`${method} ${exp(worst)}`);
+    }
+    lines.push(`A series RLC told by relationships, the junction algebraic: the charge against the exact solution (${found.join(', ')}).`);
+}
+
+// ---- The file round trip, through the engine ------------------------------------------------------------------------------------------
+{
+    // The diode clamp saved as the app saves (the project file encoder), opened, and saved again: byte for byte the same file, which the
+    // engine runs to the same bits as the model it was saved from; the file opened says the requirement and carries the sentinel. With its
+    // last algebraic state made a Rate, the requirement and the sentinel go, and the file is the one a model never given them saves.
+    const { encodeProjectFile, decodeProjectFile } = await import('../../src/projectFile.mjs');
+    const { markAlgebraicStates } = await import('../../src/algebraicStates.mjs');
+    const clamp = diodeClamp();
+    const saved = await encodeProjectFile(JSON.stringify(clamp.document));
+    const opened = JSON.parse(await decodeProjectFile(saved));
+    assert.ok(opened.requires.includes('algebraicStates'), 'The file says it needs algebraic states.');
+    assert.equal(opened.edges.filter((edge) => edge.sentinel === 'algebraicStates').length, 1, 'The file carries the sentinel.');
+    const savedAgain = await encodeProjectFile(JSON.stringify(markAlgebraicStates(opened)));
+    assert.ok(Buffer.from(savedAgain).equals(Buffer.from(saved)), 'Opened and saved again, the file is the same, byte for byte.');
+    const configuration = configurationFor('rodas5p', { step: 1e-5, stop: 0.02, interval: 0.005, absolute: 1e-16 });
+    const fromModel = await samplesOf(clamp.document, configuration);
+    const fromFile = await samplesOf(opened, configuration);
+    fromModel.samples.forEach((sample, index) => assert.deepEqual(fromFile.samples[index].states, sample.states, `The file opened runs to the same bits at t = ${sample.time}.`));
+    const plain = structuredClone(opened);
+    plain.nodes.forEach((node) => node.states.forEach((item) => { if (item.kind === 'algebraic') item.kind = 'rate'; }));
+    const unmarked = markAlgebraicStates(plain);
+    assert.ok(!(unmarked.requires ?? []).includes('algebraicStates') && !unmarked.edges.some((edge) => edge.sentinel !== undefined), 'With no algebraic state left, the requirement and the sentinel go.');
+    const never = structuredClone(clamp.document);
+    never.nodes.forEach((node) => node.states.forEach((item) => { if (item.kind === 'algebraic') item.kind = 'rate'; }));
+    const neverMarked = markAlgebraicStates({ ...never, edges: never.edges.filter((edge) => edge.sentinel === undefined), requires: (never.requires ?? []).filter((entry) => entry !== 'algebraicStates') });
+    if (!neverMarked.requires?.length) delete neverMarked.requires;
+    assert.ok(Buffer.from(await encodeProjectFile(JSON.stringify(unmarked))).equals(Buffer.from(await encodeProjectFile(JSON.stringify(neverMarked)))), 'It is then the file a model never given them saves.');
+    lines.push(`The diode clamp's file opened and saved again is byte-identical (${saved.length} bytes), runs to the same bits under Rodas5P, and loses the requirement and the sentinel with its last algebraic state.`);
+}
+
+// ---- Junctions linked by a relationship array -------------------------------------------------------------------------------------------
+{
+    // Five junctions in a row, the first pulled towards 1 V, the last towards 0 V, through unit conductances (so junction k is at 1 - k/6 V), each linked to the next by one relationship stored as an array and
+    // held packed as a file holds it: the engine expands the members and solves the five as one block, which the editor names before a run.
+    const model = createModel('Junction row');
+    const junctions = [1, 2, 3, 4, 5].map((place) => model.node(`Junction ${place}`, { states: [['v', 'Voltage', 0, 'V', 'algebraic']] }));
+    const lamp = model.node('Lamp', { states: [['b', 'Brightness', 0, '', 'rate']] });
+    model.sourceTerm(junctions[0], 'v', difference(1, 'v'), { v: state(junctions[0], 'v') });
+    model.sourceTerm(junctions[4], 'v', difference(0, 'v'), { v: state(junctions[4], 'v') });
+    for (let place = 0; place < 4; ++place) {
+        const [from, to] = [junctions[place], junctions[place + 1]];
+        model.edge(`Link ${place + 1}–${place + 2}`, from, to, 'v', difference('a', 'b'), { a: state(from, 'v'), b: state(to, 'v') }, { twoWay: true });
+    }
+    model.edge('Glow', junctions[1], lamp, 'b', 'w', { w: state(junctions[1], 'v') });
+    const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+    const { packRelationshipArrays, storeAsRelationshipArray } = await import('../../src/relationshipArrays.mjs');
+    const links = document.edges.filter((edge) => edge.name.startsWith('Link')).map((edge) => edge.id);
+    const packed = packRelationshipArrays(storeAsRelationshipArray(document, links, { id: 9000, name: 'Link' }).document);
+    assert.deepEqual(packed.edges.filter((edge) => edge.sentinel === undefined).map((edge) => edge.name), ['Glow'], 'The links are held as an array alone.');
+    const result = await samplesOf(packed, { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.5 });
+    const voltages = junctions.map((junction) => valueAt(result.samples.at(-1), junction.stateIds.v));
+    voltages.forEach((value, place) => assert.ok(Math.abs(value - (1 - (place + 1) / 6)) <= 1e-12, `Junction ${place + 1} is at ${value} V.`));
+    const named = algebraicBlocks(packed.nodes, packed.edges, { relationshipArrays: packed.relationshipArrays }).map((block) => block.states);
+    assert.deepEqual(named, result.constraints.list.map((entry) => [...entry.stateIds].sort((left, right) => left - right)), 'The editor names the block the engine solved, through the array.');
+    assert.deepEqual(named, [junctions.map((junction) => junction.stateIds.v)]);
+    lines.push('Five junctions linked by a relationship array held packed: one block of five, as the editor names it, each junction exact.');
+}
+
+// ---- Fractions summing to one: the order study ----------------------------------------------------------------------------------------
+{
+    const order = async (as) => {
+        const { document, p } = fractions(as);
+        const errors = [];
+        for (const step of [0.1, 0.05, 0.025]) {
+            const result = await samplesOf(document, { targetTime: 2, globalTimeStep: step, outputInterval: 0.5, method: 'rungeKutta4' });
+            errors.push(Math.abs(valueAt(result.samples.at(-1), p) - fractionExact(2)));
+        }
+        return errors.slice(1).map((error, index) => Math.log2(errors[index] / error));
+    };
+    const algebraic = await order('algebraic');
+    const update = await order('update');
+    for (const measured of algebraic) assert.ok(measured >= 3.9 && measured <= 4.1, `Runge–Kutta 4 with the rest algebraic: order ${algebraic}.`);
+    for (const measured of update) assert.ok(measured >= 0.9 && measured <= 1.1, `Runge–Kutta 4 with the rest an Update: order ${update}.`);
+    lines.push(`Fractions summing to one under Runge–Kutta 4 (h = 0.1, 0.05, 0.025): order ${algebraic.map((value) => value.toFixed(2)).join(', ')} with the rest algebraic, ${update.map((value) => value.toFixed(2)).join(', ')} with it an Update held through the stages.`);
+}
+
+// ---- What the model check finds ---------------------------------------------------------------------------------------------------------
+{
+    const small = (name, states, build) => {
+        const model = createModel(name);
+        const node = model.node('Node', { states });
+        build(model, node);
+        return model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+    };
+    const issuesOf = async (document) => (await validateWithEngine(JSON.stringify(document), options)).report.issues;
+    const expectIssue = async (label, document, code, named) => {
+        const issues = await issuesOf(document);
+        const issue = issues.find((entry) => entry.code === code);
+        assert.ok(issue, `${label}: expected ${code}, found ${JSON.stringify(issues.map((entry) => entry.code))}.`);
+        assert.equal(issue.severity, 'error');
+        for (const name of named) assert.ok(issue.message.includes(name), `${label}: the finding names ${name}: ${issue.message}`);
+        const refused = await run(document, { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.5 });
+        assert.match(refused.error ?? '', /MODEL_INVALID/, `${label}: the run is refused.`);
+    };
+    await expectIssue('An algebraic state with nothing in it', small('Empty', [['x', 'X', 0, ''], ['w', 'W', 0, '', 'algebraic']], (model, node) => {
+        model.sourceTerm(node, 'x', negate('x'), { x: state(node, 'x') });
+    }), 'algebraicStateEmpty', ["Node's w"]);
+    await expectIssue('A constraint of index 2', small('Index two', [['x', 'X', 0, ''], ['w', 'W', 0, '', 'algebraic']], (model, node) => {
+        model.sourceTerm(node, 'x', 'w', { w: state(node, 'w') });
+        model.sourceTerm(node, 'w', difference(['Sin', 't'], 'x'), { t: time, x: state(node, 'x') });
+    }), 'constraintIndexTooHigh', ["Node's w"]);
+    await expectIssue('Two equations fixing the same thing', small('Redundant', [['a', 'A', 0, '', 'algebraic'], ['b', 'B', 0, '', 'algebraic']], (model, node) => {
+        model.sourceTerm(node, 'a', difference(1, 'b'), { b: state(node, 'b') });
+        model.sourceTerm(node, 'b', difference(2, 'b'), { b: state(node, 'b') });
+    }), 'constraintRedundant', ["Node's a", "Node's b"]);
+    await expectIssue('An equation of time alone', small('Time alone', [['w', 'W', 0, '', 'algebraic']], (model, node) => {
+        model.sourceTerm(node, 'w', difference(1, 't'), { t: time });
+    }), 'constraintRedundant', ["Node's w"]);
+    {
+        const document = small('Set', [['x', 'X', 1, ''], ['w', 'W', 0, '', 'algebraic']], (model, node) => {
+            model.sourceTerm(node, 'x', negate('x'), { x: state(node, 'x') });
+            model.sourceTerm(node, 'w', difference('x', 'w'), { x: state(node, 'x'), w: state(node, 'w') });
+            model.sourceTerm(node, 'w', difference(1, 'x'), { x: state(node, 'x') });
+        });
+        document.nodes[0].sourceTerms[2].setsValue = true;
+        await expectIssue('An Update onto an algebraic state', document, 'algebraicStateSet', []);
+    }
+    await expectIssue('A reset onto an algebraic state', small('Reset', [['x', 'X', 1, ''], ['w', 'W', 0, '', 'algebraic']], (model, node) => {
+        model.sourceTerm(node, 'x', negate('x'), { x: state(node, 'x') });
+        model.sourceTerm(node, 'w', difference('x', 'w'), { x: state(node, 'x'), w: state(node, 'w') });
+        model.reset(node, 'w', ['Greater', 't', 0.5], 0, { t: time });
+    }), 'resetOnAlgebraicState', []);
+    // w^2 + 1 = 0 has no solution: its slope vanishes at the start's guess, so the start says the constraint stopped deciding it.
+    {
+        const document = small('No solution', [['w', 'W', 0, '', 'algebraic']], (model, node) => {
+            model.sourceTerm(node, 'w', sum(['Power', 'w', 2], 1), { w: state(node, 'w') });
+        });
+        assert.deepEqual((await issuesOf(document)).map((entry) => entry.code), [], 'A constraint without a solution passes the structural check.');
+        const refused = await run(document, { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.5, method: 'rodas5p', tolerance: { relative: 1e-8, absolute: 1e-8 } });
+        assert.match(refused.error ?? '', /Node's w/, `A constraint without a solution is refused naming its state: ${refused.error}`);
+    }
+    lines.push('The model check finds an algebraic state with nothing in it, a constraint of index 2, two equations fixing the same thing, an equation of time alone, an Update and a reset onto an algebraic state, naming the states; each run is refused; a constraint with no solution is refused at its start by name.');
+}
+
+// ---- Checkpoints, sessions and resets --------------------------------------------------------------------------------------------------
+{
+    const clamp = diodeClamp();
+    const compared = [];
+    for (const method of ['euler', 'rungeKutta4', 'tsit5', 'rodas5p', 'bdf']) {
+        const configuration = { ...configurationFor(method, { step: 1e-5, stop: 0.04, interval: 0.005, absolute: 1e-16 }), checkpointInterval: 0.01 };
+        const whole = await samplesOf(clamp.document, configuration);
+        const first = await samplesOf(clamp.document, { ...configuration, targetTime: 0.02 });
+        const continued = await samplesOf(clamp.document, { ...configuration, startCheckpoint: first.checkpoints.at(-1) });
+        compared.push(`${method} ${sameBits(`The diode clamp under ${method}, continued from t = 0.02`, whole, continued)}`);
+    }
+    lines.push(`A run continued from its checkpoint equals the uninterrupted run to the bit (values compared: ${compared.join(', ')}).`);
+
+    // A session back at a checkpoint with the charge replaced: the junction found again there, consistent with the new charge; replacing
+    // the junction's voltage itself is refused.
+    const configuration = { globalTimeStep: 1e-4, outputInterval: 0.005, checkpointInterval: 0.01, method: 'rodas5p', tolerance: { relative: 1e-10, absolute: 1e-16 } };
+    const session = await EngineSession.start(JSON.stringify(clamp.document), configuration, options);
+    try {
+        await session.advanceTo(0.03, { takeCheckpoints: true });
+        const order = session.stateIds;
+        const restored = await session.restoreCheckpoint(0.01, [{ stateId: clamp.charge, value: 2e-5 }]);
+        const voltage = restored.values[order.indexOf(clamp.voltage)];
+        assert.ok(Math.abs(diodeResidual(0.01, voltage, 2e-5)) <= 1e-12, `Back at t = 0.01 with the charge replaced, the junction is found again (V = ${voltage}).`);
+        const after = await session.advanceTo(0.02);
+        for (const sample of after.samples) {
+            const residual = diodeResidual(sample.time, sample.values[order.indexOf(clamp.voltage)], sample.values[order.indexOf(clamp.charge)]);
+            assert.ok(Math.abs(residual) <= 1e-9, `After the replaced charge, the junction at t = ${sample.time}: ${residual} A.`);
+        }
+        // The session's state round trip (restoreState, as the twin and the live window put a session back where it was): the state read
+        // at t = 0.02 and given back gives the same run to the bit; given back with the junction's voltage off, the junction is found again.
+        const at = await session.restoreCheckpoint(0.02, []);
+        const onward = await session.advanceTo(0.03);
+        const back = await session.restoreState(at.time, at.values, at.providerStates);
+        assert.deepEqual(back.values, at.values, 'The state given back is the state read.');
+        const again = await session.advanceTo(0.03);
+        assert.equal(again.samples.length, onward.samples.length);
+        again.samples.forEach((sample, index) => assert.deepEqual(sample.values, onward.samples[index].values, `Restored, the run at t = ${sample.time} is the same to the bit.`));
+        const off = [...at.values];
+        off[order.indexOf(clamp.voltage)] += 0.25;
+        const mended = await session.restoreState(at.time, off, at.providerStates);
+        assert.ok(Math.abs(mended.values[order.indexOf(clamp.voltage)] - at.values[order.indexOf(clamp.voltage)]) <= 1e-9,
+            `Restored with the junction 0.25 V off, it is found again (${mended.values[order.indexOf(clamp.voltage)]} V against ${at.values[order.indexOf(clamp.voltage)]} V).`);
+        await assert.rejects(session.restoreCheckpoint(0.01, [{ stateId: clamp.voltage, value: 0.3 }]), /found at every instant|algebraic/i, 'Replacing an algebraic state is refused.');
+    } finally {
+        await session.close();
+    }
+    lines.push('A session back at a checkpoint with the charge replaced finds the junction again there and carries on consistent; its state read and given back (restoreState) runs on to the same bits, and given back with the junction off finds it again; replacing the junction\'s voltage at a checkpoint is refused.');
+
+    // A reset of the charge at t = 0.025: the junction re-solved at the instant, its equation holding at every sample, the reset's included.
+    {
+        const model = diodeClamp();
+        const capacitor = model.document.nodes.find((node) => node.id === model.capacitor);
+        capacitor.resets = [{ id: 9001, state: 'charge', stateId: model.charge, when: { latex: 't > 0.025', mathJson: ['Greater', 't', 0.025] },
+            value: { latex: '0', mathJson: 0 }, bindings: [{ kind: 'time', symbol: 't' }], parameters: [] }];
+        model.document.requires = [...new Set([...(model.document.requires ?? []), 'resets'])];
+        for (const method of ['euler', 'rungeKutta4', 'tsit5', 'rodas5p']) {
+            const configuration = configurationFor(method, { step: 1e-5, stop: 0.05, interval: 0.005, absolute: 1e-16 });
+            const result = await samplesOf(model.document, configuration);
+            const without = await samplesOf(diodeClamp().document, configuration);
+            const after = result.samples.find((sample) => sample.time > 0.025 + 1e-9);
+            const before = without.samples.find((sample) => sample.time === after.time);
+            assert.ok(valueAt(after, model.charge) - valueAt(before, model.charge) > 1e-6, `${method}: the reset emptied the capacitor (${valueAt(after, model.charge)} against ${valueAt(before, model.charge)} without it).`);
+            for (const sample of result.samples) {
+                const residual = diodeResidual(sample.time, valueAt(sample, model.voltage), valueAt(sample, model.charge));
+                assert.ok(Math.abs(residual) <= 1e-9, `${method}, with the reset: the junction at t = ${sample.time} is ${residual} A off.`);
+            }
+        }
+        lines.push('A reset emptying the capacitor at t = 0.025 re-solves the junction at the instant: its equation holds at every sample (Euler, Runge–Kutta 4, Tsit5, Rodas5P).');
+    }
+}
+
+// ---- Backends and gradients ---------------------------------------------------------------------------------------------------------------
+{
+    const circuit = rlcCircuit();
+    for (const method of ['euler', 'rungeKutta4', 'tsit5', 'rodas5p', 'bdf']) {
+        const configuration = configurationFor(method, { step: 0.01, stop: 2, interval: 0.25 });
+        const serial = await samplesOf(circuit.document, { ...configuration, execution: { backend: 'serial' } });
+        for (const execution of [{ backend: 'threadPool', workerThreads: 2 }, { backend: 'threadPool', workerThreads: 3 }, { backend: 'partitioned', workerThreads: 2, partitionCount: 2 }]) {
+            const other = await samplesOf(circuit.document, { ...configuration, execution });
+            sameBits(`The RLC under ${method}, ${JSON.stringify(execution)}`, serial, other);
+            assert.equal(other.samples.length, serial.samples.length);
+        }
+    }
+    lines.push('Serial, thread-pool (2 and 3 workers) and partitioned (2 partitions) backends give the same bits with the junction algebraic (Euler, Runge–Kutta 4, Tsit5, Rodas5P, BDF).');
+
+    // The capacitance tuned: the charge reaches the junction, so its gradient is left to differences, with the reason said; the objective
+    // with sensitivities equals the one without.
+    const capacitance = circuit.document.edges.find((edge) => edge.name === 'Capacitor voltage against the inductor').parameters[0];
+    capacitance.tuning = { minimum: 0.1, maximum: 1 };
+    const objective = { expression: 'integral((q - 0.2)^2)', direction: 'minimise', targetTime: 2, timeStep: 0.05, variables: [{ name: 'q', kind: 'state', id: circuit.q }] };
+    for (const [method, reason] of [['rungeKutta4', 'constraints'], ['tsit5', 'constraints'], ['rodas5p', 'constraintsUnderStiff'], ['bdf', 'constraints']]) {
+        const configuration = { id: 900, ...configurationFor(method, { step: 0.05, stop: 2, interval: 0.05 }) };
+        const document = { ...circuit.document, runConfigurations: [configuration], activeRunConfigurationId: 900 };
+        const check = await checkGradientWithEngine(JSON.stringify(document), '', { objective, points: [[0.25], [0.5]] }, options);
+        assert.ok(check.available, 'The engine was not found.');
+        assert.equal(check.reason, reason, `${method}: the reason is ${check.reason}.`);
+        assert.deepEqual(check.exact, [false]);
+        for (const point of check.points) {
+            assert.ok(Object.is(point.objective, point.plainObjective), `${method}: the objective is ${point.objective} with sensitivities and ${point.plainObjective} without.`);
+        }
+    }
+    lines.push('Tuning a parameter with algebraic states: left to differences with the reason constraints (constraintsUnderStiff under Rodas5P), the objective with sensitivities equal to the one without to the bit.');
+}
+
+// ---- Findings, program parts, conditions and Euler's substeps (stage 2, second part) -------------------------------------------------
+{
+    const issuesOf = async (document) => (await validateWithEngine(JSON.stringify(document), options)).report.issues;
+    // A tuned start of an algebraic state: said, the run still taken.
+    {
+        const model = createModel('Tuned start');
+        const node = model.node('Node', { states: [['x', 'X', 1, ''], ['w', 'W', 0.5, '', 'algebraic']] });
+        model.sourceTerm(node, 'x', negate('x'), { x: state(node, 'x') });
+        model.sourceTerm(node, 'w', difference('x', 'w'), { x: state(node, 'x'), w: state(node, 'w') });
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+        document.nodes[0].states[1].tuning = { minimum: 0, maximum: 1 };
+        const issue = (await issuesOf(document)).find((entry) => entry.code === 'algebraicStartTuned');
+        assert.ok(issue, 'A tuned start of an algebraic state is said.');
+        assert.equal(issue.severity, 'warning');
+        assert.match(issue.message, /Node's w is found at every instant/);
+    }
+    // 301 algebraic states in one ring: one block, said as information (a note), which neither stops the run nor counts as a warning.
+    {
+        const count = 301;
+        const model = createModel('Large block');
+        const states = Array.from({ length: count }, (_, index) => [`w${index}`, `W${index}`, 0, '', 'algebraic']);
+        const node = model.node('Ring', { states });
+        for (let index = 0; index < count; index += 1) {
+            const next = `w${(index + 1) % count}`;
+            model.sourceTerm(node, `w${index}`, difference(sum(1, ['Multiply', 0.5, next]), `w${index}`), { [`w${index}`]: state(node, `w${index}`), [next]: state(node, next) });
+        }
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+        const issues = await issuesOf(document);
+        const issue = issues.find((entry) => entry.code === 'constraintBlockLarge');
+        assert.ok(issue, `A block of ${count} is said: ${JSON.stringify(issues.map((entry) => entry.code))}.`);
+        assert.equal(issue.severity, 'note');
+        assert.match(issue.message, /and 298 others are solved together as one system of 301 equations/);
+        const result = await samplesOf(document, { targetTime: 0.2, globalTimeStep: 0.1, outputInterval: 0.1 });
+        assert.ok(Math.abs(valueAt(result.samples.at(-1), node.stateIds.w0) - 2) <= 1e-9, 'Every w is 1 + w / 2, so 2.');
+    }
+    lines.push('A tuned start of an algebraic state is said (a warning); a block of 301 unknowns is said as information and runs.');
+
+    // A version 2 program's output onto the junction: a part of its equation. The diode's current given by a Python program equals it
+    // written as an equation, under every method.
+    {
+        const diodeProgram = `import math
+from konjugate.v2 import Input, Node, Output
+
+
+class Diode(Node):
+    voltage = Input("V")
+    current = Output("A")
+
+    def evaluate(self, t, x):
+        return self.outputs(current=-${diode.saturationCurrent} * (math.exp(x.voltage / ${diode.thermalVoltage}) - 1))
+`;
+        const programmed = diodeClamp();
+        const junction = programmed.document.nodes.find((node) => node.id === programmed.junction);
+        // The junction's own part without the diode: (A sin(2 pi f t) - V) / R1.
+        const own = junction.sourceTerms[0];
+        own.expressionModel.mathJson = own.expressionModel.mathJson[1];
+        junction.implementation = {
+            kind: 'python', providerApiVersion: 2, source: diodeProgram,
+            bindings: [{ key: 'voltage', kind: 'state', nodeId: programmed.junction, stateId: programmed.voltage }],
+            outputs: [{ key: 'current', stateId: programmed.voltage }]
+        };
+        const differences = [];
+        for (const method of ['euler', 'rungeKutta4', 'tsit5', 'rodas5p']) {
+            const configuration = configurationFor(method, { step: 1e-5, stop: 0.02, interval: 0.005, absolute: 1e-16 });
+            const result = await samplesOf(programmed.document, configuration);
+            const equations = await samplesOf(diodeClamp().document, configuration);
+            let largest = 0;
+            for (const sample of result.samples) {
+                const other = equations.samples.find((entry) => entry.time === sample.time);
+                largest = Math.max(largest, Math.abs(valueAt(sample, programmed.voltage) - valueAt(other, programmed.voltage)));
+                const residual = diodeResidual(sample.time, valueAt(sample, programmed.voltage), valueAt(sample, programmed.charge));
+                assert.ok(Math.abs(residual) <= 1e-9, `${method}, the diode a program: the junction at t = ${sample.time} is ${residual} A off.`);
+            }
+            assert.ok(largest <= 1e-6, `${method}: the diode as a program gives the junction ${exp(largest)} V from the equation's.`);
+            differences.push(`${method} ${exp(largest)}`);
+        }
+        lines.push(`A version 2 program's output onto the junction is a part of its equation: the diode as a Python program gives the equation's junction (largest difference in V: ${differences.join(', ')}).`);
+        // One setting its value is refused, naming the state.
+        const setting = structuredClone(programmed.document);
+        const settingProgram = setting.nodes.find((node) => node.id === programmed.junction).implementation;
+        settingProgram.outputs[0].setsValue = true;
+        settingProgram.bindings = [{ key: 'voltage', kind: 'state', nodeId: programmed.capacitor, stateId: programmed.charge }];
+        const issues = await issuesOf(setting);
+        assert.ok(issues.some((entry) => entry.code === 'algebraicStateSet'), `A program setting the junction is refused: ${JSON.stringify(issues.map((entry) => entry.code))}.`);
+    }
+
+    // A part with a condition is latched for event location: a diode modelled as a switch (it conducts above 0.6 V) gives the junction a
+    // kink, located to the step's tolerance rather than smeared across the step.
+    {
+        const switched = diodeClamp();
+        const junction = switched.document.nodes.find((node) => node.id === switched.junction);
+        const own = junction.sourceTerms[0];
+        const source = own.expressionModel.mathJson[1];
+        // (A sin - V) / R1 - (V > 0.6 ? (V - 0.6) / 10 : 0)
+        own.expressionModel.mathJson = ['Add', source, ['Negate', ['Which', ['Greater', 'voltage', 0.6], ['Divide', ['Add', 'voltage', -0.6], 10], 'True', 0]]];
+        const configuration = { ...configurationFor('tsit5', { step: 1e-4, stop: 0.03, interval: 0.001, relative: 1e-8, absolute: 1e-14 }) };
+        const result = await samplesOf(switched.document, configuration);
+        // The run's summary of event location (an object with switchingConditions and events), wherever it is.
+        const located = (value) => {
+            if (!value || typeof value !== 'object') return null;
+            if (Number.isFinite(value.switchingConditions)) return value;
+            for (const child of Object.values(value)) {
+                const found = located(child);
+                if (found) return found;
+            }
+            return null;
+        };
+        const summary = located({ ...result, samples: undefined });
+        assert.ok(summary?.switchingConditions >= 1 && summary.events >= 2, `The switch of the junction's part is located as an event: ${JSON.stringify(summary && { switchingConditions: summary.switchingConditions, events: summary.events })}.`);
+        const fine = await samplesOf(switched.document, { ...configuration, tolerance: { relative: 1e-11, absolute: 1e-16 } });
+        const coarse = await samplesOf(switched.document, { ...configuration, tolerance: { relative: 1e-6, absolute: 1e-12 } });
+        let largest = 0;
+        for (const sample of coarse.samples) {
+            const other = fine.samples.find((entry) => entry.time === sample.time);
+            largest = Math.max(largest, Math.abs(valueAt(sample, switched.charge) - valueAt(other, switched.charge)));
+        }
+        assert.ok(largest <= 1e-9, `The switched junction under a loose tolerance stays with the tight one (charge ${exp(largest)} C apart).`);
+        lines.push(`A part with a condition is latched and its switch located: the switched diode at relative 1e-6 is ${exp(largest)} C from relative 1e-11.`);
+    }
+
+    // Euler, node by node, with the junction's block in one node and four substeps: the junction is found at each substep, so the node's
+    // Rate states read it there (a block in one node, docs/proposals/algebraicConstraints.md, Per method).
+    {
+        const build = (substeps) => {
+            const model = createModel('Within one node');
+            const node = model.node('Node', { states: [['x', 'X', 1, ''], ['w', 'W', 0, '', 'algebraic']] });
+            // x' = -w, 0 = x - w: x' = -x, so x = e^-t.
+            model.sourceTerm(node, 'x', negate('w'), { w: state(node, 'w') });
+            model.sourceTerm(node, 'w', difference('x', 'w'), { x: state(node, 'x'), w: state(node, 'w') });
+            const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+            document.nodes[0].numerics = { substepsPerGlobalStep: substeps };
+            return { document, x: node.stateIds.x };
+        };
+        const four = build(4);
+        const result = await samplesOf(four.document, { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.1 });
+        const expected = (1 - 0.1 / 4) ** 40;
+        const at = valueAt(result.samples.at(-1), four.x);
+        assert.ok(Math.abs(at - expected) <= 1e-12, `Euler with four substeps and the block solved at each: x(1) = ${at}, Euler at h = 0.025 gives ${expected}.`);
+        assert.ok(result.constraints?.atSubsteps > 0, `The summary counts the solves at substeps: ${JSON.stringify(result.constraints)}.`);
+        for (const execution of [{ backend: 'threadPool', workerThreads: 2 }, { backend: 'partitioned', workerThreads: 2, partitionCount: 2 }]) {
+            sameBits(`Within one node, ${JSON.stringify(execution)}`, result, await samplesOf(four.document, { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.1, execution }));
+        }
+        lines.push(`Euler, node by node, solves a block within one node at each of its substeps: x(1) = ${at} with four substeps, Euler at h = 0.025 exactly; the same bits on two workers and two partitions.`);
+    }
+}
+
+// ---- Conditions after jumps, restores and the stiff Jacobian (stage 2 review) ------------------------------------------------------------
+{
+    // A part with a condition after a reset: 0 = (x > 0.5 ? 10 : 1) - y, x' = 1, x put back to 0 at 1.1, and z += 1 when y < 5. The reset of
+    // x puts y back on its other branch at the instant (not on the branch before the reset), so the next round sees y < 5 and z counts
+    // each return: 1 after t = 1.1, 2 after 2.2.
+    {
+        const model = createModel('Chained resets');
+        const node = model.node('Node', { states: [['x', 'X', 0, ''], ['y', 'Y', 0, '', 'algebraic'], ['z', 'Z', 0, '']] });
+        model.sourceTerm(node, 'x', 1, {});
+        model.sourceTerm(node, 'y', difference(['Which', ['Greater', 'x', 0.5], 10, 'True', 1], 'y'), { x: state(node, 'x'), y: state(node, 'y') });
+        model.reset(node, 'x', ['GreaterEqual', 'x', 1.1], 0, { x: state(node, 'x') });
+        model.reset(node, 'z', ['Less', 'y', 5], ['Add', 'z', 1], { y: state(node, 'y'), z: state(node, 'z') });
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.05, outputInterval: 0.25 } });
+        for (const method of ['euler', 'rungeKutta4', 'tsit5', 'rodas5p', 'bdf']) {
+            const result = await samplesOf(document, { targetTime: 2.5, globalTimeStep: 0.05, outputInterval: 0.25, ...(method === 'euler' ? {} : { method }) });
+            for (const sample of result.samples) {
+                const [x, y, z] = ['x', 'y', 'z'].map((symbol) => valueAt(sample, node.stateIds[symbol]));
+                assert.equal(y, x > 0.5 ? 10 : 1, `Chained resets under ${method}: y = ${y} at t = ${sample.time} with x = ${x}.`);
+                assert.equal(z, sample.time > 2.2 ? 2 : sample.time > 1.1 ? 1 : 0, `Chained resets under ${method}: z = ${z} at t = ${sample.time}.`);
+            }
+        }
+        lines.push('A reset putting an algebraic state back on another branch of its condition re-solves it on that branch at the instant: a second reset reading it fires in the next round (z = 1 after t = 1.1, 2 after 2.2; Euler, Runge–Kutta 4, Tsit5, Rodas5P, BDF).');
+    }
+
+    // The same with the condition's threshold a live parameter set during a session: at t = 1 (x = 1 > p = 0.5, y = 10) p is set to 2; y is
+    // found again on its other branch before the next step, so the reset z := x when y < 5 fires at t = 1, z = 1.
+    {
+        const model = createModel('Live threshold');
+        const node = model.node('Node', { states: [['x', 'X', 0, ''], ['y', 'Y', 0, '', 'algebraic'], ['z', 'Z', 0, '']] });
+        model.sourceTerm(node, 'x', 1, {});
+        model.sourceTerm(node, 'y', difference(['Which', ['Greater', 'x', 'p'], 10, 'True', 1], 'y'), { x: state(node, 'x'), y: state(node, 'y'), p: parameter('p', 0.5, '') });
+        model.reset(node, 'z', ['Less', 'y', 5], 'x', { y: state(node, 'y'), x: state(node, 'x') });
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+        const threshold = document.nodes[0].sourceTerms[1].parameters[0];
+        Object.assign(threshold, { mode: 'live', control: { minimum: -10, maximum: 10, step: 0.1 } });
+        for (const method of ['rungeKutta4', 'tsit5', 'rodas5p']) {
+            const session = await EngineSession.start(JSON.stringify(document), { globalTimeStep: 0.1, outputInterval: 0.1, method }, options);
+            try {
+                await session.advanceTo(1);
+                await session.run([{ type: 'setParameterValue', parameterId: threshold.id, value: 2 }]);
+                const after = await session.advanceTo(1.2);
+                const [y, z] = [node.stateIds.y, node.stateIds.z].map((id) => session.stateIds.indexOf(id));
+                for (const sample of after.samples) {
+                    assert.equal(sample.values[y], 1, `With p set to 2 under ${method}, y at t = ${sample.time} is ${sample.values[y]}.`);
+                    assert.ok(Math.abs(sample.values[z] - 1) <= 1e-12, `With p set to 2 under ${method}, the reset fired at t = 1: z = ${sample.values[z]} at t = ${sample.time}.`);
+                }
+            } finally {
+                await session.close();
+            }
+        }
+        lines.push('A live parameter moving a condition\'s threshold re-solves the algebraic state on its new branch before the next step, and a reset reading it fires at that instant (Runge–Kutta 4, Tsit5, Rodas5P).');
+    }
+
+    // Sessions: 0 = y^2 - x, x' = 1e-4, y = sqrt(x). A restore that replaces an algebraic state is refused before anything changes: the next
+    // advance is the one it would have been. A state given back on the other root (y = -sqrt(x), consistent) stays on it, to the bit.
+    {
+        const model = createModel('Two roots');
+        const node = model.node('Node', { states: [['x', 'X', 1, ''], ['y', 'Y', 1, '', 'algebraic']] });
+        model.sourceTerm(node, 'x', 0.0001, {});
+        model.sourceTerm(node, 'y', difference(['Power', 'y', 2], 'x'), { x: state(node, 'x'), y: state(node, 'y') });
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+        const session = await EngineSession.start(JSON.stringify(document), { globalTimeStep: 0.1, outputInterval: 0.1, checkpointInterval: 0.1, method: 'rungeKutta4' }, options);
+        try {
+            await session.advanceTo(0.4, { takeCheckpoints: true });
+            await session.restoreCheckpoint(0.3, []);
+            const expected = await session.advanceTo(0.4);
+            await session.restoreCheckpoint(0.3, []);
+            await assert.rejects(session.restoreCheckpoint(0.1, [{ stateId: node.stateIds.x, value: 4 }, { stateId: node.stateIds.y, value: 9 }]), /found at every instant/, 'Replacing an algebraic state is refused.');
+            const advanced = await session.advanceTo(0.4);
+            assert.deepEqual(advanced.samples, expected.samples, 'A refused restore changes nothing: the next advance is the one before it.');
+            const at = await session.restoreCheckpoint(0.2, []);
+            const y = session.stateIds.indexOf(node.stateIds.y);
+            const other = [...at.values];
+            other[y] = -other[y];
+            const back = await session.restoreState(at.time, other, at.providerStates);
+            assert.ok(Object.is(back.values[y], other[y]), `A consistent state on the other root stays on it: given ${other[y]}, got ${back.values[y]}.`);
+        } finally {
+            await session.close();
+        }
+        lines.push('A restore replacing an algebraic state is refused before anything changes (the next advance is the one it would have been); a consistent state given back on the other root of y^2 = x stays on it to the bit.');
+    }
+
+    // The stiff methods' Jacobian of a part with a condition reads its latches, as the stages do: the switched diode under jacobian "check",
+    // exact and differenced columns agree just after each switch too (the plain condition's slope there is the other branch's, 1/10 off).
+    {
+        const switched = diodeClamp();
+        const junction = switched.document.nodes.find((node) => node.id === switched.junction);
+        const own = junction.sourceTerms[0];
+        own.expressionModel.mathJson = ['Add', own.expressionModel.mathJson[1], ['Negate', ['Which', ['Greater', 'voltage', 0.6], ['Divide', ['Add', 'voltage', -0.6], 10], 'True', 0]]];
+        const found = [];
+        for (const method of ['rodas4', 'rodas5p', 'bdf']) {
+            const result = await samplesOf(switched.document, { targetTime: 0.03, globalTimeStep: 0.001, outputInterval: 0.001, method, jacobian: 'check', tolerance: { relative: 1e-8, absolute: 1e-14 } });
+            const check = result.integration.jacobianCheck;
+            assert.ok(result.integration.events >= 2 && check.checks > 0, `${method}: the switch is located and the Jacobian checked (${JSON.stringify(check)}).`);
+            assert.ok(check.largestDifference <= 1e-5, `${method}: the exact Jacobian of the switched junction agrees with differences (largest difference ${check.largestDifference} at t = ${check.time}).`);
+            found.push(`${method} ${exp(check.largestDifference)}`);
+        }
+        lines.push(`The stiff Jacobian of a part with a condition reads its latches: the switched diode's exact and differenced Jacobians agree, switches included (largest relative difference: ${found.join(', ')}).`);
+    }
+
+    // A sliding switch (0 = (x > 0 ? -1 - 5x : 1 - x) - y, x' = y): its condition chatters about x = 0, read at each step's start, so at a
+    // global step's end its latch may disagree with the condition as it stands. A run continued from each checkpoint, and a session back at
+    // each, carries on to the bit: the kept point is kept with the checkpoint's latches.
+    {
+        const model = createModel('Sliding switch');
+        const node = model.node('Node', { states: [['x', 'X', 1, ''], ['y', 'Y', 0, '', 'algebraic']] });
+        model.sourceTerm(node, 'x', 'y', { y: state(node, 'y') });
+        model.sourceTerm(node, 'y', difference(['Which', ['Greater', 'x', 0], ['Add', -1, ['Multiply', -5, 'x']], 'True', ['Add', 1, ['Negate', 'x']]], 'y'), { x: state(node, 'x'), y: state(node, 'y') });
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.05, outputInterval: 0.05 } });
+        const compared = [];
+        for (const method of ['rungeKutta4', 'tsit5', 'rodas5p']) {
+            const configuration = method === 'rungeKutta4' ? { targetTime: 1, globalTimeStep: 1e-3, outputInterval: 0.05, method, checkpointInterval: 0.05 }
+                : { targetTime: 1, globalTimeStep: 0.05, outputInterval: 0.05, method, tolerance: { relative: 1e-6, absolute: 1e-9 }, checkpointInterval: 0.05 };
+            const execution = await startEngineRun(JSON.stringify(document), { pacing: { mode: 'fastest' }, ...configuration }, options, { checkpoints: 'all' });
+            const whole = await execution.completion;
+            assert.ok(whole.checkpoints.length > 15, `${method}: a checkpoint every 0.05 s (${whole.checkpoints.length}).`);
+            let values = 0;
+            for (const checkpoint of whole.checkpoints.slice(1, -1)) {
+                const continued = await samplesOf(document, { ...configuration, startCheckpoint: checkpoint });
+                values += sameBits(`The sliding switch under ${method}, continued from t = ${checkpoint.time}`, whole, continued);
+            }
+            const session = await EngineSession.start(JSON.stringify(document), { ...configuration, targetTime: undefined }, options);
+            try {
+                const reference = await session.advanceTo(1, { takeCheckpoints: true });
+                for (let step = 1; step < 19; step += 1) {
+                    await session.restoreCheckpoint(step * 0.05, []);
+                    const again = await session.advanceTo(1);
+                    for (const sample of again.samples) {
+                        const match = reference.samples.find((entry) => Math.abs(entry.time - sample.time) < 1e-12);
+                        assert.deepEqual(sample.values, match.values, `The sliding switch under ${method}, a session back at t = ${step * 0.05}: t = ${sample.time}.`);
+                    }
+                }
+            } finally {
+                await session.close();
+            }
+            compared.push(`${method} ${values}`);
+        }
+        lines.push(`A sliding switch, its latch disagreeing with its condition at global steps' ends: runs continued from each checkpoint and a session back at each carry on to the bit (values compared: ${compared.join(', ')}).`);
+    }
+}
+
+// ---- Against OpenModelica and Julia (env-gated) ----------------------------------------------------------------------------------------
+{
+    // The diode clamp against OpenModelica 1.28 (the constraint torn and solved inside each evaluation, IDA and DASSL at 1e-10) and Julia
+    // (Rodas5P and FBDF given the singular mass matrix, at 1e-10), each against the same independent reference as Konjugate's own run
+    // (benchmarks/comparisons/problems.mjs, diodeClamp: Runge–Kutta 4 at h = 1e-6, the junction by Newton at every stage), so the three
+    // tools agree with one another within their errors: the state-space form and the mass-matrix form give the same numbers. Each runs when
+    // its tool is installed where npm run benchmark:setup puts it (KONJUGATE_BENCHMARK_TOOLS), or OpenModelica where
+    // KONJUGATE_OPENMODELICA_HOME says; skipped, and said, otherwise.
+    const { existsSync } = await import('node:fs');
+    const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { comparisonProblems, toolSpecification } = await import('../../benchmarks/comparisons/problems.mjs');
+    const tools = await import('../../benchmarks/comparisons/tools.mjs');
+    const { errorMetrics } = await import('../../benchmarks/lib/metrics.mjs');
+    const problem = comparisonProblems().find(({ id }) => id === 'diodeClamp');
+    const reference = problem.reference.samples;
+    const tolerance = 1e-10;
+    const bound = 1e-8;
+    const document = structuredClone(problem.document);
+    const scales = new Map(problem.stateIds.map((id, index) => [id, problem.absoluteScale[index]]));
+    for (const node of document.nodes) for (const item of node.states) if (scales.has(item.id)) item.numerics = { absoluteTolerance: tolerance * scales.get(item.id) };
+    const found = [];
+    for (const method of ['rodas5p', 'bdf']) {
+        const result = await samplesOf(document, { targetTime: problem.run.targetTime, globalTimeStep: problem.run.outputInterval, outputInterval: problem.run.outputInterval, method, tolerance: { relative: tolerance, absolute: tolerance } });
+        const error = errorMetrics(result.samples.map((sample) => problem.stateIds.map((id) => valueAt(sample, id))), reference).relativeError;
+        assert.ok(error <= bound, `Konjugate ${method} at ${tolerance}: ${error} from the reference.`);
+        found.push(`Konjugate ${method} ${exp(error)}`);
+    }
+    const work = await mkdtemp(join(tmpdir(), 'konjugateAlgebraicTools-'));
+    try {
+        const omc = process.env.KONJUGATE_OPENMODELICA_HOME ? join(process.env.KONJUGATE_OPENMODELICA_HOME, 'bin', 'omc') : tools.omcExecutable;
+        if (existsSync(omc) && omc === tools.omcExecutable) {
+            const { createOpenModelica } = await import('../../benchmarks/comparisons/openmodelica/openmodelica.mjs');
+            const openModelica = createOpenModelica(work);
+            await openModelica.start();
+            await openModelica.build(problem);
+            for (const solver of ['ida', 'dassl']) {
+                const { relativeError } = await openModelica.run(problem, solver, tolerance, reference);
+                assert.ok(relativeError <= bound, `OpenModelica ${solver} at ${tolerance}: ${relativeError} from the reference.`);
+                found.push(`OpenModelica ${solver} ${exp(relativeError)}`);
+            }
+        } else {
+            found.push(existsSync(omc) ? `OpenModelica skipped (${omc} is not the pinned build at ${tools.omcExecutable})` : 'OpenModelica skipped (not installed: npm run benchmark:setup)');
+        }
+        if (existsSync(tools.juliaExecutable)) {
+            const { startServer } = await import('../../benchmarks/comparisons/runnerServer.mjs');
+            const specPath = join(work, 'diodeClamp-spec.json');
+            await writeFile(specPath, JSON.stringify(toolSpecification(problem, { samples: reference })));
+            const here = join(root, 'benchmarks', 'comparisons', 'julia');
+            const julia = await startServer(tools.juliaLauncher(), tools.juliaArguments(`--project=${here}`, '--startup-file=no', join(here, 'juliaRunner.jl')), { env: tools.juliaEnvironment() });
+            try {
+                for (const method of ['Rodas5P', 'FBDF']) {
+                    const { records } = await julia.ask({ spec: specPath, method, skip: problem.methods ? [1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9] : [] });
+                    const record = records.find((entry) => entry.tolerance === tolerance);
+                    assert.ok(record?.ok, `Julia ${method} at ${tolerance}: ${record?.error}`);
+                    assert.ok(record.relativeError <= bound, `Julia ${method} at ${tolerance}: ${record.relativeError} from the reference.`);
+                    found.push(`Julia ${method} ${exp(record.relativeError)}`);
+                }
+            } finally {
+                julia.stop();
+            }
+        } else {
+            found.push('Julia skipped (not installed: npm run benchmark:setup)');
+        }
+    } finally {
+        await rm(work, { recursive: true, force: true });
+    }
+    lines.push(`The diode clamp at relative tolerance 1e-10 against one independent reference (largest error relative to each state's range): ${found.join(', ')}.`);
+}
+
+for (const line of lines) console.log(`  ${line}`);

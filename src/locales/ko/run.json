@@ -27,6 +27,8 @@
     "run.checkpointWithoutProgramState": "{count, plural, other {{nodes}의 프로그램은 체크포인트에 상태를 저장하지 않으므로}} 체크포인트에서 시뮬레이션을 이어갈 수 없습니다. 처음부터 다시 실행하세요.",
     "run.communicationBias": "통신 편향",
     "run.complete": "시뮬레이션 완료",
+    "run.constraintsNote": "이 모델에는 매 순간 구하는 조건이 있습니다. 모든 방법이 매 시간 스텝에서 이를 만족합니다. 회로에는 보통 강성이 가장 빠릅니다.",
+    "run.constraintsUseStiff": "강성 사용",
     "run.continueDescription": "{time}부터 계속합니다.",
     "run.convert": "버전 2로 변환 ›",
     "run.convertProgram": "{program}을(를) 버전 2로 변환 ›",

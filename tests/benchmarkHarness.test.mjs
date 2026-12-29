@@ -23,7 +23,7 @@ import { checkTimedSources, engineSourcesChangedBetween, harnessImports, parsePo
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { largestSupersededPage, partReports, relativeLinks, writeSite } from '../benchmarks/pages.mjs';
 import { downloads, omcExecutable, openModelica, openModelicaMethods } from '../benchmarks/comparisons/tools.mjs';
-import { families } from '../benchmarks/comparisons/problems.mjs';
+import { comparisonProblems, families } from '../benchmarks/comparisons/problems.mjs';
 
 test('the matrix exponential matches closed forms', () => {
     const t = 37.3;
@@ -485,13 +485,16 @@ test('OpenModelica is pinned to one build, its download for this computer checke
         assert.ok(url.startsWith(`https://build.openmodelica.org/omc/builds/${process.platform === 'darwin' ? 'mac/binaries' : 'linux/openmodelicaup'}/${openModelica.channel}/OpenModelica-CLI-${openModelica.version}-`), url);
         assert.ok(url.endsWith('.zip'), url);
     }
-    // Every family has OpenModelica methods, each with its flags; DASSL, deprecated in 1.28, is not among them.
+    // Every family has OpenModelica methods, each with its flags; DASSL, deprecated in 1.28, is not among them: it runs only on the problems
+    // with algebraic states, which list their own methods (OpenModelica's default for the algebraic-constraints checkpoint).
     for (const [key, family] of Object.entries(families)) {
         assert.ok(family.openmodelica.length > 0, key);
         for (const name of family.openmodelica) assert.ok(openModelicaMethods[name]?.some((flag) => flag.startsWith('-s=')), name);
     }
-    assert.deepEqual(Object.values(families).flatMap((family) => family.openmodelica).sort(), Object.keys(openModelicaMethods).sort());
-    assert.ok(!('dassl' in openModelicaMethods));
+    assert.ok(!Object.values(families).some((family) => family.openmodelica.includes('dassl')));
+    const own = comparisonProblems().flatMap((problem) => problem.methods?.openmodelica ?? []);
+    assert.deepEqual([...new Set([...Object.values(families).flatMap((family) => family.openmodelica), ...own])].sort(), Object.keys(openModelicaMethods).sort());
+    for (const problem of comparisonProblems().filter((candidate) => candidate.methods)) assert.ok(problem.algebraic?.length, problem.id);
 });
 
 test('the installed OpenModelica, when there is one, is the pinned build', (t) => {
@@ -519,4 +522,17 @@ test('OpenModelica\'s solve time is its timers\' total less initialising and wri
     ].join('\n');
     assert.ok(Math.abs(solveSeconds(log) - (0.00381136 - 0.000204508 - 0.000232716 - 0.000213241)) < 1e-12);
     assert.throws(() => solveSeconds('no timers'), /no timers/);
+});
+
+test('the diode ladder\'s committed Modelica model is the one its module writes, the same equations Konjugate and Julia are given', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { buildLadder, modelicaLadder } = await import('../benchmarks/electrical/algebraicCircuits/ladder.mjs');
+    const committed = await readFile(new URL('../benchmarks/electrical/algebraicCircuits/DiodeLadder500.mo', import.meta.url), 'utf8');
+    assert.equal(committed, modelicaLadder(500));
+    // Konjugate's model: every junction algebraic, one capacitor each, and the two relationships of every junction but the last.
+    const { document, charges, voltages } = buildLadder(4);
+    assert.equal(voltages.length, 4);
+    assert.equal(charges.length, 4);
+    assert.ok(document.nodes.filter((node) => node.states.some((item) => item.kind === 'algebraic')).length === 4);
+    assert.equal(document.edges.filter((edge) => edge.sentinel === undefined).length, 2 * 4 - 1);
 });

@@ -1143,8 +1143,14 @@ public:
     virtual bool nodesReadStageStates() const { return true; }
 
 protected:
-    explicit StepExecutor(const ExecutionPlan& plan) : plan_(plan) {}
+    explicit StepExecutor(const ExecutionPlan& plan) : plan_(plan), substepSolves_(anySolvesAtSubsteps(plan)) {}
     const ExecutionPlan& plan_;
+    // Whether any node solves its own algebraic states at its substeps, worked out once so other models' steps ask nothing per node.
+    const bool substepSolves_;
+    static bool anySolvesAtSubsteps(const ExecutionPlan& plan) {
+        for (std::size_t index = 0; index < plan.nodes.size(); ++index) if (solvesAtSubsteps(plan, index)) return true;
+        return false;
+    }
     std::vector<NodeStageResult> stageResults_;
     std::vector<NodeIntegrationResult> nodeResults_;
 };
@@ -1159,6 +1165,14 @@ public:
         // among them (shareStepTime), as the stages are; timing every node, and then the step again, cost a large part of a small model's run.
         nodeResults_.resize(plan_.nodes.size());
         for (std::size_t index = 0; index < plan_.nodes.size(); ++index) {
+            if (substepSolves_ && solvesAtSubsteps(plan_, index)) {
+                const std::function<void(double, StateValues&)> atSubstep = [&](double at, StateValues& local) {
+                    solveNodeBlocks(plan_, index, local, snapshot, control.parameterValues, control.activeSchedules, at, providers);
+                };
+                integrateNodeInto(plan_.nodes[index], snapshot, control.parameterValues, time, step, providers, control.activeSchedules,
+                    endTime, false, control.stepSharedValues, nodeResults_[index], &atSubstep);
+                continue;
+            }
             integrateNodeInto(plan_.nodes[index], snapshot, control.parameterValues, time, step, providers, control.activeSchedules,
                 endTime, false, control.stepSharedValues, nodeResults_[index]);
         }
@@ -1213,6 +1227,14 @@ public:
         const auto activeSchedules = control.activeSchedules;
         const auto* shared = control.stepSharedValues;
         forEachNode([&](std::size_t index) {
+            if (substepSolves_ && solvesAtSubsteps(plan_, index)) {
+                const std::function<void(double, StateValues&)> atSubstep = [&](double at, StateValues& local) {
+                    solveNodeBlocks(plan_, index, local, snapshot, parameterValues, activeSchedules, at, providers);
+                };
+                integrateNodeInto(plan_.nodes[index], snapshot, parameterValues, time, step, providers, activeSchedules, endTime, true, shared,
+                    nodeResults_[index], &atSubstep);
+                return;
+            }
             integrateNodeInto(plan_.nodes[index], snapshot, parameterValues, time, step, providers, activeSchedules, endTime, true, shared,
                 nodeResults_[index]);
         });
@@ -1304,6 +1326,15 @@ public:
             std::set<EntityId> snapshotStateIds;
             for (const auto nodeIndex : partitionNodeIndexes_[partition]) {
                 snapshotStateIds.insert(plan.nodes[nodeIndex].stateIds.begin(), plan.nodes[nodeIndex].stateIds.end());
+                // A node solving its own algebraic states at its substeps reads what their parts read (docs/proposals/algebraicConstraints.md).
+                if (solvesAtSubsteps(plan, nodeIndex)) {
+                    const auto parts = plan.residualTasks.find(plan.nodes[nodeIndex].nodeId);
+                    if (parts != plan.residualTasks.end()) {
+                        for (const auto& task : parts->second) {
+                            for (const auto& binding : task.bindings) if (binding.source == BindingSource::synchronizationSnapshot) snapshotStateIds.insert(binding.valueId);
+                        }
+                    }
+                }
             }
             for (const auto& dependency : dependencyGraph.dependencies) {
                 if (nodePartitions.at(dependency.targetNodeId) == partition) {
@@ -1601,10 +1632,14 @@ private:
     // `values` with the nodes with events' outputs worked out at the stages (applyStageValues) at `time`; `values` itself for a model
     // with none (docs/proposals/modelExchange.md, Q1).
     Values stageValuesScratch;
+    // The switching conditions' latches, which an algebraic state's part with a condition reads as the stage terms do; none when events
+    // are not located.
+    const std::vector<double>* instantLatches() const { return switching ? &switching->latches : nullptr; }
     const Values& withStageValues(const Values& values, double time) {
-        if (executionPlan.stageValueNodes.empty()) return values;
+        if (!hasInstantValues(executionPlan)) return values;
         stageValuesScratch = values;
-        applyInstantSystem(executionPlan, stageValuesScratch, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+        applyInstantSystem(executionPlan, stageValuesScratch, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(),
+            InstantSolve::stage, instantLatches());
         return stageValuesScratch;
     }
     // The same at a step a whole-model method accepted, at its end: a ring of those outputs (the instant system, docs/proposals/
@@ -1613,13 +1648,13 @@ private:
         if (!executionPlan.instantSystem) return withStageValues(values, time);
         stageValuesScratch = values;
         acceptInstantSystem(executionPlan, stageValuesScratch, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(),
-            InstantSolve::stage);
+            InstantSolve::stage, true, instantLatches());
         return stageValuesScratch;
     }
     // Into `values` at an accepted point of the run's own states (a global step's end, an instant, a start): applyStageValues for a model
     // without a ring, as it always was.
     void acceptStageValues(Values& values, double time, InstantSolve kind) {
-        acceptInstantSystem(executionPlan, values, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(), kind);
+        acceptInstantSystem(executionPlan, values, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(), kind, true, instantLatches());
     }
     // The instant system's settings, from the run's method, tolerances and `constraints`.
     void configureInstantSystem(const boost::property_tree::ptree& document, const boost::property_tree::ptree& configuration);
@@ -1627,14 +1662,19 @@ private:
     // location asks, inside a step, never at the output's value at the step's start.
     Values switchingStageScratch;
     const Values& switchingValues(const Values& values, double time) {
-        if (executionPlan.stageValueNodes.empty()) return values;
+        if (!hasInstantValues(executionPlan)) return values;
         switchingStageScratch = values;
-        applyInstantSystem(executionPlan, switchingStageScratch, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+        applyInstantSystem(executionPlan, switchingStageScratch, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(),
+            InstantSolve::stage, instantLatches());
         return switchingStageScratch;
     }
     // advance() for the programs of the nodes taking part in the stages, after a step an adaptive or stiff method accepted, at `time`
     // with its size, reading the states it reached; whether any program's memory changed.
     bool advanceProgramsAfter(double time, double step, const Values& accepted) {
+        if (!providerRuntime) {
+            acceptedStageValues(accepted, time);
+            return false;
+        }
         const auto before = providerRuntime->programMemory();
         advancePlanPrograms(executionPlan, acceptedStageValues(accepted, time), runControl.parameterValues, runControl.activeSchedules, time, step, false,
             providerRuntime.get(), stageNodeMask);
@@ -1973,6 +2013,33 @@ private:
     // Under a whole-model method: the resets firing at `time` applied to `values`, the latches read again after each round.
     // `atEvent`: at an event a step landed on, where a crossing that flipped there happened along the flow (never at a global step's instant).
     bool applyWholeResets(double time, Values& values, bool atEvent = false);
+    // After a round of resets at an instant: algebraic states found again from the states the round left, from the values just before, by
+    // the start's damped Newton, and kept (docs/proposals/algebraicConstraints.md, Consistent reinitialisation), so the next round and the
+    // conditions read again see consistent values. Nothing for a model without one.
+    // A part with a condition is solved on the branch the conditions take after the jump, not on the branch before it: the conditions read
+    // again (their functions reading the algebraic states as solved with the latches they hold), the algebraic states solved with them,
+    // and again, until the latches agree with the values; each latch that changed recorded as a change at `time` (`record`: not at a run's
+    // first reading), so the relatch that follows a round finds nothing more to change.
+    void resolveConstraintsAfterJump(double time, Values& values, bool record = true) {
+        if (!executionPlan.instantSystem || !executionPlan.instantSystem->implicit) return;
+        if (!switching || !executionPlan.instantSystem->latchedResidualNodes) {
+            acceptStageValues(values, time, InstantSolve::jump);
+            return;
+        }
+        const auto before = switching->latches;
+        std::vector<double> read;
+        for (std::size_t pass = 0; pass < 8; ++pass) {
+            switching->relatch(time, values);
+            if (pass && switching->latches == read) break;
+            read = switching->latches;
+            acceptStageValues(values, time, InstantSolve::jump);
+        }
+        if (!record) return;
+        markFired();
+        for (std::size_t index = 0; index < before.size(); ++index) {
+            if (switching->latches[index] != before[index]) switching->fired.emplace_back(time, index);
+        }
+    }
     // Crossings (docs/proposals/resetAtEvent.md, Addendum: crossing operators). Under a whole-model method: whether the model has any, and each
     // crossing function put exactly on zero by a jump or at the start, whose next flip is no crossing. After a jump, each crossing function a
     // rounding clear of zero is read as it now is, without counting it (`resyncCrossings`). Under Euler, node by node, with a relationship's
@@ -2626,6 +2693,9 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     }
     if (!(startTime >= 0) || !(targetTime > startTime)) throw std::runtime_error("targetTime must be later than the restart checkpoint.");
     checkProgramClocks();
+    // Algebraic states keep their values and Jacobian at every step a whole-model method accepts (acceptedStageValues), which the next
+    // step's solves start from; through the hook programs advance by, with or without programs.
+    if (integration.method != IntegrationMethod::nodeByNode && executionPlan.instantSystem && executionPlan.instantSystem->implicit) programsAdvanceAtSteps = true;
     // A fresh run's programs start at its start: their clocks' first tick, then their values into Update states. A run continued from a
     // checkpoint has both in the checkpoint already (it was taken after the step's ticks and Updates), so nothing is repeated.
     if (!configuration.get_child_optional("startCheckpoint")) {
@@ -2687,17 +2757,21 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     if (initialOutputs) {
         // The nodes with events' outputs worked out at the stages once more, output by output in their order (stageValueOrder): the
         // initial outputs were written node by node, so one reading another node's output may have read it before it was written. A
-        // ring of them is solved here (the FMUs in event mode after their initialization) by the start's damped Newton, and kept.
-        acceptStageValues(states, startTime, InstantSolve::jump);
+        // ring of them is solved here (the FMUs in event mode after their initialization) by the start's damped Newton, and kept. Conditions
+        // read as they hold here: the latches are read only at the first step, as the start's own solve below reads them.
+        acceptInstantSystem(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, startTime, providerRuntime.get(),
+            InstantSolve::start, true);
         stepExecutor->restore(states);
         instantStarted = true;
     }
     // A run continued from a checkpoint keeps the ring's values it holds, which are the uninterrupted run's, solving nothing: its first
     // solves then start where the uninterrupted run's did.
-    if (executionPlan.instantSystem && providerRuntime && !instantStarted) {
+    if (executionPlan.instantSystem && !instantStarted) {
         const bool fresh = !configuration.get_child_optional("startCheckpoint");
+        // Kept with the conditions' latches the checkpoint holds, as the uninterrupted run kept them; a fresh start reads its conditions as
+        // they hold (its latches are read at its first step).
         acceptInstantSystem(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, startTime, providerRuntime.get(),
-            InstantSolve::jump, fresh);
+            InstantSolve::start, fresh, fresh || !(switching && switching->established) ? nullptr : instantLatches());
         if (fresh) stepExecutor->restore(states);
     }
     if (fmuDerivatives && !executionPlan.instantSystem) checkFmuDerivatives(document, startTime);
@@ -3502,7 +3576,52 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
     }
     // Rings of FMU outputs solved together (docs/proposals/algebraicConstraints.md, stage 1): each loop's nodes, its unknowns and the outputs
     // Newton iterates on; the solves, their tries, and the Jacobians refreshed for a solve that contracted slowly. Only with a loop.
-    if (executionPlan.instantSystem) {
+    // Algebraic states (stage 2): the Newton blocks, the largest, the solves, their tries and the Jacobians refreshed, and each block's states
+    // (state ids) and nodes with events; the run's summary says it in words (results.execution.constraints).
+    if (executionPlan.instantSystem && executionPlan.instantSystem->implicit) {
+        const auto& system = *executionPlan.instantSystem;
+        std::size_t blocks = 0;
+        for (const auto& block : system.blocks) blocks += block.newton ? 1 : 0;
+        InstantStatistics atSubsteps;
+        for (const auto& node : system.nodeStatistics) {
+            atSubsteps.solves += node.solves;
+            atSubsteps.iterations += node.iterations;
+            atSubsteps.refreshed += node.refreshed;
+        }
+        json << ",\"constraints\":{\"states\":" << executionPlan.constraintStates.size() << ",\"blocks\":" << blocks << ",\"largest\":" << system.largestBlock
+             << ",\"solves\":" << system.statistics.solves + atSubsteps.solves << ",\"iterations\":" << system.statistics.iterations + atSubsteps.iterations
+             << ",\"refreshed\":" << system.statistics.refreshed + atSubsteps.refreshed
+             << ",\"atGlobalSteps\":" << (integration.method == IntegrationMethod::nodeByNode ? "true" : "false");
+        // Euler, node by node: the solves of blocks within one node at its substeps (docs/proposals/algebraicConstraints.md, Per method).
+        if (atSubsteps.solves) json << ",\"atSubsteps\":" << atSubsteps.solves;
+        json << ",\"list\":[";
+        bool first = true;
+        for (const auto& block : system.blocks) {
+            if (!block.newton) continue;
+            json << (first ? "" : ",") << "{\"stateIds\":[";
+            first = false;
+            bool firstState = true;
+            for (const auto entry : block.entries) {
+                const auto& at = system.entries[entry];
+                const auto& node = executionPlan.nodes[at.node];
+                for (std::size_t local = 0; local < node.stateIndexes.size(); ++local) {
+                    if (node.stateIndexes[local] != at.state) continue;
+                    json << (firstState ? "" : ",") << node.stateIds[local];
+                    firstState = false;
+                }
+            }
+            // The nodes whose parts or outputs the block solves together, each once.
+            std::vector<EntityId> together;
+            for (const auto node : block.residualNodes) together.push_back(executionPlan.nodes[node].nodeId);
+            for (const auto node : block.nodes) together.push_back(executionPlan.nodes[node].nodeId);
+            std::sort(together.begin(), together.end());
+            together.erase(std::unique(together.begin(), together.end()), together.end());
+            json << "],\"nodeIds\":[";
+            for (std::size_t index = 0; index < together.size(); ++index) json << (index ? "," : "") << together[index];
+            json << "],\"unknowns\":" << block.entries.size() << '}';
+        }
+        json << "]}";
+    } else if (executionPlan.instantSystem) {
         const auto& system = *executionPlan.instantSystem;
         json << ",\"modelExchangeLoops\":{\"solves\":" << system.statistics.solves << ",\"iterations\":" << system.statistics.iterations
              << ",\"refreshed\":" << system.statistics.refreshed << ",\"atGlobalSteps\":" << (integration.method == IntegrationMethod::nodeByNode ? "true" : "false")
@@ -3820,6 +3939,8 @@ void Simulation::settleIfParametersChanged() {
     if (runControl.interventions.size() == settledInterventions) return;
     settledInterventions = runControl.interventions.size();
     updateStates(currentTime, false, globalTimeStep);
+    // Algebraic states found again with the new values (a change that leaves them unsolvable stops the run, naming them).
+    resolveConstraintsAfterJump(currentTime, states, switching && switching->established);
     if (!samples.empty() && samples.back().time == currentTime) {
         samples.back().states = states;
         samples.back().parts = partsAt(currentTime);
@@ -3893,7 +4014,7 @@ void Simulation::startPrograms(double time) {
 // have settled, the memory of the programs that settle.
 void Simulation::afterGlobalStep(double time, double stepSize) {
     // The nodes with events' outputs worked out at the stages, at the step's end from the states it reached, before anything reads them.
-    if (!executionPlan.stageValueNodes.empty()) {
+    if (hasInstantValues(executionPlan)) {
         acceptStageValues(states, time, InstantSolve::stage);
         trackSensitivities([&](SensitivityTracker& tracker) { tracker.stageValuesMoved(time, states, runControl.parameterValues, runControl.activeSchedules); });
     }
@@ -3904,7 +4025,7 @@ void Simulation::afterGlobalStep(double time, double stepSize) {
     }
     // Once the Updates have landed, those outputs again from what they read now, so a sample shows them with the step's Updates.
     const auto restage = [&] {
-        if (!executionPlan.stageValueNodes.empty()) {
+        if (hasInstantValues(executionPlan)) {
             acceptStageValues(states, time, InstantSolve::jump);
             trackSensitivities([&](SensitivityTracker& tracker) { tracker.stageValuesMoved(time, states, runControl.parameterValues, runControl.activeSchedules); });
         }
@@ -4356,6 +4477,7 @@ bool Simulation::applyWholeArrayResets(double time, Values& values, bool atEvent
         evaluateFiringResetValues(time, values, firingList, firingValues);
         if (applyFiringResets(time, round, values, firingList, firingValues)) changed = true;
         if (instantHook) instantHook(time, values);
+        resolveConstraintsAfterJump(time, values);
         markFired();
         switching->relatch(time, values, true);
     }
@@ -4385,6 +4507,7 @@ bool Simulation::applyWholeResets(double time, Values& values, bool atEvent) {
     const bool changed = resets.apply(time, values, [this](double when, Values& reached) {
         // At an instant with FMUs integrated by Konjugate: their updates of this round written beside the resets', the next round's run.
         if (instantHook) instantHook(when, reached);
+        resolveConstraintsAfterJump(when, reached);
         markFired();
         switching->relatch(when, reached, true);
     });
@@ -4705,7 +4828,7 @@ bool Simulation::readFmuNominals(std::size_t eventNode) {
     if (!providerRuntime->nodeStateNominals(node.nodeId, nominals)) return false;
     const auto& outputs = node.nodeProvider->outputs;
     for (std::size_t output = 0; output < outputs.size() && output < nominals.size(); ++output) {
-        if (outputs[output].stageValue || outputs[output].setsValue) continue;
+        if (outputs[output].stageValue || outputs[output].setsValue || outputs[output].residual) continue;
         const auto state = node.stateIndexes.at(outputs[output].stateIndex);
         if (state < ownAbsoluteTolerance.size() && ownAbsoluteTolerance[state]) continue;
         const double tolerance = integration.relativeTolerance * nominals[output];
@@ -4757,9 +4880,9 @@ bool Simulation::applyInstant(double time, Values& values, bool atEvent, bool wi
     // The values the FMUs read: the stages' outputs worked out from the states as they are.
     Values staged;
     const auto stagedOf = [&](const Values& at) -> const Values& {
-        if (executionPlan.stageValueNodes.empty()) return at;
+        if (!hasInstantValues(executionPlan)) return at;
         staged = at;
-        applyInstantSystem(executionPlan, staged, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(), InstantSolve::jump);
+        applyInstantSystem(executionPlan, staged, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(), InstantSolve::jump, instantLatches());
         return staged;
     };
     // An FMU whose indicator flipped at the event, which the step retaken to land there leaves a rounding on the side it left (a ball a hair
@@ -4782,7 +4905,7 @@ bool Simulation::applyInstant(double time, Values& values, bool atEvent, bool wi
             if (!short_) continue;
             const auto& node = executionPlan.nodes[eventNodes[position]];
             for (const auto& output : node.nodeProvider->outputs) {
-                if (output.stageValue || output.setsValue) continue;
+                if (output.stageValue || output.setsValue || output.residual) continue;
                 const auto state = node.stateIndexes.at(output.stateIndex);
                 values[state] = locatedPoint[state];
             }
@@ -4801,6 +4924,8 @@ bool Simulation::applyInstant(double time, Values& values, bool atEvent, bool wi
     };
     bool changed = false;
     bool resetsFiredHere = false;
+    // Where the conditions' changes settle made start (an algebraic state's condition read again with the FMUs' new states), for reread.
+    std::size_t settledFlips = std::numeric_limits<std::size_t>::max();
     const auto settle = [&](Values& at) {
         if (pending.empty()) return false;
         for (const auto& [position, result] : pending) {
@@ -4810,12 +4935,18 @@ bool Simulation::applyInstant(double time, Values& values, bool atEvent, bool wi
             if (result.statesChanged) changed = true, movedHere[position] = 1;
         }
         pending.clear();
-        if (!executionPlan.stageValueNodes.empty()) acceptStageValues(at, time, InstantSolve::jump);
+        if (executionPlan.instantSystem && executionPlan.instantSystem->implicit) {
+            if (switching) settledFlips = switching->fired.size();
+            resolveConstraintsAfterJump(time, at);
+        } else if (hasInstantValues(executionPlan)) {
+            acceptStageValues(at, time, InstantSolve::jump);
+        }
         return true;
     };
     const auto reread = [&](Values& at) {
         if (!switching) return;
-        const auto mark = switching->fired.size();
+        const auto mark = std::min(switching->fired.size(), settledFlips);
+        settledFlips = std::numeric_limits<std::size_t>::max();
         markFired();
         switching->relatch(time, at, true);
         markFlips(mark);
@@ -4877,8 +5008,8 @@ bool Simulation::applyInstant(double time, Values& values, bool atEvent, bool wi
 
 void Simulation::applyEulerFmuInstant(double time, Values& values, bool resetsFired) {
     Values staged = values;
-    if (!executionPlan.stageValueNodes.empty()) {
-        applyInstantSystem(executionPlan, staged, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(), InstantSolve::jump);
+    if (hasInstantValues(executionPlan)) {
+        applyInstantSystem(executionPlan, staged, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(), InstantSolve::jump, instantLatches());
     }
     bool any = false;
     for (std::size_t position = 0; position < eventNodes.size(); ++position) {
@@ -4890,14 +5021,14 @@ void Simulation::applyEulerFmuInstant(double time, Values& values, bool resetsFi
         any = true;
     }
     // After a jump, by an FMU's event or by resets just before (a ring's values then solved from the states they left).
-    if ((any || (resetsFired && executionPlan.instantSystem)) && !executionPlan.stageValueNodes.empty()) acceptStageValues(values, time, InstantSolve::jump);
+    if ((any || (resetsFired && executionPlan.instantSystem)) && hasInstantValues(executionPlan)) acceptStageValues(values, time, InstantSolve::jump);
 }
 
 void Simulation::applyRestoreEvent(double time) {
     if (eventNodes.empty()) return;
     Values staged = states;
-    if (!executionPlan.stageValueNodes.empty()) {
-        applyInstantSystem(executionPlan, staged, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(), InstantSolve::jump);
+    if (hasInstantValues(executionPlan)) {
+        applyInstantSystem(executionPlan, staged, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(), InstantSolve::jump, instantLatches());
     }
     for (std::size_t position = 0; position < eventNodes.size(); ++position) {
         const auto node = eventNodes[position];
@@ -4905,7 +5036,7 @@ void Simulation::applyRestoreEvent(double time) {
             2);
         if (result.took) writeFmuEventResult(position, result, time, states);
     }
-    if (!executionPlan.stageValueNodes.empty()) acceptStageValues(states, time, InstantSolve::jump);
+    if (hasInstantValues(executionPlan)) acceptStageValues(states, time, InstantSolve::jump);
 }
 
 void Simulation::applyEulerBoundaryResets(double time, Values& values) {
@@ -5567,8 +5698,14 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         rateProbePoints.clear();
     }
     // At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.
+    // An algebraic state read by a part with a condition jumps with the conditions that flipped there: it is found again on their new branch
+    // and the conditions read again at the instant, so one reading it (a reset's condition on it) changes at this event, not at a later
+    // step's as a function that jumped (whose re-arming would then wait for it to clear twice that jump).
     const auto resetHook = [this](double time, Values& values) {
         switching->landed(time, values);
+        if (executionPlan.instantSystem && executionPlan.instantSystem->implicit && executionPlan.instantSystem->latchedResidualNodes) {
+            resolveConstraintsAfterJump(time, values);
+        }
         return applyWholeResets(time, values, true);
     };
     // The switching conditions as the method is given them: with the resets applied at the events located when the model has any, and as
@@ -6299,6 +6436,12 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
         if (algebraicIndexes.contains(stateIndex->second)) {
             throw std::runtime_error("State " + std::to_string(item.state_id()) + " is computed by the model from other states, so it cannot be set.");
         }
+        // An algebraic state is found, not set (docs/proposals/algebraicConstraints.md, Checkpoints): its override is refused by name.
+        if (std::binary_search(executionPlan.constraintStates.begin(), executionPlan.constraintStates.end(), stateIndex->second)) {
+            const auto name = constraintStateLabel(executionPlan, stateIndex->second);
+            throw CodedError("algebraicStateOverride", name + " is found at every instant, so a restore cannot set it; set the states it depends on instead.",
+                MessageArguments().text("state", name));
+        }
         if (!std::isfinite(item.value())) throw std::runtime_error("A state can only be set to a finite number.");
         overrides.emplace_back(stateIndex->second, item.value());
     }
@@ -6308,22 +6451,29 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
     settledFrom = checkpoint.settledFrom;
     restoreProviderStates(checkpoint.providerStates);
     if (providerRuntime) providerRuntime->restoreProgramMemory(checkpoint.programMemory, nullptr);
+    // Back at a checkpoint as it was, the controller carries on as it did, the conditions latched as they were; with states replaced it
+    // starts afresh (Hairer's initial step), the conditions read again at the next step.
+    resetSolverState(overrides.empty() ? checkpoint.solverState : std::string());
     // A ring of outputs worked out at the stages keeps the values the checkpoint holds, solving nothing: back at it as it was, its next
-    // solves start where the uninterrupted run's did, and with states replaced the restore's solve starts from them, never from the
-    // session's latest point.
-    if (executionPlan.instantSystem && providerRuntime) {
+    // solves start where the uninterrupted run's did (kept with the checkpoint's latches, as that run kept them), and with states replaced
+    // the restore's solve starts from them, never from the session's latest point.
+    if (executionPlan.instantSystem) {
         acceptInstantSystem(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, checkpoint.time, providerRuntime.get(),
-            InstantSolve::jump, false);
+            InstantSolve::jump, false, overrides.empty() ? instantLatches() : nullptr);
     }
     for (const auto& [index, value] : overrides) {
         states[index] = value;
         const auto at = std::lower_bound(settledFromIndexes.begin(), settledFromIndexes.end(), index);
         if (at != settledFromIndexes.end() && *at == index && !settledFrom.empty()) settledFrom[static_cast<std::size_t>(at - settledFromIndexes.begin())] = value;
     }
-    // Back at a checkpoint as it was, the controller carries on as it did; with states replaced it starts afresh (Hairer's initial step).
-    resetSolverState(overrides.empty() ? checkpoint.solverState : std::string());
     // States replaced are an external event for every FMU integrated by Konjugate: it takes them in event mode (docs/proposals/modelExchange.md).
     if (!overrides.empty()) applyRestoreEvent(checkpoint.time);
+    // Without FMUs to take that event, algebraic states found again from the states replaced, as after any jump, with the conditions as
+    // they hold there (the next step reads them afresh).
+    if (!overrides.empty() && eventNodes.empty() && executionPlan.instantSystem) {
+        if (executionPlan.instantSystem->implicit) resolveConstraintsAfterJump(checkpoint.time, states, false);
+        else acceptStageValues(states, checkpoint.time, InstantSolve::jump);
+    }
     currentTime = checkpoint.time;
     baseTime = checkpoint.time;
     stepsSinceBase = 0;
@@ -6358,10 +6508,35 @@ ProviderCheckpointStates Simulation::restoreState(const protocol::RestoreState& 
         providerRuntime->restoreProgramMemory(memory, nullptr);
     }
     resetSolverState();
-    // A ring of outputs worked out at the stages keeps the values the message gives, as a checkpoint's.
-    if (executionPlan.instantSystem && providerRuntime) {
-        acceptInstantSystem(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, command.time(), providerRuntime.get(),
-            InstantSolve::jump, false);
+    // A ring of outputs worked out at the stages keeps the values the message gives, as a checkpoint's. So do algebraic states the message
+    // gives consistent (a state read from this session and given back, which then runs on to the bit); ones it gives inconsistent (an
+    // algebraic state set by hand, or the states it depends on changed) are found again from the others, by the start's damped Newton from
+    // the values given (docs/proposals/algebraicConstraints.md, Checkpoints, continue, the live session and the twin). Consistent means
+    // that solving moves no algebraic state by more than the square root of the machine epsilon, relative.
+    if (executionPlan.instantSystem) {
+        const auto keep = [&](bool solve) {
+            acceptInstantSystem(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, command.time(), providerRuntime.get(),
+                InstantSolve::jump, solve);
+        };
+        if (executionPlan.instantSystem->implicit) {
+            const auto given = states;
+            // The trial solve starts from the values given, not from the session's kept point: a consistent state on another root (a
+            // linkage in its other assembly) stays on it.
+            auto& system = *executionPlan.instantSystem;
+            for (std::size_t block = 0; block < system.blocks.size(); ++block) {
+                if (system.blocks[block].implicit) system.kept[block].ready = false;
+            }
+            keep(true);
+            const bool moved = std::any_of(executionPlan.constraintStates.begin(), executionPlan.constraintStates.end(), [&](std::size_t state) {
+                return std::abs(states[state] - given[state]) > 1.4901161193847656e-08 * std::max(1.0, std::abs(given[state]));
+            });
+            if (!moved) {
+                states = given;
+                keep(false);
+            }
+        } else {
+            keep(false);
+        }
     }
     // The message says only the values, so the Updates settle from those.
     settledFrom.clear();

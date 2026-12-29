@@ -27,6 +27,8 @@
     "run.checkpointWithoutProgramState": "{count, plural, one {Das Programm von {nodes} hält seinen Zustand nicht in Schnappschüssen fest} other {Die Programme von {nodes} halten ihren Zustand nicht in Schnappschüssen fest}}, daher kann die Simulation nicht von einem aus fortgesetzt werden. Starten Sie sie erneut von Anfang an.",
     "run.communicationBias": "Gewichtung der Kommunikation",
     "run.complete": "Simulation abgeschlossen",
+    "run.constraintsNote": "Dieses Modell hat Bedingungen, die zu jedem Zeitpunkt bestimmt werden. Jedes Verfahren erfüllt sie in jedem Zeitschritt; Steif ist für Schaltungen meist am schnellsten.",
+    "run.constraintsUseStiff": "Steif verwenden",
     "run.continueDescription": "Ab {time} fortsetzen.",
     "run.convert": "In Version 2 umwandeln ›",
     "run.convertProgram": "{program} in Version 2 umwandeln ›",

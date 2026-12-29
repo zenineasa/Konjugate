@@ -122,6 +122,8 @@
     "tuning.gradient.exact": "기울기: 정확.",
     "tuning.gradient.mixed": "기울기: 파라미터 {count}개 중 {exact}개는 정확, 나머지는 차분입니다. 이유: {reason}.",
     "tuning.gradient.switchesNotLocated": "Euler(노드별)에서는 전환 시점을 찾지 않으므로 기울기가 전환을 보지 못합니다. Runge–Kutta 4는 전환을 보는 기울기를 줍니다.",
+    "tuning.gradientReason.constraints": "일부 값이 매 순간 구해지며, 그래디언트가 아직 이를 따르지 않음",
+    "tuning.gradientReason.constraintsUnderStiff": "일부 값이 매 순간 구해지며, 강성 방법의 스텝이 이를 통해 미분되지 않음",
     "tuning.gradientReason.jacobianByDifferences": "강성 방법의 야코비안이 유한 차분으로 설정됨",
     "tuning.gradientReason.latched": "조건이 유지되어 있으며, 아직 미분되지 않음",
     "tuning.gradientReason.methodNotDifferentiated": "모델이 {method}(으)로 계산되며, 그 스텝은 아직 미분되지 않음",

@@ -272,6 +272,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
     std::vector<std::size_t> position(plan.initialStates.size(), none);
     for (std::size_t index = 0; index < count; ++index) position[system.integratedStates[index]] = index;
     result.exactColumn.assign(count, 1);
+    result.positionOf = position;
     bool opaque = false;
     // A node with events' output (an FMU in Model Exchange) is narrowed to the inputs it declares it depends on, as stageReads narrows it.
     const auto declaredOf = [&](const NodeExecutionPlan& node, const NodeProviderTask& provider, const std::string& key) -> std::optional<std::vector<std::string>> {
@@ -287,16 +288,77 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
     // A ring of them (docs/proposals/algebraicConstraints.md, stage 1): the instant system's blocks in their order, each block's chains
     // sharing the columns its members read outside it, exact when every member's node gives its derivatives and every chain it reads
     // outside it is exact; a Newton block's chains then solved together (StageValueBlockSolve).
-    if (!plan.stageValueNodes.empty() && plan.instantSystem) {
+    bool implicitTimeInexact = false;
+    if (plan.instantSystem) {
         result.chainOfState.assign(plan.initialStates.size(), none);
         const auto& system = *plan.instantSystem;
-        for (const auto& block : system.blocks) {
+        for (std::size_t blockIndex = 0; blockIndex < system.blocks.size(); ++blockIndex) {
+            const auto& block = system.blocks[blockIndex];
             const auto firstChain = result.chains.size();
             const auto memberOf = [&](std::size_t state) {
                 if (state == none || state >= system.entryOfState.size() || system.entryOfState[state] == none) return none;
                 const auto found = std::find(block.entries.begin(), block.entries.end(), system.entryOfState[state]);
                 return found == block.entries.end() ? none : static_cast<std::size_t>(found - block.entries.begin());
             };
+            // A block with algebraic states (stage 2): its chains share the columns its rows read outside it, exact when every part is an
+            // equation, it holds no node with events, and every chain it reads is exact; then solved by the implicit function theorem.
+            if (block.implicit) {
+                std::vector<std::size_t> columns;
+                bool exact = block.programParts.empty();
+                const auto readOutside = [&](std::size_t state) {
+                    if (state == none || memberOf(state) != none) return;
+                    if (position[state] != none) {
+                        columns.push_back(position[state]);
+                    } else if (result.chainOfState[state] != none) {
+                        const auto& read = result.chains[result.chainOfState[state]];
+                        columns.insert(columns.end(), read.columns.begin(), read.columns.end());
+                        exact = exact && read.exact;
+                    }
+                };
+                for (const auto& derivative : block.derivatives) readOutside(derivative.state);
+                for (const auto& [residualNode, task] : block.programParts) {
+                    const auto& node = (*system.residualNodes)[residualNode];
+                    for (const auto& binding : node.contributions[task].bindings) readOutside(boundState(node, binding));
+                }
+                // A node program's parts: what it binds, its derivatives by them not exact.
+                if (!block.programNodes.empty()) exact = false;
+                for (const auto planNode : block.programNodes) {
+                    const auto& node = plan.nodes[planNode];
+                    for (const auto& binding : node.nodeProvider->bindings) readOutside(boundState(node, binding));
+                }
+                for (const auto entry : block.entries) {
+                    const auto& at = system.entries[entry];
+                    if (at.implicit) continue;
+                    exact = false;
+                    const auto& node = plan.nodes[at.node];
+                    const auto& provider = *node.nodeProvider;
+                    const auto declared = declaredOf(node, provider, provider.outputs[at.output].key);
+                    for (const auto& binding : provider.bindings) if (declares(declared, binding.symbol)) readOutside(boundState(node, binding));
+                }
+                std::sort(columns.begin(), columns.end());
+                columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
+                for (const auto entry : block.entries) {
+                    const auto& at = system.entries[entry];
+                    StageValueChain chain;
+                    chain.state = at.state;
+                    chain.node = at.node;
+                    chain.output = at.output;
+                    chain.columns = columns;
+                    chain.exact = exact;
+                    result.chainOfState[chain.state] = result.chains.size();
+                    result.chains.push_back(std::move(chain));
+                }
+                if (!exact) continue;
+                if (!block.exactTime) implicitTimeInexact = true;
+                StageValueBlockSolve solve;
+                solve.firstChain = firstChain;
+                solve.size = block.entries.size();
+                solve.afterLink = result.links.size();
+                solve.implicit = true;
+                solve.block = blockIndex;
+                result.blockSolves.push_back(std::move(solve));
+                continue;
+            }
             std::vector<std::size_t> columns;
             bool exact = true;
             for (const auto entry : block.entries) {
@@ -474,7 +536,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
             const bool supplies = nodeSupplies(node);
             for (const auto& output : provider->outputs) {
                 // An output worked out at the stages is followed where it is read (its chain).
-                if (output.setsValue || output.stageValue) continue;
+                if (output.setsValue || output.stageValue || output.residual) continue;
                 if (supplies) {
                     const auto declared = declaredOf(node, *provider, output.key);
                     for (const auto& binding : provider->bindings) if (declares(declared, binding.symbol)) reads(boundState(node, binding), true);
@@ -499,6 +561,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
     // A term's entries through a chain: one per column of the chain, none where the column is not exact. False when none is.
     const auto chainTargets = [&](std::size_t row, std::size_t chain, JacobianTerm& term) {
         term.chain = chain;
+        term.row = row;
         term.targets.clear();
         bool any = false;
         for (const auto column : result.chains[chain].columns) {
@@ -593,7 +656,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
         if (const auto& provider = wholeNode.stageNode.nodeProvider; provider && nodeSupplies(node)) {
             for (std::size_t output = 0; output < provider->outputs.size(); ++output) {
                 const auto& bound = provider->outputs[output];
-                if (bound.setsValue || bound.stageValue) continue;
+                if (bound.setsValue || bound.stageValue || bound.residual) continue;
                 const auto row = position[node.stateIndexes.at(bound.stateIndex)];
                 if (row == none) continue;
                 const auto declared = declaredOf(node, *provider, bound.key);
@@ -611,7 +674,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
             }
         }
     }
-    result.exactTime = !opaque && !scheduled;
+    result.exactTime = !opaque && !scheduled && !implicitTimeInexact;
     return result;
 }
 
@@ -686,11 +749,64 @@ void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whol
     for (std::size_t chain = 0; chain < jacobianPlan.chains.size(); ++chain) {
         if (jacobianPlan.chains[chain].exact) chainValues[chain].assign(jacobianPlan.chains[chain].columns.size(), 0.0);
     }
+    // An algebraic state's chain's derivative by the time (dz/dt), for df/dt; empty for every other chain.
+    std::vector<double> chainTime;
+    // A block with algebraic states (stage 2): g_w dw/dx = -g_x and g_w dw/dt = -g_t, from its rows' derivatives at this point, g_x carried
+    // through the chains it reads outside it.
+    const auto solveImplicit = [&](const StageValueBlockSolve& solve) {
+        const auto& system = *plan.instantSystem;
+        const auto& block = system.blocks[solve.block];
+        const auto m = solve.size;
+        const auto& columns = jacobianPlan.chains[solve.firstChain].columns;
+        const auto width = columns.size() + 1;
+        std::vector<RowDerivative> derivatives;
+        constraintRowDerivatives(plan, system, block, states, time, liveParameterValues, activeSchedules, providers, derivatives, latches);
+        std::vector<std::size_t> memberColumn(states.size(), none);
+        for (std::size_t member = 0; member < m; ++member) memberColumn[system.entries[block.entries[member]].state] = member;
+        const auto at = [&](std::size_t column) {
+            return static_cast<std::size_t>(std::lower_bound(columns.begin(), columns.end(), column) - columns.begin());
+        };
+        std::vector<RowDerivative> matrix;
+        std::vector<double> right(m * width, 0.0);
+        for (const auto& derivative : derivatives) {
+            if (derivative.state == none) {
+                right[derivative.row * width + columns.size()] -= derivative.value;
+                continue;
+            }
+            if (memberColumn[derivative.state] != none) {
+                matrix.push_back({derivative.row, memberColumn[derivative.state], derivative.value});
+                continue;
+            }
+            const auto& position = jacobianPlan.positionOf;
+            if (derivative.state < position.size() && position[derivative.state] != none) {
+                right[derivative.row * width + at(position[derivative.state])] -= derivative.value;
+                continue;
+            }
+            const auto chain = jacobianPlan.chainOfState.empty() ? none : jacobianPlan.chainOfState[derivative.state];
+            if (chain == none) continue;
+            const auto& read = jacobianPlan.chains[chain];
+            for (std::size_t k = 0; k < read.columns.size(); ++k) right[derivative.row * width + at(read.columns[k])] -= derivative.value * chainValues[chain][k];
+            if (!chainTime.empty()) right[derivative.row * width + columns.size()] -= derivative.value * chainTime[chain];
+        }
+        if (!solveConstraintSystem(m, matrix, right, width)) {
+            throw std::runtime_error("The equations of algebraic states cannot be solved at the Jacobian's point.");
+        }
+        if (chainTime.empty()) chainTime.assign(jacobianPlan.chains.size(), 0.0);
+        for (std::size_t member = 0; member < m; ++member) {
+            auto& into = chainValues[solve.firstChain + member];
+            std::copy(right.begin() + static_cast<std::ptrdiff_t>(member * width), right.begin() + static_cast<std::ptrdiff_t>(member * width + columns.size()), into.begin());
+            chainTime[solve.firstChain + member] = right[member * width + columns.size()];
+        }
+    };
     // A ring's chains solved together once their links from outside it are in (StageValueBlockSolve), before the links after them.
     std::size_t nextSolve = 0;
     const auto solveBlocksBefore = [&](std::size_t link) {
         for (; nextSolve < jacobianPlan.blockSolves.size() && jacobianPlan.blockSolves[nextSolve].afterLink <= link; ++nextSolve) {
             const auto& solve = jacobianPlan.blockSolves[nextSolve];
+            if (solve.implicit) {
+                solveImplicit(solve);
+                continue;
+            }
             const auto m = solve.size;
             const auto columns = jacobianPlan.chains[solve.firstChain].columns.size();
             std::vector<double> within(m * m, 0.0);
@@ -759,6 +875,8 @@ void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whol
         }
         const auto& through = chainValues[term.chain];
         for (std::size_t at = 0; at < term.targets.size(); ++at) if (term.targets[at] != none) jacobian[term.targets[at]] += value * through[at];
+        // Through an algebraic state, df/dt gains f_z dz/dt.
+        if (dT && !chainTime.empty() && chainTime[term.chain] != 0.0) (*dT)[term.row] += value * chainTime[term.chain];
     }
     if (dT) for (const auto& term : jacobianPlan.timeTerms) (*dT)[term.target] += valueOf(term);
 }
@@ -849,7 +967,7 @@ NodeDerivativeComparison compareNodeDerivatives(const NodeExecutionPlan& node, c
             if (bound.source == BindingSource::localState) {
                 for (std::size_t output = 0; output < rows && output < nominals.size(); ++output) {
                     const auto& written = task.outputs[output];
-                    if (!written.stageValue && !written.setsValue && written.stateIndex == bound.valueIndex) nominal = std::max(nominal, std::abs(nominals[output]));
+                    if (!written.stageValue && !written.setsValue && !written.residual && written.stateIndex == bound.valueIndex) nominal = std::max(nominal, std::abs(nominals[output]));
                 }
             }
             auto& entry = differenced[column];

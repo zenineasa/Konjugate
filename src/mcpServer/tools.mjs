@@ -17,6 +17,7 @@ import { applyAssistantProposal, assistantComponentEntry, assistantContextBudget
 import { modelFingerprint } from '../scenarios.mjs';
 import { assistantRulesText } from '../assistantCoverage.mjs';
 import { applyRootPortSignals } from '../components.mjs';
+import { algebraicStatesRequirement, markAlgebraicStates } from '../algebraicStates.mjs';
 import { engineDocument } from '../edgeGroups.mjs';
 import { issueMessage, findingMessage } from '../engineMessages.mjs';
 import { fitWithEngine, resultForProject, startEngineRun, validateWithEngine } from '../engineAdapter.mjs';
@@ -72,7 +73,7 @@ export const actingNote = 'Next: when the request has one natural reading in thi
 // a model requiring another was written by a newer Konjugate, and its numbers would not be what it means.
 // fmiModelExchange is known too: a model needing it has an FMU node, which stage 1 refuses as native code (unsupportedReason), not by the name.
 export const knownRequirements = Object.freeze([settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement, relationshipArraysRequirement, equalityToleranceRequirement, fittedPartsRequirement,
-    fmiModelExchangeRequirement]);
+    fmiModelExchangeRequirement, algebraicStatesRequirement]);
 
 // `native: false` leaves native code to the caller: a project open in the app runs its programs and FMUs there, once the person agrees
 // (stage 3).
@@ -913,8 +914,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         const fileName = name.endsWith('.kjt') ? name : `${name}.kjt`;
         if (document.component && !entry.openedAsComponent) document.component.name = basename(fileName).replace(/\.kjt$/i, '');
         const result = lastRun ? await resultForProject(lastRun.resultPath, engineOptions) : null;
-        // Its arrays written as a file holds them, with the sentinel (fileFormOfHeld).
-        const bytes = await encodeProjectFile(JSON.stringify(fileFormOfHeld(document)), result ? { result } : {});
+        // Its arrays written as a file holds them, with the sentinel (fileFormOfHeld), and its algebraic states with theirs (markAlgebraicStates).
+        const bytes = await encodeProjectFile(JSON.stringify(markAlgebraicStates(fileFormOfHeld(document))), result ? { result } : {});
         const written = await workspace.write(fileName, bytes, { overwrite, extensions: new Set(['.kjt']) });
         Object.assign(entry, { file: written.name, document, seenDocument: structuredClone(document) });
         return { ...written, withRun: Boolean(result) };

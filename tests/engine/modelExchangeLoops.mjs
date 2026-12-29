@@ -14,6 +14,9 @@
 //     at 1e-3 as accurate without directional derivatives as with them; a Jacobian kept from before a jump not trusted on a small
 //     correction; a session back at a checkpoint with states replaced solving from it, not from its latest point; a wrong derivative of an
 //     output found before the loop's first Jacobian; a reset changing what the loop reads; two tears; a ring of three FMUs.
+//   - A mixed loop (stage 2): the plant's ring closed through a native gain written as an algebraic state, its FMU output and the state one
+//     block, as the editor's algebraicBlocks names it, against x = e^-2t under every method. An FMU giving initial outputs beside an
+//     algebraic state whose condition holds at the start: the first sample on that branch.
 //   - With KONJUGATE_OPENMODELICA_HOME (an OpenModelica installation): the proposal's plant and proportional controller
 //     (fixtures/modelExchange/LoopPlant.mo, LoopController.mo: x' = -x + u, y = x + u / 2, u = 2 (r - y), r = 1), each built as an FMI 2.0 and
 //     3.0 Model Exchange FMU by omc; exactly x = (1 - e^-2t) / 2. Konjugate under every method against that; against OpenModelica simulating
@@ -197,6 +200,61 @@ async function checkLagLoop() {
             const singular = lagLoop(fmu, { plant: { g: { value: 1 } }, gain: { g: { value: 1 } } });
             const result = await run(project([singular.plant, singular.gain]), configurationFor('rungeKutta4', { stop: 0.125 }));
             assert.match(result.error ?? '', /The outputs of 'Plant' and 'Gain' pass each other's values straight through, so nothing decides them \(at t = 0 s\)\. Put a gain, a state or another FMU in the loop, or run one of them in Co-Simulation\./, `The singular ring: ${result.error}`);
+        }
+
+        // A mixed loop (docs/proposals/algebraicConstraints.md, stage 2): the plant's ring closed through a native gain written as an algebraic
+        // state, 0 = -2 y - u (the relationship from the plant giving -2 y, the gain's own part -u). Again u = -x, y = x / 2, x = e^-2t: the
+        // FMU's output and the algebraic state are one block of two, solved by Newton at every stage, as the editor names it before the run.
+        {
+            const { markAlgebraicStates, algebraicBlocks } = await import('../../src/algebraicStates.mjs');
+            const plant = fmuNode(1, 'Plant', fmu, { c: { value: 1 }, g: { value: 0.5 }, u: { stateId: 31 } });
+            const gain = { id: 3, name: 'Native gain', states: [{ id: 31, name: 'u', symbol: 'u', initialValue: 0, unit: '', kind: 'algebraic' }], sourceTerms: [
+                { id: 32, state: 'u', expression: '-u', parameters: [], expressionModel: { latex: '-u', output: { stateId: 31 }, mathJson: ['Negate', 'u'], bindings: [{ kind: 'state', nodeId: 3, stateId: 31, symbol: 'u' }] } }
+            ] };
+            const y = stateOf(plant, 'y');
+            const feedback = {
+                id: 4, name: 'Feedback', source: { nodeId: 1, stateId: y }, target: { nodeId: 3, stateId: 31 }, directionality: 'directed', enabled: true, equation: '-2 y',
+                equationModel: { latex: '-2 y', output: { role: 'target', stateId: 31 }, mathJson: ['Multiply', -2, 'y'], bindings: [{ kind: 'state', role: 'source', nodeId: 1, stateId: y, symbol: 'y' }] }, parameters: []
+            };
+            const document = markAlgebraicStates(project([plant, gain], [feedback]));
+            const named = algebraicBlocks(document.nodes, document.edges).map((block) => block.states);
+            assert.deepEqual(named, [[y, 31].sort((a, b) => a - b)], `The editor names the FMU's output and the gain as one block: ${JSON.stringify(named)}.`);
+            const found = [];
+            for (const method of METHODS) {
+                const result = await samplesOf(document, configurationFor(method));
+                for (const sample of result.samples) {
+                    const [xs, ys, us] = [valueAt(sample, stateOf(plant, 'x')), valueAt(sample, y), valueAt(sample, 31)];
+                    assert.ok(Math.abs(ys - xs / 2) <= 1e-10 && Math.abs(us + xs) <= 1e-10, `The mixed loop under ${method}: at t = ${sample.time} y = ${ys}, u = ${us} with x = ${xs}.`);
+                }
+                const error = valueAt(result.samples.at(-1), stateOf(plant, 'x')) - Math.exp(-2 * STOP);
+                assert.ok(Math.abs(error) <= BOUND[method], `The mixed loop under ${method}: x(2) is off e^-4 by ${error}.`);
+                assert.deepEqual(result.constraints.list.map((entry) => [...entry.stateIds].sort((a, b) => a - b)), named, `The mixed loop under ${method}: the engine's blocks ${JSON.stringify(result.constraints.list)}.`);
+                found.push(`${method} ${error.toExponential(1)}`);
+            }
+            lines.push(`A mixed loop, the plant FMU's ring closed through a native gain written as an algebraic state: one block of the FMU's output and the state, as the editor names it; x = e^-2t at t = 2 (error): ${found.join(', ')}; y = x / 2, u = -x within 1e-10 at every sample (an implicit block accepts once its residual is within the solve's tolerance).`);
+        }
+        // An FMU giving initial outputs beside an algebraic state with a condition true at the start (0 = (s > 0.5 ? 10 : 1) - w, s = 1):
+        // the start's solve reads the condition as it holds there, not the latches before the run's first reading (all off), so the first
+        // sample is on the condition's branch.
+        {
+            const { markAlgebraicStates } = await import('../../src/algebraicStates.mjs');
+            const plant = fmuNode(1, 'Plant', fmu, { c: { value: 1 }, g: { value: 0 }, u: { value: 0 } });
+            const native = { id: 5, name: 'Switched', states: [
+                { id: 51, name: 's', symbol: 's', initialValue: 1, unit: '' }, { id: 52, name: 'w', symbol: 'w', initialValue: 0, unit: '', kind: 'algebraic' }
+            ], sourceTerms: [
+                { id: 53, state: 's', expression: '-s', parameters: [], expressionModel: { latex: '-s', output: { stateId: 51 }, mathJson: ['Negate', 's'], bindings: [{ kind: 'state', nodeId: 5, stateId: 51, symbol: 's' }] } },
+                { id: 54, state: 'w', expression: 'W', parameters: [], expressionModel: { latex: 'W', output: { stateId: 52 }, mathJson: ['Add', ['Which', ['Greater', 's', 0.5], 10, 'True', 1], ['Negate', 'w']],
+                    bindings: [{ kind: 'state', nodeId: 5, stateId: 51, symbol: 's' }, { kind: 'state', nodeId: 5, stateId: 52, symbol: 'w' }] } }
+            ] };
+            const document = markAlgebraicStates(project([plant, native]));
+            for (const method of ['tsit5', 'rodas5p', 'bdf']) {
+                const result = await samplesOf(document, configurationFor(method, { stop: 1 }));
+                for (const sample of result.samples) {
+                    const expected = valueAt(sample, 51) > 0.5 ? 10 : 1;
+                    assert.equal(valueAt(sample, 52), expected, `An FMU's initial outputs beside a switched algebraic state under ${method}: w = ${valueAt(sample, 52)} at t = ${sample.time} with s = ${valueAt(sample, 51)}.`);
+                }
+            }
+            lines.push('An FMU giving initial outputs beside an algebraic state whose condition holds at the start: the first sample is on that branch (Tsit5, Rodas5P, BDF).');
         }
         // One Newton try is too few: its correction is never small enough to accept.
         {

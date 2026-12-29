@@ -100,6 +100,78 @@ function problemFunction(spec, switch)
         end
         return ODEFunction(f!; jac = jac!)
     end
+    # The algebraic problems (docs/proposals/algebraicConstraints.md): a singular mass matrix, its zero rows the constraints.
+    if kind == "diodeClamp"
+        A, f, Rs, Is, VT, R, C = (Float64(p[k]) for k in ("amplitude", "frequency", "sourceResistance", "saturationCurrent", "thermalVoltage", "resistance", "capacitance"))
+        f! = (du, u, _, t) -> begin
+            q, V = u[1], u[2]
+            du[1] = (V - q / C) / R
+            du[2] = (A * sin(2pi * f * t) - V) / Rs - Is * (exp(V / VT) - 1) - (V - q / C) / R
+            nothing
+        end
+        jac! = (J, u, _, t) -> begin
+            q, V = u[1], u[2]
+            J[1, 1] = -1 / (R * C); J[1, 2] = 1 / R
+            J[2, 1] = 1 / (R * C); J[2, 2] = -1 / Rs - Is / VT * exp(V / VT) - 1 / R
+            nothing
+        end
+        return ODEFunction(f!; jac = jac!, mass_matrix = Diagonal([1.0, 0.0]))
+    elseif kind == "fourBar"
+        g, cr, co, ro, w = (Float64(p[k]) for k in ("ground", "crank", "coupler", "rocker", "omega"))
+        f! = (du, u, _, t) -> begin
+            a, b, c = u[1], u[2], u[3]
+            du[1] = w
+            du[2] = cr * cos(a) + co * cos(b) - ro * cos(c) - g
+            du[3] = cr * sin(a) + co * sin(b) - ro * sin(c)
+            nothing
+        end
+        jac! = (J, u, _, t) -> begin
+            a, b, c = u[1], u[2], u[3]
+            J[1, 1] = 0.0; J[1, 2] = 0.0; J[1, 3] = 0.0
+            J[2, 1] = -cr * sin(a); J[2, 2] = -co * sin(b); J[2, 3] = ro * sin(c)
+            J[3, 1] = cr * cos(a); J[3, 2] = co * cos(b); J[3, 3] = -ro * cos(c)
+            nothing
+        end
+        return ODEFunction(f!; jac = jac!, mass_matrix = Diagonal([1.0, 0.0, 0.0]))
+    elseif kind == "diodeLadder"
+        n = Int(p["size"])
+        A, f, Rs, Is, VT, R, Rc = (Float64(p[k]) for k in ("amplitude", "frequency", "sourceResistance", "saturationCurrent", "thermalVoltage", "resistance", "capacitorResistance"))
+        C = Float64.(p["capacitances"])
+        f! = (du, u, _, t) -> begin
+            @inbounds for k in 1:n
+                q, V = u[k], u[n + k]
+                branch = (V - q / C[k]) / Rc
+                du[k] = branch
+                current = -Is * (exp(V / VT) - 1) - branch
+                k == 1 && (current += (A * sin(2pi * f * t) - V) / Rs)
+                k > 1 && (current += (u[n + k - 1] - V) / R)
+                k < n && (current -= (V - u[n + k + 1]) / R)
+                du[n + k] = current
+            end
+            nothing
+        end
+        rows = Int[]; cols = Int[]
+        for k in 1:n
+            append!(rows, [k, k, n + k, n + k]); append!(cols, [k, n + k, k, n + k])
+            k > 1 && (push!(rows, n + k); push!(cols, n + k - 1))
+            k < n && (push!(rows, n + k); push!(cols, n + k + 1))
+        end
+        prototype = sparse(rows, cols, zeros(length(rows)), 2n, 2n)
+        jac! = (J, u, _, t) -> begin
+            fill!(nonzeros(J), 0.0)
+            @inbounds for k in 1:n
+                V = u[n + k]
+                J[k, k] = -1 / (Rc * C[k]); J[k, n + k] = 1 / Rc
+                J[n + k, k] = 1 / (Rc * C[k])
+                J[n + k, n + k] = -Is / VT * exp(V / VT) - 1 / Rc - (k == 1 ? 1 / Rs : 0.0) - (k > 1 ? 1 / R : 0.0) - (k < n ? 1 / R : 0.0)
+                k > 1 && (J[n + k, n + k - 1] = 1 / R)
+                k < n && (J[n + k, n + k + 1] = 1 / R)
+            end
+            nothing
+        end
+        mass = sparse(Diagonal([ones(n); zeros(n)]))
+        return ODEFunction(f!; jac = jac!, jac_prototype = prototype, mass_matrix = mass)
+    end
     error("unknown kind $(kind)")
 end
 
@@ -205,4 +277,7 @@ function main()
     end
 end
 
-main()
+# Run as a script; included (diodeLadderReference.jl), only its problems are read.
+if abspath(PROGRAM_FILE) == @__FILE__()
+    main()
+end

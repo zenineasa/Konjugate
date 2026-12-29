@@ -1803,6 +1803,8 @@ EntityId bidirectionalOtherStateId(const boost::property_tree::ptree& edge, cons
 // kinds existed -- whose values set at the same instant are Updates every node settles, so it gives the numbers it gave.
 struct StateKinds {
     std::unordered_set<EntityId> explicitUpdates;
+    // The states whose `kind` is "algebraic" (docs/proposals/algebraicConstraints.md): every part reaching one is summed into its residual.
+    std::unordered_set<EntityId> algebraic;
     bool legacy = true;
 };
 
@@ -1814,6 +1816,7 @@ void noteStateKinds(StateKinds& kinds, const boost::property_tree::ptree& node) 
         if (kind.empty()) continue;
         kinds.legacy = false;
         if (kind == "update") kinds.explicitUpdates.insert(idValue(stateItem.second, "id"));
+        if (kind == "algebraic") kinds.algebraic.insert(idValue(stateItem.second, "id"));
     }
 }
 
@@ -2645,6 +2648,77 @@ std::string eventNodeName(const NodeProviderTask& task) {
 
 // A node with events (an FMU integrated by Konjugate) owns its states: its program gives their rates, or works their values out at the
 // stages, so no relationship, source term or Update may add to them or set them (docs/proposals/modelExchange.md).
+// The id of the plan's state at `state` (its place in the state vector).
+EntityId idOfState(const ExecutionPlan& plan, std::size_t state) {
+    for (const auto& node : plan.nodes) {
+        for (std::size_t local = 0; local < node.stateIndexes.size(); ++local) if (node.stateIndexes[local] == state) return node.stateIds[local];
+    }
+    return 0;
+}
+
+// An algebraic state's name in words ("Junction's voltage"), from the plan.
+std::string constraintStateName(const ExecutionPlan& plan, EntityId stateId) {
+    const auto found = plan.stateRingLabels.find(stateId);
+    return found != plan.stateRingLabels.end() ? found->second : std::string("A state");
+}
+
+// What may not set an algebraic state (docs/proposals/algebraicConstraints.md): it is found at every instant, so a term setting its value,
+// an Update's relationship equation, a node program's output and a reset are refused, naming it.
+CodedError constraintSetError(const ExecutionPlan& plan, EntityId stateId, const std::string& what) {
+    const auto name = constraintStateName(plan, stateId);
+    std::string message;
+    if (what == "reset") {
+        message = name + " is found at every instant, so a reset cannot set it. Reset a state it depends on instead.";
+        return CodedError("resetOnAlgebraicState", message, MessageArguments().entity("state", "state", std::to_string(stateId), name));
+    }
+    if (what == "olderProgram") {
+        message = name + " is found at every instant so that its equation holds; a program in the older format is held through the step, so its "
+            "output cannot be part of that equation. Convert the program to the current format.";
+    } else {
+        message = name + " is found at every instant so that its equation holds, so nothing can set its value; " +
+            (what == "program" ? "a program's output may only add to its equation." : "a part may only add to its equation.");
+    }
+    return CodedError("algebraicStateSet", message, MessageArguments().entity("state", "state", std::to_string(stateId), name).variant(what));
+}
+
+void refuseSettersOfConstraintStates(const ExecutionPlan& plan) {
+    std::vector<unsigned char> constrained(plan.initialStates.size(), 0);
+    for (const auto state : plan.constraintStates) constrained[state] = 1;
+    const auto check = [&](std::size_t state, const std::string& what) {
+        if (state < constrained.size() && constrained[state]) throw constraintSetError(plan, idOfState(plan, state), what);
+    };
+    for (const auto& output : plan.algebraicOutputs) check(output.outputStateIndex, "relationship");
+    for (const auto& node : plan.nodes) {
+        for (const auto& task : node.valueTerms) check(node.stateIndexes.at(task.outputStateIndex), "relationship");
+        for (const auto& task : node.algebraicTasks) check(node.stateIndexes.at(task.outputStateIndex), "term");
+        // A version 2 program's output onto one is a part of its residual (residual); one setting its value, an older program's (held through
+        // the step, so it cannot follow the state) and a node with events' are refused.
+        if (node.nodeProvider) {
+            for (const auto& output : node.nodeProvider->outputs) {
+                if (output.residual || output.stateIndex >= node.stateIndexes.size()) continue;
+                check(node.stateIndexes[output.stateIndex], node.nodeProvider->programVersion == 1 && !node.nodeProvider->withEvents && !output.setsValue ? "olderProgram" : "program");
+            }
+        }
+        if (node.resets) {
+            for (std::size_t index = 0; index < node.resets->size(); ++index) {
+                const auto local = node.resets->localStateAt(index);
+                if (local < node.stateIndexes.size() && constrained[node.stateIndexes[local]]) {
+                    throw constraintSetError(plan, idOfState(plan, node.stateIndexes[local]), "reset");
+                }
+            }
+        }
+    }
+    if (plan.relationshipResets) {
+        for (std::size_t index = 0; index < plan.relationshipResets->size(); ++index) {
+            const auto node = plan.relationshipResets->nodeAt(index);
+            const auto local = plan.relationshipResets->localStateAt(index);
+            if (node < plan.nodes.size() && local < plan.nodes[node].stateIndexes.size() && constrained[plan.nodes[node].stateIndexes[local]]) {
+                throw constraintSetError(plan, idOfState(plan, plan.nodes[node].stateIndexes[local]), "reset");
+            }
+        }
+    }
+}
+
 void refuseTermsOnEventNodeStates(const ExecutionPlan& plan) {
     for (const auto& node : plan.nodes) {
         if (!node.nodeProvider || !node.nodeProvider->withEvents) continue;
@@ -2812,6 +2886,12 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
                         plan.stateAbsoluteToleranceTexts.emplace_back(stateId, *tol);
                     }
                     summary.states.push_back({stateId, value(stateItem.second, "symbol"), value(stateItem.second, "name")});
+                    // An algebraic state's name, known before its node's terms are compiled, so one setting it is refused by that name.
+                    if (stateKinds.algebraic.contains(stateId)) {
+                        const auto& said = summary.states.back();
+                        const auto& symbol = said.symbol.empty() ? said.name : said.symbol;
+                        plan.stateRingLabels[stateId] = summary.name.empty() ? symbol : summary.name + "'s " + symbol;
+                    }
                 }
             }
             nodeSummaries[rawNodeId] = std::move(summary);
@@ -2917,6 +2997,13 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             }
             bindTask(task);
             compiledNode.estimatedOperationsPerSubstep += termProgrammable ? task.bindings.size() + 1 : task.expression.operationCount();
+            // A part of an algebraic state's residual (docs/proposals/algebraicConstraints.md): summed into it, never integrated. It cannot
+            // set the state's value, which is found, not set.
+            if (stateKinds.algebraic.contains(task.outputStateId)) {
+                if (termSetsValue) throw constraintSetError(plan, task.outputStateId, "term");
+                plan.residualTasks[compiledNode.nodeId].push_back(std::move(task));
+                continue;
+            }
             // A term is a value when it says it sets one, or when its state's kind is "update".
             if (termSetsValue || stateKinds.explicitUpdates.contains(task.outputStateId)) algebraicCandidates.push_back(std::move(task));
             else compiledNode.contributions.push_back(std::move(task));
@@ -3159,6 +3246,12 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
                     output.setsValue = output.setsValue || stateKinds.explicitUpdates.contains(output.stateId);
                     output.unit = programContext().stateUnits.contains(output.stateId) ? programContext().stateUnits.at(output.stateId) : "";
                     output.label = programContext().stateLabels.contains(output.stateId) ? programContext().stateLabels.at(output.stateId) : "";
+                    // Onto an algebraic state, an output that sets no value is a part of its residual, in the residual's unit (its parts'), not
+                    // the state's: no unit is asked of it.
+                    if (!output.setsValue && stateKinds.algebraic.contains(output.stateId)) {
+                        output.residual = true;
+                        output.unit.clear();
+                    }
                 }
                 // One giving only rates has nothing to settle: it is as if it did not say so.
                 providerTask.settles = providerTask.settles &&
@@ -3355,6 +3448,11 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
                 task.expression = compileExpression(edge.get_child("equationModel.mathJson"));
             }
             bindTask(task);
+            // Into an algebraic state, the term is a part of its residual.
+            if (stateKinds.algebraic.contains(contributionStateId)) {
+                plan.residualTasks[contributionNode.nodeId].push_back(std::move(task));
+                return;
+            }
             // Into a state whose kind is "update", the term is a value, worked out after the step.
             if (stateKinds.explicitUpdates.contains(contributionStateId)) {
                 contributionNode.valueTerms.push_back(std::move(task));
@@ -3554,7 +3652,8 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
     for (auto& node : plan.nodes) if (node.verlet) assignVerletParts(node, verletNames);
     orderAlgebraicOutputs(plan);
     buildUpdatePhase(plan);
-    if (std::any_of(plan.settleGroups.begin(), plan.settleGroups.end(), [](const auto& group) { return group.ring; })) {
+    // Named in findings: the states of an Update ring, and of a model with algebraic states (docs/proposals/algebraicConstraints.md).
+    if (!stateKinds.algebraic.empty() || std::any_of(plan.settleGroups.begin(), plan.settleGroups.end(), [](const auto& group) { return group.ring; })) {
         for (const auto& [nodeId, summary] : nodeSummaries) {
             static_cast<void>(nodeId);
             for (const auto& state : summary.states) {
@@ -3575,6 +3674,10 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
         for (auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
             for (auto& task : *tasks) if (task.implementation == ContributionImplementation::equation) task.program = expressionProgram(task.expression);
         }
+    }
+    for (auto& [nodeId, tasks] : plan.residualTasks) {
+        static_cast<void>(nodeId);
+        for (auto& task : tasks) if (task.implementation == ContributionImplementation::equation) task.program = expressionProgram(task.expression);
     }
     for (auto& relationship : plan.algebraicRelationships) {
         relationship.definitionPrograms.clear();
@@ -3651,6 +3754,25 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
         }
     }
     refuseTermsOnEventNodeStates(plan);
+    // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2): nothing may set one, and the instant system that finds them is
+    // compiled with every part known, with the nodes with events' outputs it holds. A model without one is left exactly as it was.
+    if (!stateKinds.algebraic.empty()) {
+        for (const auto stateId : stateKinds.algebraic) {
+            const auto found = plan.stateIndexes.find(stateId);
+            if (found != plan.stateIndexes.end()) plan.constraintStates.push_back(found->second);
+        }
+        std::sort(plan.constraintStates.begin(), plan.constraintStates.end());
+        refuseSettersOfConstraintStates(plan);
+        plan.instantSystem = compileInstantSystem(plan);
+        if (plan.instantSystem) {
+            plan.stageValueNodes.clear();
+            for (const auto node : plan.instantSystem->nodeOrder) if (plan.nodes[node].nodeProvider) plan.stageValueNodes.push_back(node);
+            for (const auto& block : plan.instantSystem->blocks) {
+                if (!block.newton) continue;
+                for (const auto node : block.nodes) if (plan.nodes[node].nodeProvider) plan.nodes[node].nodeProvider->inLoop = true;
+            }
+        }
+    }
     return plan;
 }
 
@@ -3870,7 +3992,7 @@ void evaluateContributionTasksInto(
             // A version 2 program's output into an Update state is read at the update instant (applyProgramUpdates), not here.
             if (found->setsValue && task.programVersion == 2) continue;
             // A node with events' output worked out at the stages is written before the nodes reading it (applyStageValues), not here.
-            if (found->stageValue) continue;
+            if (found->stageValue || found->residual) continue;
             if (!std::isfinite(outputValue)) {
                 throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
                     MessageArguments().entity("node", "node", std::to_string(task.nodeId), "").text("output", outputKey));
@@ -4581,7 +4703,15 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
     return result;
 }
 
-void integrateNodeInto(const NodeExecutionPlan& node,
+bool solvesAtSubsteps(const ExecutionPlan& plan, std::size_t index) {
+    return plan.instantSystem && index < plan.instantSystem->nodeLocalBlocks.size() && !plan.instantSystem->nodeLocalBlocks[index].empty() &&
+        plan.nodes[index].substeps > 1;
+}
+
+// The substeps of integrateNodeInto, with the hook between them only where one is given: passing the node's states to it from inside the
+// loop made every other model's loop reload them (they could change behind each call).
+template <bool Hooked>
+void integrateNodeSubsteps(const NodeExecutionPlan& node,
                        const StateValues& synchronizationSnapshot,
                        const EntityValues& liveParameterValues,
                        double simulationTime,
@@ -4591,7 +4721,9 @@ void integrateNodeInto(const NodeExecutionPlan& node,
                        double synchronizationEndTime,
                        bool timeNode,
                        const std::vector<double>* stepSharedValues,
-                       NodeIntegrationResult& result) {
+                       NodeIntegrationResult& result,
+                       const std::function<void(double, StateValues&)>* afterSubstep) {
+    if constexpr (!Hooked) static_cast<void>(afterSubstep);
     // The node's Update states are not worked out here: through the step they hold their values from its start, and the
     // update phase (applyUpdates) sets them after it, from the Rate states this leaves (docs/proposals/ratesAndUpdates.md).
     static_cast<void>(synchronizationEndTime);
@@ -4672,6 +4804,10 @@ void integrateNodeInto(const NodeExecutionPlan& node,
     auto& stateParameters = scratch.stateParameters;
     for (std::size_t substep = 0; substep < node.substeps; ++substep) {
         const double substepTime = simulationTime + static_cast<double>(substep) * nodeTimeStep;
+        // The node's own blocks of algebraic states found again at the end of the substep before (the global step's end is the run's).
+        if constexpr (Hooked) {
+            if (substep > 0) (*afterSubstep)(substepTime, localStates);
+        }
         if (hasSchedules && substep > 0) {
             resolveParameterValuesInto(node.contributions, liveParameterValues, activeSchedules, substepTime, parameterValues);
         }
@@ -4719,6 +4855,22 @@ void integrateNodeInto(const NodeExecutionPlan& node,
         }
     }
     result.computeNanoseconds = elapsedSince();
+}
+
+void integrateNodeInto(const NodeExecutionPlan& node,
+                       const StateValues& synchronizationSnapshot,
+                       const EntityValues& liveParameterValues,
+                       double simulationTime,
+                       double synchronizationStep,
+                       ProviderEvaluator* providerEvaluator,
+                       const std::vector<ParameterSchedule>& activeSchedules,
+                       double synchronizationEndTime,
+                       bool timeNode,
+                       const std::vector<double>* stepSharedValues,
+                       NodeIntegrationResult& result,
+                       const std::function<void(double, StateValues&)>* afterSubstep) {
+    if (afterSubstep) integrateNodeSubsteps<true>(node, synchronizationSnapshot, liveParameterValues, simulationTime, synchronizationStep, providerEvaluator, activeSchedules, synchronizationEndTime, timeNode, stepSharedValues, result, afterSubstep);
+    else integrateNodeSubsteps<false>(node, synchronizationSnapshot, liveParameterValues, simulationTime, synchronizationStep, providerEvaluator, activeSchedules, synchronizationEndTime, timeNode, stepSharedValues, result, afterSubstep);
 }
 
 bool writeNodeEventStates(const NodeProviderTask& task, const NodeEventResult& result, const std::function<void(std::size_t, double)>& write) {

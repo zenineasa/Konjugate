@@ -122,6 +122,8 @@
     "tuning.gradient.exact": "勾配：厳密。",
     "tuning.gradient.mixed": "勾配：{count} 個のパラメーターのうち {exact} 個は厳密、残りは差分。理由：{reason}。",
     "tuning.gradient.switchesNotLocated": "Euler（ノードごと）では切り替わりの時刻を特定しないため、勾配はそれを捉えません。Runge–Kutta 4 なら切り替わりを捉える勾配が得られます。",
+    "tuning.gradientReason.constraints": "一部の値が各瞬間に求められ、勾配がまだそれに追従しない",
+    "tuning.gradientReason.constraintsUnderStiff": "一部の値が各瞬間に求められ、スティッフ手法のステップがそれを通して微分されない",
     "tuning.gradientReason.jacobianByDifferences": "スティッフ手法のヤコビアンが有限差分に設定されている",
     "tuning.gradientReason.latched": "条件が保持されており、まだ微分されていない",
     "tuning.gradientReason.methodNotDifferentiated": "モデルが {method} で計算され、そのステップはまだ微分されていない",

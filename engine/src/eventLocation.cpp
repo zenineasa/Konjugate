@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "eventLocation.hpp"
+#include "instantSystem.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -211,6 +212,31 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
             Latcher latcher{task, node, events.functions, task.relationshipArrayId ? &plan : nullptr, task.relationshipArrayId ? &equationArraySwitchMap : nullptr, flat};
             latcher.walk(task.expression);
             if (!task.latchSlots.empty()) task.program = compileExpressionProgram(task.expression);
+        }
+    }
+    // Algebraic states' parts with conditions (docs/proposals/algebraicConstraints.md, Events and resets): latched as the stage terms are, in
+    // a copy of the instant system's residual nodes that its solves read when given the latches; a model without one numbers as before.
+    if (plan.instantSystem && plan.instantSystem->residualNodes) {
+        auto& system = *plan.instantSystem;
+        const auto conditional = [](const ContributionTask& task) { return task.implementation == ContributionImplementation::equation && hasSwitchingCondition(task.expression); };
+        if (std::any_of(system.residualNodes->begin(), system.residualNodes->end(), [&](const auto& node) {
+                return std::any_of(node.contributions.begin(), node.contributions.end(), conditional); })) {
+            auto latched = std::make_shared<std::vector<NodeExecutionPlan>>(*system.residualNodes);
+            for (std::size_t residual = 0; residual < latched->size(); ++residual) {
+                for (auto& task : (*latched)[residual].contributions) {
+                    if (!conditional(task)) continue;
+                    Latcher latcher{task, system.residualPlanNode.at(residual), events.functions, nullptr, nullptr, flat};
+                    latcher.walk(task.expression);
+                    if (!task.latchSlots.empty()) task.program = compileExpressionProgram(task.expression);
+                }
+            }
+            // Each implicit block's parts differentiated again from their latched forms, read with the latches (constraintRowDerivatives).
+            for (auto& block : system.blocks) {
+                if (!block.implicit) continue;
+                block.latchedDerivatives.clear();
+                differentiateBlockParts(system, block, *latched, block.latchedDerivatives, false);
+            }
+            system.latchedResidualNodes = std::move(latched);
         }
     }
     // The resets' conditions after every term's (docs/proposals/resetAtEvent.md): a model without resets numbers its functions as before.
@@ -648,6 +674,14 @@ std::vector<std::pair<EntityId, EntityId>> unlocatedConditions(const ExecutionPl
     std::set<std::pair<EntityId, EntityId>> seen;
     for (const auto& node : plan.nodes) {
         for (const auto& task : node.contributions) {
+            if (task.implementation != ContributionImplementation::equation || !hasSwitchingCondition(task.expression)) continue;
+            const std::pair<EntityId, EntityId> key{task.sourceId, task.outputStateId};
+            if (seen.insert(key).second) found.push_back(key);
+        }
+        // An algebraic state's parts too (docs/proposals/algebraicConstraints.md).
+        const auto parts = plan.residualTasks.find(node.nodeId);
+        if (parts == plan.residualTasks.end()) continue;
+        for (const auto& task : parts->second) {
             if (task.implementation != ContributionImplementation::equation || !hasSwitchingCondition(task.expression)) continue;
             const std::pair<EntityId, EntityId> key{task.sourceId, task.outputStateId};
             if (seen.insert(key).second) found.push_back(key);

@@ -27,6 +27,8 @@
     "run.checkpointWithoutProgramState": "{count, plural, one {Il programma di {nodes} non conserva il suo stato nei punti di ripresa} many {I programmi di {nodes} non conservano il loro stato nei punti di ripresa} other {I programmi di {nodes} non conservano il loro stato nei punti di ripresa}}, quindi la simulazione non può proseguire da uno di essi. Eseguila di nuovo dall'inizio.",
     "run.communicationBias": "Peso della comunicazione",
     "run.complete": "Simulazione completata",
+    "run.constraintsNote": "Questo modello ha condizioni determinate a ogni istante. Ogni metodo le rispetta a ogni passo; Stiff è di solito il più rapido per i circuiti.",
+    "run.constraintsUseStiff": "Usa Stiff",
     "run.continueDescription": "Continua da {time}.",
     "run.convert": "Converti alla versione 2 ›",
     "run.convertProgram": "Converti {program} alla versione 2 ›",

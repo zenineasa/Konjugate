@@ -123,6 +123,7 @@
     "canvas.help.scrollOr": "스크롤 또는 −/+",
     "canvas.help.shiftDrag": "Shift-드래그",
     "canvas.help.zoom": "확대/축소",
+    "canvas.label.algebraicState": "부분들의 합이 0이 되도록 매 순간 구함",
     "canvas.label.disabled": "비활성",
     "canvas.label.kicks": "{count, plural, other {더하는 리셋 #개}}, 같은 순간에 다른 것과 합산됨",
     "canvas.label.resetIncomplete": "아직 완성되지 않음",
@@ -194,6 +195,8 @@
     "canvas.subsystem.linkedTitle": "{link}에 연결됨: {advice}",
     "canvas.subsystem.open": "열기",
     "canvas.subsystem.openNamed": "{name} 열기",
+    "canvas.subsystem.placeholderTag": "자리 표시자",
+    "canvas.subsystem.placeholderTitle": "구현이 없는 자리 표시자 구성 요소입니다. 카드를 열어 FMU로 교체하세요.",
     "canvas.subsystemBreadcrumb": "서브시스템 위치",
     "canvas.subsystemMenu.aKjtOfIts": "이 서브시스템에 연결된 자체 .kjt",
     "canvas.subsystemMenu.anFmuExportedFrom": "여기서 내보낸 FMU를 같은 방식으로 연결",
@@ -223,6 +226,7 @@
     "canvas.terminal.port": "포트 {name}",
     "canvas.terminal.portMoved": "포트 단자 이동됨",
     "canvas.validation.closeValidationPanelLabel": "문제 닫기",
+    "canvas.validation.constraintUnitsDiffer": "{node}의 {state}은(는) 기여분의 합이 0이 되도록 구해지지만, 그 방정식은 {firstQuantity}({first})과(와) {secondQuantity}({second})을(를) 더합니다. 모든 기여분에 수지의 단위를 지정하십시오.",
     "canvas.validation.engineFailed": "C++ 검사 엔진 실패: {message}",
     "canvas.validation.engineValidating": "C++ 엔진이 이 모델을 검사하고 있습니다.",
     "canvas.validation.errors": "{count, plural, other {모델 오류 #개}}",
@@ -337,7 +341,5 @@
     "toolstrip.selectionActions": "선택 항목 작업",
     "toolstrip.statusText": "모델 준비됨",
     "toolstrip.transform": "변환",
-    "toolstrip.undoButtonLabel": "실행 취소",
-    "canvas.subsystem.placeholderTag": "자리 표시자",
-    "canvas.subsystem.placeholderTitle": "구현이 없는 자리 표시자 구성 요소입니다. 카드를 열어 FMU로 교체하세요."
+    "toolstrip.undoButtonLabel": "실행 취소"
 }

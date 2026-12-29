@@ -32,7 +32,7 @@ import {
     buildModel, collectProviders, compileExpressionNode, cppExactJacobianTerms, cppFittedStartLines, cppNoinlineDefinition, cppOperators,
     cppProgramInstantLines, cppProgramStartLines, cppScheduleLines, cppStageLambdas, cppSwitchingLines, cppWholeModelUpdateLines,
     cppWholeResetLines, doubleLiteral, emitExpression, exactJacobianOf, hasResets, hasWholeCrossings, hasWholeResets, integratedFlags,
-    jacobianLayoutOf, latchConditions, programEntries, programRuntimeCpp, refuseFmuNodes, shareProgramInstances, stageReadsOf, switchingCount,
+    jacobianLayoutOf, latchConditions, programEntries, programRuntimeCpp, refuseAlgebraicStates, refuseFmuNodes, shareProgramInstances, stageReadsOf, switchingCount,
     symbolTexts, updateStateIndexes, withAsInterpretedDefinition, pythonStringContents
 } from './codeExport.mjs';
 import {
@@ -203,6 +203,7 @@ function derivativeDependencies(model, stageReads, integrated, stateVariables, i
 export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = null, rounding = 'engine' } = {}) {
     const { document } = fittedForExport(sourceDocument, 'cpp');
     refuseFmuNodes(document);
+    refuseAlgebraicStates(document, 'fmiExport.constraints');
     resetArrayLoopNames();
     if (fmuInterface?.problems?.length) throw new LocalizedError('fmiExport.interfaceProblems', { problems: fmuInterface.problems.join(' ') });
     const linkedSharedParameter = linkedSharedParameters(document);

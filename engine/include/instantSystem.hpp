@@ -3,11 +3,13 @@
 #pragma once
 
 // The instant system (docs/proposals/algebraicConstraints.md, One instant system): every value worked out at an instant from the Rate
-// states, today the outputs of nodes with events (FMUs in Model Exchange) that are not states of their own, as one structure: their
+// states -- the outputs of nodes with events (FMUs in Model Exchange) that are not states of their own, and the algebraic states (kind
+// "algebraic", stage 2), each found so that the sum of the parts reaching it is zero -- as one structure: their
 // incidence (which reads which at the same instant), a matching of equations to unknowns, and blocks in dependency order (Tarjan's
 // strongly connected components). A block of one explicit output is evaluated exactly as applyStageValues evaluates it, so a model
 // without a ring keeps today's plan and bits: it has no instant system at all (ExecutionPlan::instantSystem stays null). A ring is a
-// Newton block: torn at the fewest outputs, those iterated on by Newton's method, the others evaluated in order inside each residual.
+// Newton block: torn at the fewest outputs, those iterated on by Newton's method, the others evaluated in order inside each residual. A
+// block holding an algebraic state is a Newton block too, every unknown in it iterated on (implicit blocks are not torn).
 //
 // Each solve starts from the block's values at the last accepted point and uses the block's Jacobian factorised there, both kept only
 // at accepted points (acceptInstantSystem), so every solve is a pure function of its time, its states and the last accepted point:
@@ -23,11 +25,34 @@
 
 namespace konjugate {
 
-// One unknown and its equation: a node with events' output worked out at the stages, y - h(inputs).
+// One unknown and its equation: a node with events' output worked out at the stages, y - h(inputs) (explicit); or an algebraic state and
+// its residual, the sum of the parts reaching it (implicit: ExecutionPlan::residualTasks of `node`). An implicit equation is written
+// on its state for bookkeeping, not causality: the matching decides which unknown it determines.
 struct InstantEntry {
     std::size_t node = 0;    // plan.nodes
-    std::size_t output = 0;  // its task's outputs
+    std::size_t output = 0;  // its task's outputs (explicit only)
     std::size_t state = 0;   // the plan's state it is written into
+    bool implicit = false;
+};
+
+// An algebraic state's part (an equation) differentiated by one of its bindings, compiled once (differentiateExpression): its row in its
+// block, the residual node and part it belongs to, and the plan's state the binding reads (none for the time).
+struct ImplicitDerivative {
+    std::size_t residualNode = 0;  // InstantSystem::residualNodes
+    std::size_t task = 0;          // that node's contributions
+    std::size_t row = 0;
+    std::size_t state = static_cast<std::size_t>(-1);
+    bool negate = false;
+    CompiledExpression expression;
+    ExpressionProgram program;
+};
+
+// One derivative of a block's row (its residual, or an explicit output's y - h) by a plan state (`state`, none for the time), or, in a
+// matrix of the block's own unknowns, by its column.
+struct RowDerivative {
+    std::size_t row = 0;
+    std::size_t state = 0;
+    double value = 0;
 };
 
 // A strongly connected component of the instant system, in dependency order.
@@ -41,6 +66,22 @@ struct InstantBlock {
     std::vector<std::size_t> inner;
     // Its nodes (plan.nodes), each once, in the order the residual first evaluates them.
     std::vector<std::size_t> nodes;
+    // With an algebraic state (`implicit`): the equations (entries) giving the residual's rows, rows[i] the one matched to tears[i], so the
+    // matrix's diagonal is structurally non-zero; and the nodes (plan.nodes) whose residual parts the rows read, each once. Without one,
+    // rows equals tears.
+    bool implicit = false;
+    std::vector<std::size_t> rows;
+    std::vector<std::size_t> residualNodes;
+    // Its rows' parts that are equations, each differentiated by every binding it uses; its parts that are programs (residual node, part),
+    // differenced; whether the rows' time derivatives are exact (no program, no scheduled parameter, no node with events).
+    std::vector<ImplicitDerivative> derivatives;
+    std::vector<std::pair<std::size_t, std::size_t>> programParts;
+    // The nodes (plan.nodes) whose version 2 program gives parts of its rows (NodeProviderOutputBinding::residual): each evaluated once per
+    // residual, its derivatives by what it binds (nodeDerivativesAt) in the block's matrix.
+    std::vector<std::size_t> programNodes;
+    // Its equation parts' derivatives taken from InstantSystem::latchedResidualNodes (their conditions reading latches), read with them.
+    std::vector<ImplicitDerivative> latchedDerivatives;
+    bool exactTime = true;
 };
 
 // How a solve stops (algebraicConstraints.md, Newton blocks): under Adaptive and Stiff the correction's weighted root-mean-square norm
@@ -73,6 +114,12 @@ struct InstantKept {
     std::vector<double> residual;
     integrators::DenseLu dense;
     std::shared_ptr<integrators::SparseLu> sparse;
+    // An implicit block's row weights where it was factorised, sum_j |M_ij| s_j with s_j the scale of unknown j: a residual row measured
+    // against them is in the unknowns' units (a junction's balance in amperes against its voltage's tolerance).
+    std::vector<double> rowWeights;
+    // A block above stiffDenseLimit unknowns: its matrix's pattern analysed once (ordering and fill), each factorisation a copy of it.
+    std::shared_ptr<const integrators::SparseLu> analysed;
+    integrators::SparsityRows analysedRows;
 };
 
 struct InstantSystem {
@@ -89,12 +136,55 @@ struct InstantSystem {
     std::vector<std::size_t> entryOfState;
     // Per block: what its solves start from (Newton blocks only).
     std::vector<InstantKept> kept;
+    // Per plan node: its residual parts as a node of their own (residualNodes, contributions = ExecutionPlan::residualTasks), or none.
+    std::shared_ptr<const std::vector<NodeExecutionPlan>> residualNodes;
+    std::vector<std::size_t> residualNodeOf;
+    // Per residual node: the plan node it is, and its program's outputs that are parts of residuals (by output index).
+    std::vector<std::size_t> residualPlanNode;
+    std::vector<std::vector<std::size_t>> residualOutputs;
+    // The residual nodes with their parts' conditions reading latches, as the stage terms' do under event location (compileEventPlan); null
+    // when no part has a condition or events are not located. Read only by a solve given the latches (applyInstantSystem).
+    std::shared_ptr<const std::vector<NodeExecutionPlan>> latchedResidualNodes;
+    // Euler, node by node (algebraicConstraints.md, Per method): per plan node, the blocks whose unknowns and every reader lie in that node
+    // alone, solved again at the end of each of its substeps (solveNodeBlocks); and what those solves did, per node, so that nodes run on
+    // several workers count apart.
+    std::vector<std::vector<std::size_t>> nodeLocalBlocks;
+    std::vector<InstantStatistics> nodeStatistics;
+    // Whether it holds an algebraic state (stage 2); the largest block's unknowns.
+    bool implicit = false;
+    std::size_t largestBlock = 0;
     InstantSettings settings;
     InstantStatistics statistics;
 };
 
-// The instant system of a plan's stage values when they form a ring (`ring` set by the caller from stageValueOrder); null otherwise.
+// The instant system of a plan's stage values when they form a ring, or of a plan with algebraic states (ExecutionPlan::constraintStates);
+// null otherwise. A plan with algebraic states that cannot all be found is refused here, by name (ConstraintStructureError).
 std::shared_ptr<InstantSystem> compileInstantSystem(const ExecutionPlan& plan);
+
+// What the structure of a plan's algebraic states says (docs/proposals/algebraicConstraints.md, Structural analysis): found at compile from
+// the bindings alone. `code` one of algebraicStateEmpty, constraintUndetermined, constraintRedundant, constraintIndexTooHigh,
+// constraintThroughHeldPart; `states` the plan's states it names (state order); `index` the index found for constraintIndexTooHigh; and for
+// constraintThroughHeldPart the node whose held program is the only route.
+struct ConstraintFinding {
+    std::string code;
+    std::vector<std::size_t> states;
+    std::size_t index = 0;
+    std::size_t heldNode = static_cast<std::size_t>(-1);
+};
+std::vector<ConstraintFinding> analyseConstraintStructure(const ExecutionPlan& plan);
+
+// The plan's state's name in words ("Junction's voltage"), and a list of them as messages say it ("'A', 'B' and 2 others").
+std::string constraintStateLabel(const ExecutionPlan& plan, std::size_t state);
+// A finding as a refusal, in words, with its values.
+struct ConstraintStructureError : CodedError {
+    using CodedError::CodedError;
+};
+ConstraintStructureError constraintStructureError(const ExecutionPlan& plan, const ConstraintFinding& finding);
+
+// The blocks of algebraic states with more than `above` unknowns (constraintBlockLarge, information): each its sentence ("Junction 1's v,
+// Junction 2's v, Junction 3's v and 398 others are solved together as one system of 401 equations at every stage; this is the run's
+// largest cost.") and its values (states, statesCount, count).
+std::vector<std::pair<std::string, MessageArguments>> largeConstraintBlocks(const ExecutionPlan& plan, std::size_t above);
 
 // The same structure with nothing kept and no statistics: each run solves with its own (a plan may be shared between runs).
 std::shared_ptr<InstantSystem> freshInstantSystem(const InstantSystem& system);
@@ -109,26 +199,59 @@ std::vector<std::vector<std::size_t>> stronglyConnectedComponents(const std::vec
 
 enum class InstantSolve {
     stage,  // within a step: 50 iterations, no line search
-    jump    // at a start or after a jump: 200 iterations, with a backtracking line search
+    jump,   // after a jump: 200 iterations, with a backtracking line search
+    start   // at a run's start: as after a jump, a failure said as the start's (constraintStartFailed)
 };
 
 // Works out every stage value at `time` from `states` (applyStageValues for a plan without an instant system), solving each Newton
 // block from its kept point, writing each value into `states`. A solve that does not converge throws ProgramOutOfDomain
 // "modelExchangeLoopDidNotConverge" (an adaptive or stiff method rejects the step; others stop the run); a block whose matrix cannot
-// be factorised throws CodedError "modelExchangeLoopSingular".
+// be factorised throws CodedError "modelExchangeLoopSingular". A block with an algebraic state says constraintDidNotConverge (at a start
+// constraintStartFailed, a CodedError) and constraintSingular instead. `providerEvaluator` may be null for a plan whose blocks hold no
+// node with events.
+// `latches`: the switching conditions' latches under event location, which a residual part with a condition then reads
+// (InstantSystem::latchedResidualNodes); null to evaluate its conditions as they stand.
 void applyInstantSystem(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
                         const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator,
-                        InstantSolve kind = InstantSolve::stage);
+                        InstantSolve kind = InstantSolve::stage, const std::vector<double>* latches = nullptr);
 
 // An accepted point: the stage values worked out as applyInstantSystem does (unless `solve` is false: a point restored from a
 // checkpoint, whose values are the uninterrupted run's), then each Newton block's values and Jacobian kept there.
 void acceptInstantSystem(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
                          const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator,
-                         InstantSolve kind, bool solve = true);
+                         InstantSolve kind, bool solve = true, const std::vector<double>* latches = nullptr);
+
+// Euler, node by node: the blocks lying within node `planNode` (InstantSystem::nodeLocalBlocks) solved at the end of one of its substeps,
+// from its states `localStates` and the others' at the global step's start (`snapshot`), the unknowns written into `localStates`. Nothing
+// for a node without such a block. Safe to call for different nodes at once.
+void solveNodeBlocks(const ExecutionPlan& plan, std::size_t planNode, StateValues& localStates, const StateValues& snapshot,
+                     const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules, double time,
+                     ProviderEvaluator* providerEvaluator);
+
+// The plan's states with every instant value worked out at `time` as a run's start solves them, on a copy of the instant system of its own
+// (the plan's kept points untouched): for a pass before the run, such as the validator's stability check.
+StateValues instantValuesAtStart(const ExecutionPlan& plan, StateValues states, const EntityValues& liveParameterValues, double time,
+                                ProviderEvaluator* providerEvaluator);
 
 // Whether M = I - H (square, row-major) is singular to working precision, whatever the scaling of the unknowns: a row cancelled to
 // rounding against I and H, or a pivot at or below 1e-9 once rows and columns are equilibrated (Ruiz).
 bool instantMatrixSingular(const std::vector<double>& matrix, std::size_t n);
+
+// Every derivative of an implicit block's rows at (time, states): an equation part's exactly, a program part's by central differences of
+// its value alone, an explicit output's row (y - h) from its node's derivatives (nodeDerivativesAt); the time's (state none) for equation
+// parts only. Appended to `out`, duplicates to be summed.
+void constraintRowDerivatives(const ExecutionPlan& plan, const InstantSystem& system, const InstantBlock& block, const StateValues& states,
+                              double time, const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules,
+                              ProviderEvaluator* providers, std::vector<RowDerivative>& out, const std::vector<double>* latches = nullptr);
+
+// A block's equation parts taken from `nodes` (InstantSystem::residualNodes, or their latched copy), each differentiated by every binding it
+// uses, into `out`; with `note`, its program parts noted and whether its rows' time derivatives are exact (as compiled).
+void differentiateBlockParts(const InstantSystem& system, InstantBlock& block, const std::vector<NodeExecutionPlan>& nodes,
+                             std::vector<ImplicitDerivative>& out, bool note);
+
+// Solves M X = R for an implicit block's matrix M (`entries`: row, column, value, duplicates summed; n x n) and `columns` right-hand sides
+// (`rhs`, n x columns, row-major), in place: DenseLu up to stiffDenseLimit unknowns, SparseLu above. False when M is singular.
+bool solveConstraintSystem(std::size_t n, const std::vector<RowDerivative>& entries, std::vector<double>& rhs, std::size_t columns);
 
 // For the Jacobians (jacobianAssembly.cpp, stabilityAnalysis.cpp): a Newton block's outputs' derivatives by what lies outside it,
 // dy/dx = (I - h_y)^-1 h_x. `direct` holds, per entry of the block (block.entries order, `size` of them), its derivatives by `columns`

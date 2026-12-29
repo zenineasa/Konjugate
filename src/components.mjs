@@ -17,6 +17,7 @@
 //   their own definitions live inside the outer document).
 // - Shared parameters made from a definition carry `subsystemId`, the instance they belong to.
 
+import { markAlgebraicStates } from './algebraicStates.mjs';
 import { collectEntityIds, remapIds } from './graphClipboard.mjs';
 import { programSettlesUpdates, sayKindsAlike, stateKinds, termsReachingStates } from './ratesAndUpdates.mjs';
 import { scheduleProblem } from './parameterSchedule.mjs';
@@ -769,7 +770,7 @@ export function componentCopyOf(document, subsystemId) {
     if (link) { delete link.editing; delete link.behind; }
     return {
         format: 'konjugateComponentCopy', version: 1, name: record?.name ?? 'Component',
-        document: link ? (holdsRelationshipArrays(definition.document) ? fileFormOfHeld(clone(definition.document)) : clone(definition.document)) : componentDocumentOf(working, subsystemId),
+        document: link ? markAlgebraicStates(holdsRelationshipArrays(definition.document) ? fileFormOfHeld(clone(definition.document)) : clone(definition.document)) : componentDocumentOf(working, subsystemId),
         ...(record?.parameterValues?.length ? { parameterValues: clone(record.parameterValues) } : {}),
         ...(link ? { link } : {})
     };
@@ -1046,7 +1047,8 @@ export function projectComponentDocument(document, { name = null } = {}) {
         (result.subsystems ?? []).forEach((subsystem) => { subsystem.position = moved(subsystem.position); });
         (result.component.terminalPositions ?? []).forEach((entry) => { entry.position = moved(entry.position); });
     }
-    return holdsRelationshipArrays(result) ? fileFormOfHeld(result) : result;
+    // And its algebraic states as a file has them, with their requirement and sentinel (src/algebraicStates.mjs).
+    return markAlgebraicStates(holdsRelationshipArrays(result) ? fileFormOfHeld(result) : result);
 }
 
 // ---- Test signals for in ports (docs/proposals/rootPorts.md, stage 6) ----------------------------------------------------
@@ -1296,7 +1298,8 @@ export function componentDocumentOf(document, subsystemId) {
     else delete result.requires;
     // Its relationship arrays packed, as a file holds them: relationshipArrays in `requires` and the sentinel first, so a Konjugate that
     // cannot read them refuses the file by name (docs/relationshipArrays.md, How a released Konjugate refuses it).
-    return holdsRelationshipArrays(result) ? fileFormOfHeld(result) : result;
+    // And its algebraic states as a file has them, with their requirement and sentinel (src/algebraicStates.mjs).
+    return markAlgebraicStates(holdsRelationshipArrays(result) ? fileFormOfHeld(result) : result);
 }
 
 // What a component document offers, for the review card before it is placed: its name, description, ports (with the

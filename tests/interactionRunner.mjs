@@ -25,6 +25,7 @@ import { describeComponentDocument as describeInV1, placeComponentAsReleased as 
 import { describeComponentDocument as describeInV2, placeComponentAsReleased as placeInV2 } from './fixtures/olderVersions/v2.3.5/readers/componentPlacement.mjs';
 import { allToAllFireflies, conductionGroup, diffusionArray, programArray } from './fixtures/relationshipArrayModels.mjs';
 import { largeModel } from '../benchmarks/largeModels/models.mjs';
+import { diodeClamp } from './engine/fixtures/algebraicModels.mjs';
 import { projectFilesIn, savedFingerprint } from './fixtures/roundTripSaves.mjs';
 import { labelInSentence } from '../src/twinWindow/common.mjs';
 // A pad as the app names it: its id without the kind in brackets ("Left joystick (simulated)" is "Left joystick").
@@ -16643,6 +16644,149 @@ class Heater(Node):
         assert.deepEqual(await evaluate(window, `['x', 'y', 'z'].map((symbol) => document.querySelectorAll('#nodeEditorStates .stateCard[data-symbol="' + symbol + '"] .ownPart.off').length)`), [1, 1, 1]);
         assert.equal(await evaluate(window, `document.querySelector('#nodeEditorStrayTerms').hidden`), true, 'Its own terms are listed as reaching no state.');
     });
+
+    // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2): two junctions told by a two-way link, Right found at every instant.
+    const junctionsProject = (leftKind) => {
+        const junction = (id, name, x, kind, latex, mathJson) => ({
+            id, name, position: [x, 0, 0], appearance: kindsBox,
+            states: [{ id: id + 1, name: 'Voltage', symbol: 'v', initialValue: 0, unit: 'V', kind }],
+            sourceTerms: [kindsTerm(id + 2, 'v', id + 1, latex, mathJson, [{ symbol: 'v', kind: 'state', nodeId: id, stateId: id + 1 }], false)]
+        });
+        const link = {
+            id: 20, name: 'Link', source: { nodeId: 1, stateId: 2 }, target: { nodeId: 10, stateId: 11 }, directionality: 'bidirectional', equation: 'a-b',
+            equationModel: { latex: 'a-b', mathJson: ['Add', 'a', ['Negate', 'b']], output: { role: 'target', stateId: 11 },
+                bindings: [{ symbol: 'a', kind: 'state', role: 'source', nodeId: 1, stateId: 2 }, { symbol: 'b', kind: 'state', role: 'target', nodeId: 10, stateId: 11 }] },
+            parameters: [], appearance: { color: '#70cfc7', offset: 0 }
+        };
+        return { ...kindsProject([junction(1, 'Left', -2, leftKind, '1-v', ['Add', 1, ['Negate', 'v']]), junction(10, 'Right', 2, 'algebraic', '-v', ['Negate', 'v'])]), edges: [link] };
+    };
+    const loadProject = async (project, count) => {
+        await evaluate(window, `(async () => { document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden')); await window.__debugProject.load(${pageLiteral(project)}); })()`);
+        await waitFor(window, `document.querySelectorAll('.node-label-container').length === ${count}`, 'The model did not load.');
+    };
+    const stateMark = (nodeId) => `document.querySelector('.node-label-container[data-node="${nodeId}"] .stateKindMark')?.textContent ?? null`;
+
+    await run('choosing 0 = makes a state found at every instant: its line says so, the canvas marks it, "solved together with ›" shows its block and opens the others, and one undo takes it back', async () => {
+        await loadProject(junctionsProject('rate'), 2);
+        const asLoaded = await savedProject();
+        // Right is marked 0 = on the canvas, Left (a Rate) is not; Right, solved alone, names no others.
+        assert.deepEqual([await evaluate(window, stateMark(1)), await evaluate(window, stateMark(10))], [null, '0 =']);
+        await openNode('Left');
+        const card = `#nodeEditorStates .stateCard[data-symbol="v"]`;
+        assert.equal(await evaluate(window, `Boolean(document.querySelector('${card} .solvedTogether'))`), false, 'A Rate names states solved together with it.');
+        await evaluate(window, `document.querySelector('${card} .stateKind').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('${card} .kindOption[data-kind="algebraic"] small').textContent`), tr('cards.node.kind.found'));
+        await evaluate(window, `document.querySelector('${card} .kindOption[data-kind="algebraic"]').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[0].states[0].kind === 'algebraic'`, 'Choosing 0 = did not make Left\'s voltage algebraic.');
+        // Its left side and its line say so; the canvas marks it.
+        await waitFor(window, `document.querySelector('${card} .stateKind')?.dataset.kind === 'algebraic'`, 'The left side does not read 0 =.');
+        assert.equal(await evaluate(window, `document.querySelector('${card} .stateSummary').textContent.replace(/\\s+/g, ' ').trim()`), `▸ Voltage · ${tr('cards.node.state.summaryAlgebraic', { symbol: 'v', start: '0 V' })}`);
+        await waitFor(window, `${stateMark(1)} === '0 ='`, 'The canvas does not mark Left\'s voltage 0 =.');
+        // Solved together with Right's voltage now: the line names it, and opens Right's card at it.
+        await waitFor(window, `document.querySelector('${card} .solvedTogetherShow')?.textContent === ${pageLiteral(tr('cards.node.solvedTogether', { count: 1 }))}`, 'Left\'s voltage does not say it is solved together with another.');
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('${card} .solvedTogetherMember')].map((member) => member.textContent)`), ['Right · Voltage']);
+        await evaluate(window, `document.querySelector('${card} .solvedTogetherMember').click()`);
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Right'`, 'The member did not open Right\'s card.');
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('${card} .solvedTogetherMember')].map((member) => member.textContent)`), ['Left · Voltage']);
+        // The block shown on the canvas: both nodes and the link.
+        await evaluate(window, `document.querySelector('${card} .solvedTogetherShow').click()`);
+        await waitFor(window, `document.querySelector('#statusText').textContent === ${pageLiteral(tr('cards.node.solvedTogetherShown', { states: 2, nodes: 2, relationships: 1 }))}`,
+            `The block was not shown on the canvas. Status: ${await evaluate(window, `document.querySelector('#statusText').textContent`)}`);
+        // One undo takes the choice back whole, one redo brings it again.
+        await undoRedo('undo');
+        assert.deepEqual(await savedProject(), asLoaded, 'One undo did not put the model back as it was loaded.');
+        await waitFor(window, `${stateMark(1)} === null`, 'Undo left Left\'s voltage marked 0 = on the canvas.');
+        await undoRedo('redo');
+        assert.equal((await savedProject()).nodes[0].states[0].kind, 'algebraic', 'Redo did not make Left\'s voltage algebraic again.');
+    });
+
+    await run('a model with algebraic states says so under Method in the Run dialog, offers Stiff in one click, and its run\'s summary counts what was found', async () => {
+        await loadProject(diodeClamp().document, 2);
+        await openRunDialog(window);
+        assert.equal(await evaluate(window, `document.querySelector('#runConstraintsNote').hidden`), false, 'The Run dialog does not say the model has algebraic states.');
+        assert.equal(await evaluate(window, `document.querySelector('#runConstraintsNote span').textContent`), tr('run.constraintsNote'));
+        await evaluate(window, `(() => { const method = document.querySelector('#runMethod'); method.value = 'rungeKutta4'; method.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        assert.equal(await evaluate(window, `document.querySelector('#runConstraintsUseStiff').hidden`), false, 'Use Stiff is not offered under Runge–Kutta 4.');
+        await evaluate(window, `document.querySelector('#runConstraintsUseStiff').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('#runMethod').value`), 'rodas4', 'Use Stiff did not choose Stiff.');
+        assert.equal(await evaluate(window, `document.querySelector('#runConstraintsUseStiff').hidden`), true, 'Use Stiff is still offered with Stiff chosen.');
+        await evaluate(window, `(() => {
+            document.querySelector('#runTargetTime').value = '0.02';
+            document.querySelector('#runOnlineMode').checked = false;
+            document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true }));
+            document.querySelector('#startRun').click();
+        })()`);
+        await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The diode clamp\'s run did not complete.', 60000);
+        await evaluate(window, `document.querySelector('#executionSummaryButton').click()`);
+        const [before, after] = tr('results.execution.constraints', { count: 1, blocks: 1, largest: 1, tries: '\u0000' }).split('\u0000');
+        await waitFor(window, `(() => { const text = document.querySelector('#executionSummaryMethod').textContent; return text.includes(${pageLiteral(before)}) && text.includes(${pageLiteral(after)}); })()`,
+            `The run's summary does not count the junction found at every instant: ${await evaluate(window, `document.querySelector('#executionSummaryMethod').textContent`)}`, 10000);
+        await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
+        await putAwayLeftovers();
+        // A model without one says nothing of it.
+        await loadKinds([chainNode()]);
+        await openRunDialog(window);
+        assert.equal(await evaluate(window, `document.querySelector('#runConstraintsNote').hidden`), true, 'A model without algebraic states says it has some.');
+        await evaluate(window, `document.querySelector('#runLaunchCancel').click()`);
+    });
+
+    await run('a project with algebraic states opened from the system and saved where it is keeps its kinds, requirement and sentinel, the same at every save', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-algebraic-'));
+        let opened = null;
+        try {
+            const path = join(directory, 'Diode clamp.kjt');
+            await writeFile(path, await encodeProjectFile(`${JSON.stringify(diodeClamp().document, null, 4)}\n`));
+            const before = driver.allHandles();
+            await driver.simulateOsFileOpen(path);
+            opened = await driver.waitForNewHandle(before);
+            await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === 'Diode clamp'`, 'The diode clamp did not open.', 60000);
+            await settle(opened, 'validation', 'The diode clamp\'s validation');
+            assert.equal(await evaluate(opened, `[...document.querySelectorAll('.node-label-container')].find((label) => label.textContent.includes('Junction'))?.querySelector('.stateKindMark')?.textContent ?? null`), '0 =');
+            const { stat } = await import('node:fs/promises');
+            const { watch } = await import('node:fs');
+            // Saved where it is (Save), told by the folder's watcher, listening before Save is pressed.
+            const saveOnce = async () => {
+                const was = await stat(path);
+                const written = new Promise((resolve, reject) => {
+                    const watcher = watch(directory, { signal: AbortSignal.timeout(60000) }, () => {
+                        stat(path).then((now) => {
+                            if (now.ino === was.ino && now.mtimeMs === was.mtimeMs) return;
+                            resolve();
+                            watcher.close();
+                        }, () => {});
+                    });
+                    watcher.on('close', () => reject(new Error('The diode clamp was not saved.')));
+                    watcher.on('error', reject);
+                });
+                await evaluate(opened, `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))`);
+                await written;
+                return savedFingerprint(await readFile(path));
+            };
+            const first = await saveOnce();
+            const saved = JSON.parse(await decodeProjectFile(await readFile(path)));
+            assert.deepEqual(saved.requires, ['algebraicStates']);
+            assert.equal(saved.edges[0].sentinel, 'algebraicStates');
+            assert.equal(saved.nodes.find((node) => node.name === 'Junction').states[0].kind, 'algebraic');
+            assert.equal(saved.edges.filter((edge) => edge.sentinel !== undefined).length, 1);
+            // Opened again once its window is gone (a window still open on the file is only brought forward), and saved: the same file.
+            const gone = new Promise((resolve) => (opened._raw.isDestroyed() ? resolve() : opened._raw.once('closed', resolve)));
+            await closeWhenValidated(opened);
+            await gone;
+            opened = null;
+            const again = driver.allHandles();
+            await driver.simulateOsFileOpen(path);
+            opened = await driver.waitForNewHandle(again);
+            await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === 'Diode clamp'`, 'The diode clamp did not open again.', 60000);
+            await settle(opened, 'validation', 'The diode clamp\'s validation, opened again');
+            const second = await saveOnce();
+            assert.equal(second.fingerprint, first.fingerprint, 'The diode clamp changed when opened and saved again.');
+            await closeWhenValidated(opened);
+            opened = null;
+        } finally {
+            if (opened) await closeWhenValidated(opened).catch(() => {});
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, { skip: !driver.capabilities.osFileOpen && 'a project opened by double-click and saved where it is has no web-edition equivalent' });
 
     await run('Undo after opening a project undoes what was done in it, not an equation left half-written in the project before', async () => {
         const gauge = { id: 30, name: 'Gauge', position: [2, 0, 0], appearance: kindsBox, states: [{ id: 31, name: 'Reading', symbol: 'reading', initialValue: 0 }], sourceTerms: [kindsTerm(32, 'reading', 31, '5', 5, [], false)] };

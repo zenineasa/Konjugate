@@ -122,6 +122,8 @@
     "tuning.gradient.exact": "Gradienten: exakt.",
     "tuning.gradient.mixed": "Gradienten: exakt für {exact} von {count} Parametern; die übrigen durch Differenzen, weil {reason}.",
     "tuning.gradient.switchesNotLocated": "Unter Euler, Knoten für Knoten, werden Umschaltpunkte nicht lokalisiert, daher sieht der Gradient sie nicht; Runge–Kutta 4 liefert einen Gradienten, der sie sieht.",
+    "tuning.gradientReason.constraints": "einige Werte zu jedem Zeitpunkt bestimmt werden, was der Gradient noch nicht berücksichtigt",
+    "tuning.gradientReason.constraintsUnderStiff": "einige Werte zu jedem Zeitpunkt bestimmt werden, durch die die Schritte des steifen Verfahrens nicht abgeleitet werden",
     "tuning.gradientReason.jacobianByDifferences": "die Jacobi-Matrix des steifen Verfahrens auf finite Differenzen gestellt ist",
     "tuning.gradientReason.latched": "eine Bedingung gehalten wird, was noch nicht abgeleitet wird",
     "tuning.gradientReason.methodNotDifferentiated": "das Modell mit {method} rechnet, dessen Schritte noch nicht abgeleitet werden",

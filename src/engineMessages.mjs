@@ -48,7 +48,11 @@ const special = {
     'engine.finding.modelExchangeDerivativesDiffer': { digits: 2 },
     // A loop of FMU outputs (docs/proposals/algebraicConstraints.md, stage 1): its time and residual to six, as the engine writes them.
     'engine.failure.modelExchangeLoopDidNotConverge': { digits: 6 },
-    'engine.failure.modelExchangeLoopSingular': { digits: 6 }
+    'engine.failure.modelExchangeLoopSingular': { digits: 6 },
+    'engine.failure.constraintSingular': { digits: 6 },
+    'engine.failure.constraintStartFailed': { digits: 6 },
+    'engine.failure.constraintDidNotConverge': { digits: 6 },
+    'engine.failure.algebraicPartNonFinite': { digits: 6 }
 };
 // For every run failure: a program's owner taken apart, its inputs listed as they are, numbers to ten significant digits, as the
 // engine writes a run's.

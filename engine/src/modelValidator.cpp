@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "modelValidator.hpp"
+#include "instantSystem.hpp"
 #include "relationshipArrays.hpp"
 #include "executionPlan.hpp"
 #include "fittedParts.hpp"
@@ -358,8 +359,18 @@ void describeStability(const WholeModelStabilityAssessment& assessed, const std:
 void addWholeModelStability(ValidationResult& result, const boost::property_tree::ptree& core, const ExecutionPlan& plan,
                             const std::unordered_map<EntityId, std::string>& stateSymbolsById,
                             double globalTimeStep, const IntegrationSettings& integration) {
-    const auto assessment = assessWholeModelStability(plan, plan.initialStates, globalTimeStep, integration.stepsPerGlobalStep, 400,
-        integration.method);
+    // With algebraic states, judged where they hold at the start (a start that cannot be solved is the run's to say, by name).
+    std::optional<WholeModelStabilityAssessment> assessment;
+    if (plan.instantSystem && plan.instantSystem->implicit) {
+        try {
+            assessment = assessWholeModelStability(plan, instantValuesAtStart(plan, plan.initialStates, {}, 0, nullptr), globalTimeStep,
+                integration.stepsPerGlobalStep, 400, integration.method);
+        } catch (const std::exception&) {
+            return;
+        }
+    } else {
+        assessment = assessWholeModelStability(plan, plan.initialStates, globalTimeStep, integration.stepsPerGlobalStep, 400, integration.method);
+    }
     if (!assessment) return;
     const auto configurationId = core.get<std::string>("activeRunConfigurationId", "");
     const auto symbol = stateSymbol(stateSymbolsById, assessment->dominantStateId);
@@ -1314,9 +1325,10 @@ ValidationResult validateModel(const ModelSource& source) {
                 stateOwners[stateId] = id;
                 stateLabels[stateId] = value(node, "name") + " · " + value(state, "name");
                 if (const auto kind = state.get_optional<std::string>("kind")) {
-                    if (*kind == "rate" || *kind == "update") declaredKinds[stateId] = *kind;
+                    if (*kind == "rate" || *kind == "update" || *kind == "algebraic") declaredKinds[stateId] = *kind;
                     else add(result, "stateKindInvalid", "error", "State \"" + value(state, "name") + "\" has kind \"" + *kind +
-                        "\": a state is a rate (it changes over time by what reaches it) or an update (what reaches it is its next value).", "node", id, "states")
+                        "\": a state is a rate (it changes over time by what reaches it), an update (what reaches it is its next value) or algebraic "
+                        "(found at every instant so that what reaches it sums to zero).", "node", id, "states")
                         .arguments.entity("state", "state", stateId, value(state, "name")).text("kind", *kind);
                 }
                 // A state's own absolute tolerance for the adaptive method (docs/proposals/integrators.md): a finite positive number.
@@ -1327,6 +1339,12 @@ ValidationResult validateModel(const ModelSource& source) {
                         add(result, "stateAbsoluteToleranceInvalid", "error", "State \"" + value(state, "name") + "\"'s absolute tolerance must be a "
                             "finite number greater than 0.", "node", id, "numerics").arguments.entity("state", "state", stateId, value(state, "name"));
                     }
+                }
+                // An algebraic state's start is only where its search begins (docs/proposals/algebraicConstraints.md): tuning it moves nothing.
+                if (state.get_child_optional("tuning") && state.get<std::string>("kind", "") == "algebraic") {
+                    const auto label = value(node, "name") + "'s " + (value(state, "symbol").empty() ? value(state, "name") : value(state, "symbol"));
+                    add(result, "algebraicStartTuned", "warning", label + " is found at every instant; its start value is only where the search begins. "
+                        "Tune what it depends on instead.", "node", id, "states").arguments.entity("state", "state", stateId, label);
                 }
                 // A state's initial value can be a fitting target too, with the same bounds as a parameter.
                 if (state.get_child_optional("tuning")) {
@@ -2471,7 +2489,8 @@ ValidationResult validateModel(const ModelSource& source) {
         issue.arguments.entity("state", "state", stateId, labelText(stateId));
     }
     for (const auto& stateId : updates) {
-        if (declaredKind(stateId) == "rate") continue;
+        // An algebraic state set by something is algebraicStateSet's (the plan's compile), not a rate into an Update.
+        if (declaredKind(stateId) == "rate" || declaredKind(stateId) == "algebraic") continue;
         // Into a state that says it is an Update only a program's rate is a rate; into one that is an Update only because
         // something sets it, any term that does not say it sets a value is.
         const auto rates = declaredKind(stateId) == "update" ? programRateCounts[stateId] : plainRateCounts[stateId] + programRateCounts[stateId];
@@ -2495,19 +2514,32 @@ ValidationResult validateModel(const ModelSource& source) {
     validateFittedVersions(result, source, core);
     // A fitted version is compiled here too: its equations, units and bindings are only read when it is.
     const bool usesFittedParts = modelUsesFittedParts(source);
-    if ((!relationshipStateIds.empty() || hasVerletNode || usesFittedParts) && std::none_of(result.issues.begin(), result.issues.end(), [](const auto& item) { return item.severity == "error"; })) {
+    // Algebraic states (docs/proposals/algebraicConstraints.md): their structure is checked as the plan is compiled, each finding said by
+    // its own code (analyseConstraintStructure), as is a part or a reset setting one.
+    const bool hasAlgebraicStates = std::any_of(declaredKinds.begin(), declaredKinds.end(), [](const auto& entry) { return entry.second == "algebraic"; });
+    if ((!relationshipStateIds.empty() || hasVerletNode || usesFittedParts || hasAlgebraicStates) && std::none_of(result.issues.begin(), result.issues.end(), [](const auto& item) { return item.severity == "error"; })) {
         try {
             compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(source));
         } catch (const VerletStructureError& error) {
             add(result, "nodeIntegrationInvalid", "error", error.what(), "node", std::to_string(error.nodeId), "numerics").arguments = error.arguments();
+        } catch (const ConstraintStructureError& error) {
+            add(result, error.code(), "error", error.what(), "model", "").arguments = error.arguments();
         } catch (const CodedError& error) {
-            // A model that cannot be compiled for a reason with a code of its own: that code, as the variant, and its values.
-            auto& issue = add(result, "modelCompileFailed", "error", error.what(), "model", "");
-            issue.arguments.variant(error.code());
-            issue.arguments.items.insert(issue.arguments.items.end(), error.arguments().items.begin(), error.arguments().items.end());
+            if (error.code() == "algebraicStateSet" || error.code() == "resetOnAlgebraicState") {
+                add(result, error.code(), "error", error.what(), "model", "").arguments = error.arguments();
+            } else {
+                // A model that cannot be compiled for a reason with a code of its own: that code, as the variant, and its values.
+                auto& issue = add(result, "modelCompileFailed", "error", error.what(), "model", "");
+                issue.arguments.variant(error.code());
+                issue.arguments.items.insert(issue.arguments.items.end(), error.arguments().items.begin(), error.arguments().items.end());
+            }
         } catch (const std::exception& error) {
             add(result, "modelCompileFailed", "error", error.what(), "model", "");
         }
+    }
+    // A block of more than a few hundred algebraic states solved together (docs/proposals/algebraicConstraints.md): said, as information.
+    if (compiledPlan) {
+        for (auto& [message, arguments] : largeConstraintBlocks(*compiledPlan, 300)) add(result, "constraintBlockLarge", "note", message, "model", "").arguments = std::move(arguments);
     }
     // A program's setsValue output is where the program got to: nothing else can set or add to that state.
     for (const auto& stateId : programValueStateIds) {

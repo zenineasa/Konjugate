@@ -95,6 +95,7 @@
     "codeExport.noCppEquivalent": "Why Export simulation code cannot write this model, shown in its dialog with a \"Convert to version 2 ›\" button after it. Names in quotation marks are the model's own; \"the current format\" is the program SDK's version 2, \"Euler, node by node\" the method's name in the Run settings.",
     "codeExport.verletProgram": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
     "codeExport.fmuNode": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
+    "codeExport.constraints": "Why Export simulation code cannot write this model, shown in its dialog. {node} is a node's name and {state} one of its states' names: a state whose kind is \"found at every instant\" (an algebraic state, 0 = …).",
     "codeExport.pythonParallelism": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
     "codeExport.unknownMethod": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",
     "codeExport.ownJacobian": "Why Export simulation code cannot write this model, shown in its dialog. Names in quotation marks are the model's own.",

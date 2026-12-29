@@ -123,6 +123,7 @@
     "canvas.help.scrollOr": "スクロールまたは −/+",
     "canvas.help.shiftDrag": "Shift + ドラッグ",
     "canvas.help.zoom": "ズーム",
+    "canvas.label.algebraicState": "各部分の和がゼロになるように各瞬間に求める",
     "canvas.label.disabled": "無効",
     "canvas.label.kicks": "{count, plural, other {加算するリセット # 件}}、同じ瞬間に他と合計されます",
     "canvas.label.resetIncomplete": "未完成",
@@ -194,6 +195,8 @@
     "canvas.subsystem.linkedTitle": "{link} にリンク：{advice}",
     "canvas.subsystem.open": "開く",
     "canvas.subsystem.openNamed": "{name} を開く",
+    "canvas.subsystem.placeholderTag": "プレースホルダー",
+    "canvas.subsystem.placeholderTitle": "実装のないプレースホルダーコンポーネントです。カードを開いて FMU に置き換えてください。",
     "canvas.subsystemBreadcrumb": "サブシステムの場所",
     "canvas.subsystemMenu.aKjtOfIts": "このサブシステムにリンクされた専用の .kjt",
     "canvas.subsystemMenu.anFmuExportedFrom": "そこからエクスポートした FMU を、同じようにつないだもの",
@@ -223,6 +226,7 @@
     "canvas.terminal.port": "ポート {name}",
     "canvas.terminal.portMoved": "ポートの端子を移動しました",
     "canvas.validation.closeValidationPanelLabel": "問題一覧を閉じる",
+    "canvas.validation.constraintUnitsDiffer": "{node} の {state} は各寄与の和がゼロになるように求められますが、その式は {firstQuantity}（{first}）と {secondQuantity}（{second}）を足し合わせています。すべての寄与に収支の単位を与えてください。",
     "canvas.validation.engineFailed": "C++ のチェックエンジンが失敗しました：{message}",
     "canvas.validation.engineValidating": "C++ エンジンがこのモデルをチェックしています。",
     "canvas.validation.errors": "{count, plural, other {モデルのエラー # 件}}",
@@ -337,7 +341,5 @@
     "toolstrip.selectionActions": "選択範囲の操作",
     "toolstrip.statusText": "モデルの準備完了",
     "toolstrip.transform": "変形",
-    "toolstrip.undoButtonLabel": "元に戻す",
-    "canvas.subsystem.placeholderTag": "プレースホルダー",
-    "canvas.subsystem.placeholderTitle": "実装のないプレースホルダーコンポーネントです。カードを開いて FMU に置き換えてください。"
+    "toolstrip.undoButtonLabel": "元に戻す"
 }

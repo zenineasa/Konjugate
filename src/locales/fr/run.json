@@ -27,6 +27,8 @@
     "run.checkpointWithoutProgramState": "{count, plural, one {Le programme de {nodes} ne conserve pas son état dans les points de reprise} many {Les programmes de {nodes} ne conservent pas leur état dans les points de reprise} other {Les programmes de {nodes} ne conservent pas leur état dans les points de reprise}}, la simulation ne peut donc pas reprendre depuis l'un d'eux. Relancez-la depuis le début.",
     "run.communicationBias": "Poids de la communication",
     "run.complete": "Simulation terminée",
+    "run.constraintsNote": "Ce modèle a des conditions déterminées à chaque instant. Chaque méthode les respecte à chaque pas de temps ; Raide est en général la plus rapide pour les circuits.",
+    "run.constraintsUseStiff": "Utiliser Raide",
     "run.continueDescription": "Continuer à partir de {time}.",
     "run.convert": "Convertir en version 2 ›",
     "run.convertProgram": "Convertir {program} en version 2 ›",

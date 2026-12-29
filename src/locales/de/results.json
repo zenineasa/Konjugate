@@ -66,6 +66,8 @@
     "results.execution.closeExecutionSummaryLabel": "Zusammenfassung der Ausführung schließen",
     "results.execution.communicationCut": "Kommunikationsschnitt",
     "results.execution.computeImbalance": "Ungleichgewicht der Rechenlast",
+    "results.execution.constraints": "{count, plural, one {# Wert wird} other {# Werte werden}} zu jedem Zeitpunkt bestimmt, in {blocks, plural, one {# System} other {# Systemen}}, die in jeder Stufe gemeinsam gelöst werden (das größte mit {largest, plural, one {# Gleichung} other {# Gleichungen}}; im Mittel je {tries} Versuche).",
+    "results.execution.constraintsAtSteps": "{count, plural, one {# Wert wird} other {# Werte werden}} zu jedem Zeitpunkt bestimmt, in {blocks, plural, one {# System} other {# Systemen}}, die am Ende jedes globalen Zeitschritts gemeinsam gelöst werden (das größte mit {largest, plural, one {# Gleichung} other {# Gleichungen}}; im Mittel je {tries} Versuche).",
     "results.execution.cutValue": "{selected} · reihum {roundRobin}",
     "results.execution.executionSummary": "Zusammenfassung der Ausführung",
     "results.execution.executionSummaryCard": "Zusammenfassung der Ausführung",

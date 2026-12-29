@@ -122,6 +122,8 @@
     "tuning.gradient.exact": "Gradients : exacts.",
     "tuning.gradient.mixed": "Gradients : exacts pour {exact} paramètres sur {count} ; les autres par différences, car {reason}.",
     "tuning.gradient.switchesNotLocated": "Avec Euler, nœud par nœud, les basculements ne sont pas localisés, donc le gradient ne les voit pas ; Runge–Kutta 4 donne un gradient qui les voit.",
+    "tuning.gradientReason.constraints": "certaines valeurs sont déterminées à chaque instant, ce que le gradient ne suit pas encore",
+    "tuning.gradientReason.constraintsUnderStiff": "certaines valeurs sont déterminées à chaque instant, à travers lesquelles les pas de la méthode raide ne sont pas dérivés",
     "tuning.gradientReason.jacobianByDifferences": "la jacobienne de la méthode raide est réglée sur les différences finies",
     "tuning.gradientReason.latched": "une condition est mémorisée, ce qui n’est pas encore dérivé",
     "tuning.gradientReason.methodNotDifferentiated": "le modèle utilise {method}, dont les pas ne sont pas encore dérivés",

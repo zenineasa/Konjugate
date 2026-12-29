@@ -51,6 +51,7 @@ import { ssp1Problems, writeSsd, writeSsv, writeSsb, sspNamespaces } from './ssp
 import { packagePath, writeSspArchive } from './sspPackage.mjs';
 import { resolveUnitConversion } from './sspImport.mjs';
 import { withIncludedProject } from './sspIncludedProject.mjs';
+import { firstAlgebraicState } from './algebraicStates.mjs';
 
 export const sspExportVersions = Object.freeze(['2.0', '1.0']);
 // The annotation type of Konjugate's own data in an SSD: the run's step and output interval, an FMU node's substeps.
@@ -285,6 +286,10 @@ export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fm
     const record = document.sspImport ?? null;
     const top = clone(document);
     delete top.sspImport;
+    // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2) are solved inside the part Konjugate runs, which FMU export cannot
+    // write until stage 5: refused by the state's name.
+    const algebraic = firstAlgebraicState(top);
+    if (algebraic) ctx.problems.push({ key: 'sspExport.constraints', values: algebraic });
     syncDefinitions(top);
     const runConfiguration = (top.runConfigurations ?? []).find((item) => item.id === top.activeRunConfigurationId) ?? top.runConfigurations?.[0] ?? null;
     // A component's FMU steps as the project does: the project's run settings, not the ones its own document was saved with.

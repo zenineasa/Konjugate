@@ -355,9 +355,11 @@
     "cards.node.integration": "Integration",
     "cards.node.kind.chooserLabel": "The left side of {symbol}'s equation",
     "cards.node.kind.howFast": "how fast it changes",
+    "cards.node.kind.found": "found so its parts sum to zero",
     "cards.node.kind.later": "later: how its rate changes",
     "cards.node.kind.notYet": "Not yet: the engine runs first-order equations",
     "cards.node.kind.rateTitle": "Its parts add up to how fast it changes. Click to choose.",
+    "cards.node.kind.algebraicTitle": "Found at every instant so that its parts sum to zero. Click to choose.",
     "cards.node.kind.updateTitle": "Its parts add up to its value, {settles, select, yes {worked out within each step} other {set after each step}}. Click to choose.",
     "cards.node.kind.valueAfter": "its value, set after each step",
     "cards.node.kind.valueWithin": "its value, worked out within each step",
@@ -506,6 +508,7 @@
     "cards.node.state.remove": "Remove state",
     "cards.node.state.startsAt": "Starts at",
     "cards.node.state.summary": "{symbol} · starts at {start}",
+    "cards.node.state.summaryAlgebraic": "{symbol} · found at every instant, starts near {start}",
     "cards.node.state.symbol": "Symbol",
     "cards.node.state.symbolLabel": "State symbol",
     "cards.node.state.unit": "Unit",
@@ -544,6 +547,7 @@
     "cards.node.undo.inputReads": "{node}'s input {input} now reads {source}",
     "cards.node.undo.inputValue": "{node}'s input {input} now takes a value of its own, {value}",
     "cards.node.undo.madeRate": "Made {state} a rate",
+    "cards.node.undo.madeAlgebraic": "Made {state} found at every instant",
     "cards.node.undo.madeUpdate": "Made {state} an update",
     "cards.node.undo.noProgram": "{node} no longer has a program",
     "cards.node.undo.outputChanges": "{node}'s output {output} now changes {state}",
@@ -1323,5 +1327,9 @@
     "cards.fitted.dismissConfirm": "Dismiss",
     "cards.fitted.dismissed": "Fitted to an earlier version of this part; dismissed: {reason}",
     "cards.fitted.dismissedStatus": "Kept the fitted version of {part} for this version of it",
-    "cards.fitted.dialog.changedSetAside": "{count, plural, one {The part changed since its fit, so its # run is set aside: Start runs the same plan on the part as it is now.} other {The part changed since its fit, so its # runs are set aside: Start runs the same plan on the part as it is now.}}"
+    "cards.fitted.dialog.changedSetAside": "{count, plural, one {The part changed since its fit, so its # run is set aside: Start runs the same plan on the part as it is now.} other {The part changed since its fit, so its # runs are set aside: Start runs the same plan on the part as it is now.}}",
+    "cards.node.solvedTogether": "solved together with {count, plural, one {# other} other {# others}} ›",
+    "cards.node.solvedTogetherTitle": "Show on the canvas the states found together with this one",
+    "cards.node.solvedTogetherShown": "{states, plural, one {# state} other {# states}} solved together: {nodes, plural, one {# node} other {# nodes}} and {relationships, plural, one {# relationship} other {# relationships}} shown on the canvas.",
+    "cards.node.solvedTogetherMore": "and {count} more"
 }

@@ -66,6 +66,8 @@
     "results.execution.closeExecutionSummaryLabel": "Chiudi il riepilogo di esecuzione",
     "results.execution.communicationCut": "Taglio di comunicazione",
     "results.execution.computeImbalance": "Squilibrio di calcolo",
+    "results.execution.constraints": "{count, plural, one {# valore è determinato} many {# di valori sono determinati} other {# valori sono determinati}} a ogni istante, in {blocks, plural, one {# sistema risolto} many {# di sistemi risolti} other {# sistemi risolti}} in blocco a ogni stadio (il più grande di {largest, plural, one {# equazione} many {# di equazioni} other {# equazioni}}; in media {tries} tentativi ciascuno).",
+    "results.execution.constraintsAtSteps": "{count, plural, one {# valore è determinato} many {# di valori sono determinati} other {# valori sono determinati}} a ogni istante, in {blocks, plural, one {# sistema risolto} many {# di sistemi risolti} other {# sistemi risolti}} in blocco alla fine di ogni passo globale (il più grande di {largest, plural, one {# equazione} many {# di equazioni} other {# equazioni}}; in media {tries} tentativi ciascuno).",
     "results.execution.cutValue": "{selected} · round robin {roundRobin}",
     "results.execution.executionSummary": "Riepilogo di esecuzione",
     "results.execution.executionSummaryCard": "Riepilogo di esecuzione",

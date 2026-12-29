@@ -13,6 +13,13 @@
 //   lorenz     [x, y, z]
 //   linear     the temperatures (and, for the RC network, the heat lost to ambient Q): x' = A x + b, A given as rows of (column, value)
 //   buck       [i, v, E_in, E_loss, E_load]
+//   diodeClamp [q, V], V algebraic (a singular mass matrix for Julia)
+//   fourBar    [a, b, c], b and c algebraic
+//   diodeLadder [q_1 .. q_n, V_1 .. V_n], the junction voltages algebraic
+//
+// The last three are the algebraic-constraints checkpoint's (docs/proposals/algebraicConstraints.md, The nested solve under Stiff): Konjugate
+// solves its algebraic states by Newton inside each evaluation (state-space form), Julia's Rodas5P and FBDF are given the singular mass
+// matrix, OpenModelica tears the constraints and runs DASSL (its default) and IDA. Each lists its own methods (`methods`), stiff ones only.
 //
 // The error of a run is the suite's relative error (lib/metrics.mjs): for each compared state, its largest difference from the reference
 // over the samples divided by the reference's range over them; the largest over the states.
@@ -26,6 +33,8 @@ import { build as rcModel, linearSystem as rcSystem, reference as rcReference } 
 import { constants as switchedConstants, buckSwitchedReference, models as switchedModels } from '../electrical/switchedCircuits/problem.mjs';
 import { generateGraph, graphDocument } from '../scaling/graphScalability/graphs.mjs';
 import { sampleTimes } from '../lib/engine.mjs';
+import { buildLadder, ladder, ladderCapacitance } from '../electrical/algebraicCircuits/ladder.mjs';
+import { diode, diodeClamp as diodeClampModel, diodeReference, fourBar as fourBarModel, linkage, linkageClosedForm } from '../../tests/engine/fixtures/algebraicModels.mjs';
 
 const benchmarks = join(import.meta.dirname, '..');
 const committedReference = (path) => JSON.parse(readFileSync(join(benchmarks, path, 'reference.json'), 'utf8'));
@@ -166,8 +175,57 @@ function buck() {
     };
 }
 
+// Konjugate's Stiff methods, Julia's with the mass matrix, OpenModelica's DAE solvers: the methods every algebraic problem is run with.
+const algebraicMethods = { konjugate: ['rodas5p', 'bdf'], julia: ['Rodas5P', 'FBDF'], openmodelica: ['dassl', 'ida'] };
+
+function diodeClamp() {
+    const { document, charge, voltage } = diodeClampModel();
+    const run = { targetTime: 0.1, outputInterval: 0.001 };
+    const times = sampleTimes(run.targetTime, run.outputInterval);
+    return {
+        id: 'diodeClamp', title: 'Diode clamp, the junction algebraic', kind: 'diodeClamp', stiff: true, algebraic: [1], methods: algebraicMethods,
+        parameters: { ...diode }, initial: [0, 0], document, stateIds: [charge, voltage], compared: [0, 1], absoluteScale: [1e-5, 1],
+        run, times,
+        reference: { samples: diodeReference(times).map((sample) => [sample.charge, sample.voltage]), source: 'Runge–Kutta 4 at h = 1e-6 on the charge, the junction by Newton to rounding at every stage (tests/engine/fixtures/algebraicModels.mjs, diodeReference)' },
+        skipped: { explicit: 'Julia\'s explicit methods take no mass matrix.' }
+    };
+}
+
+function fourBar() {
+    const { document, a, b, c } = fourBarModel({ offset: 0 });
+    const run = { targetTime: 1, outputInterval: 0.01 };
+    const times = sampleTimes(run.targetTime, run.outputInterval);
+    const start = linkageClosedForm(0);
+    return {
+        id: 'fourBar', title: 'Rigid four-bar linkage, kinematic', kind: 'fourBar', stiff: false, algebraic: [1, 2], methods: algebraicMethods,
+        parameters: { ...linkage }, initial: [0, start.coupler, start.rocker], document, stateIds: [a, b, c], compared: [1, 2], absoluteScale: [1, 1, 1],
+        run, times,
+        reference: { samples: times.map((time) => { const exact = linkageClosedForm(linkage.omega * time); return [0, exact.coupler, exact.rocker]; }), source: 'the closed form (the intersection of two circles)' },
+        skipped: { explicit: 'Julia\'s explicit methods take no mass matrix.' }
+    };
+}
+
+// The large stiff circuit: a ladder of `size` junctions (electrical/algebraicCircuits/ladder.mjs); its reference, made once by Julia
+// (references/diodeLadder<size>.json, diodeLadderReference.mjs).
+export const diodeLadderReferencePath = (size) => join(import.meta.dirname, 'references', `diodeLadder${size}.json`);
+function diodeLadder(size) {
+    const { document, charges, voltages } = buildLadder(size);
+    const run = { targetTime: 0.04, outputInterval: 0.001 };
+    const path = diodeLadderReferencePath(size);
+    const reference = existsSync(path) ? (({ samples, source, checkAgreement }) => ({ samples, source: `comparisons/references/diodeLadder${size}.json: ${source}`, checkAgreement }))(JSON.parse(readFileSync(path, 'utf8'))) : { missing: path };
+    return {
+        id: `diodeLadder${size}`, title: `Diode ladder, ${size} junctions algebraic`, kind: 'diodeLadder', stiff: true, sparse: true, methods: algebraicMethods,
+        algebraic: voltages.map((_id, index) => size + index),
+        parameters: { ...ladder, size, capacitances: Array.from({ length: size }, (_unused, index) => ladderCapacitance(index + 1, size)) },
+        initial: new Array(2 * size).fill(0), document, stateIds: [...charges, ...voltages], compared: Array.from({ length: 2 * size }, (_unused, index) => index),
+        absoluteScale: [...new Array(size).fill(1e-6), ...new Array(size).fill(1)],
+        run, times: sampleTimes(run.targetTime, run.outputInterval), reference,
+        skipped: { explicit: 'Julia\'s explicit methods take no mass matrix, and the ladder is stiff.' }
+    };
+}
+
 export function comparisonProblems() {
-    return [robertson(), vanDerPol(), lorenz(), rcNetwork(), grid(256), grid(1024), buck()];
+    return [robertson(), vanDerPol(), lorenz(), rcNetwork(), grid(256), grid(1024), buck(), diodeClamp(), fourBar(), diodeLadder(500)];
 }
 
 // What the other tools are given: everything but Konjugate's model.

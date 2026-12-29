@@ -27,6 +27,8 @@
     "run.checkpointWithoutProgramState": "{count, plural, other {{nodes} 的程序不在检查点中保存其状态}}，因此仿真无法从检查点继续。请从头重新运行。",
     "run.communicationBias": "通信偏好",
     "run.complete": "仿真完成",
+    "run.constraintsNote": "此模型有在每个时刻求得的条件。每种方法都在每个时间步满足它们；对于电路，刚性通常最快。",
+    "run.constraintsUseStiff": "使用刚性",
     "run.continueDescription": "从 {time} 继续。",
     "run.convert": "转换为版本 2 ›",
     "run.convertProgram": "将 {program} 转换为版本 2 ›",

@@ -1044,6 +1044,8 @@
                 <!-- The integration method (docs/proposals/integrators.md); names and descriptions from src/integrationMethods.mjs. -->
                 <label><span data-i18n="run.method">Method <button id="runMethodHelp" class="helpButton inlineHelpButton" type="button" aria-label="Choosing a method" data-tooltip="Choosing a method" data-i18n-attr="aria-label:run.runMethodHelpLabel;data-tooltip:run.runMethodHelpLabel">?</button></span><select id="runMethod"></select></label>
                 <p id="runMethodDescription" class="runConfigurationScope"></p>
+                <!-- A model with algebraic states (docs/proposals/algebraicConstraints.md, The Run dialog): every method meets them, Stiff one click away. -->
+                <p id="runConstraintsNote" class="runConfigurationScope" hidden><span data-i18n="run.constraintsNote">This model has conditions found at every instant. Every method meets them at each step; Stiff is usually fastest for circuits.</span> <button id="runConstraintsUseStiff" class="linkButton" type="button" data-i18n="run.constraintsUseStiff">Use Stiff</button></p>
                 <!-- Adaptive's solver (docs/proposals/integrators.md, Tsit5): Tsit5, the default, or Dormand–Prince. -->
                 <label id="runAdaptiveSolverField" hidden><span data-i18n="run.solver">Solver <button id="runAdaptiveSolverHelp" class="helpButton inlineHelpButton" type="button" aria-label="Choosing a method" data-tooltip="Choosing a method" data-i18n-attr="aria-label:run.runAdaptiveSolverHelpLabel;data-tooltip:run.runAdaptiveSolverHelpLabel">?</button></span><select id="runAdaptiveSolver"></select></label>
                 <p id="runAdaptiveSolverDescription" class="runConfigurationScope" hidden></p>

@@ -66,6 +66,8 @@
     "results.execution.closeExecutionSummaryLabel": "Fermer le résumé d’exécution",
     "results.execution.communicationCut": "Coupe de communication",
     "results.execution.computeImbalance": "Déséquilibre de calcul",
+    "results.execution.constraints": "{count, plural, one {# valeur est déterminée} many {# de valeurs sont déterminées} other {# valeurs sont déterminées}} à chaque instant, dans {blocks, plural, one {# système résolu} many {# de systèmes résolus} other {# systèmes résolus}} en bloc à chaque étage (le plus grand de {largest, plural, one {# équation} many {# d’équations} other {# équations}} ; {tries} essais chacun en moyenne).",
+    "results.execution.constraintsAtSteps": "{count, plural, one {# valeur est déterminée} many {# de valeurs sont déterminées} other {# valeurs sont déterminées}} à chaque instant, dans {blocks, plural, one {# système résolu} many {# de systèmes résolus} other {# systèmes résolus}} en bloc à la fin de chaque pas de temps global (le plus grand de {largest, plural, one {# équation} many {# d’équations} other {# équations}} ; {tries} essais chacun en moyenne).",
     "results.execution.cutValue": "{selected} · tourniquet {roundRobin}",
     "results.execution.executionSummary": "Résumé d’exécution",
     "results.execution.executionSummaryCard": "Résumé d’exécution",

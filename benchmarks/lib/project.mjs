@@ -5,6 +5,7 @@
 // runs; their LaTeX, which the app shows and edits, is derived from it here. Every model opens in the app like any other project.
 
 import { exampleOwnership } from '../../scripts/exampleOwnership.mjs';
+import { markAlgebraicStates } from '../../src/algebraicStates.mjs';
 
 function latexOf(expression) {
     if (typeof expression === 'number') return String(expression);
@@ -86,16 +87,18 @@ export function createModel(title) {
     }
 
     return {
-        // states: [[symbol, name, initialValue, unit], ...] in the order the node lists them (the order a semi-implicit node updates them).
+        // states: [[symbol, name, initialValue, unit, kind?], ...] in the order the node lists them (the order a semi-implicit node updates
+        // them); kind "algebraic" for a state found at every instant so that the sum of its parts is zero
+        // (docs/proposals/algebraicConstraints.md), which the document then marks as such a file needs (markAlgebraicStates).
         node(name, { type, states, position = [0, 0, 0], color = '#5d7885', shape = 'box' }) {
             const id = allocate();
             const stateIds = {};
             const document = {
                 id, name, ...(type ? { type } : {}), position,
                 numerics: { substepsPerGlobalStep: 1, integration: 'explicit' },
-                states: states.map(([symbol, stateName, initialValue, unit]) => {
+                states: states.map(([symbol, stateName, initialValue, unit, kind]) => {
                     stateIds[symbol] = allocate();
-                    return { id: stateIds[symbol], name: stateName, symbol, initialValue, unit };
+                    return { id: stateIds[symbol], name: stateName, symbol, initialValue, unit, ...(kind ? { kind } : {}) };
                 }),
                 sourceTerms: [],
                 appearance: { type: 'primitive', shape, color }
@@ -128,16 +131,18 @@ export function createModel(title) {
         },
         // A relationship from one node to another: d(target state)/dt += expression. It reads the source node through the snapshot taken
         // at the start of each global step, and its own target node as that node's substeps advance.
-        edge(name, source, target, targetState, mathJson, uses, { color = '#70cfc7' } = {}) {
+        // With `twoWay`, a two-way relationship: the same value subtracted from the source's state `sourceState` (Kirchhoff's current law at
+        // a junction, docs/proposals/algebraicConstraints.md).
+        edge(name, source, target, targetState, mathJson, uses, { color = '#70cfc7', twoWay = false, sourceState } = {}) {
             const roles = new Map([[source.id, 'source'], [target.id, 'target']]);
             const { bindings, parameters } = compileBindings(uses, roles);
             const sourceStateUse = Object.values(uses).find((use) => use.node?.id === source.id);
             const latex = latexOf(mathJson);
             edges.push({
                 id: allocate(), name,
-                source: { nodeId: source.id, stateId: source.stateIds[sourceStateUse?.state ?? Object.keys(source.stateIds)[0]] },
+                source: { nodeId: source.id, stateId: source.stateIds[sourceState ?? sourceStateUse?.state ?? Object.keys(source.stateIds)[0]] },
                 target: { nodeId: target.id, stateId: target.stateIds[targetState] },
-                directionality: 'directed',
+                directionality: twoWay ? 'bidirectional' : 'directed',
                 equation: latex,
                 equationModel: { latex, output: { role: 'target', stateId: target.stateIds[targetState] }, bindings, mathJson },
                 parameters,
@@ -146,7 +151,7 @@ export function createModel(title) {
         },
         document({ runConfiguration }) {
             const id = allocate();
-            return {
+            return markAlgebraicStates({
                 format: 'konjugate', version: 1,
                 // A model with a reset says so, as the canvas writes it; every other is written as before.
                 ...(nodes.some((node) => node.resets?.length) ? { requires: ['resets'] } : {}),
@@ -154,7 +159,7 @@ export function createModel(title) {
                 runConfigurations: [{ id, name: runConfiguration.name, globalTimeStep: runConfiguration.globalTimeStep, outputInterval: runConfiguration.outputInterval }],
                 activeRunConfigurationId: id,
                 nodes, edges
-            };
+            });
         }
     };
 }

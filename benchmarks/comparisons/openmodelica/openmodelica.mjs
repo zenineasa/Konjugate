@@ -17,6 +17,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorMetrics } from '../../lib/metrics.mjs';
 import { omcExecutable, openModelica, openModelicaMethods } from '../tools.mjs';
+import { modelicaLadder } from '../../electrical/algebraicCircuits/ladder.mjs';
 
 function execute(command, args, { cwd } = {}) {
     return new Promise((resolve, reject) => {
@@ -56,6 +57,18 @@ function modelica(problem, name) {
             + `  parameter Real omega = ${real(2 * Math.PI * p.frequency)}, phase = ${real(Math.PI * p.duty)};\n${scalar(['i', 'v', 'Ein', 'Eloss', 'Eload'])}\n  Real s;\nequation\n`
             + `  s = if cos(omega*time - phase) >= cos(phase) then 1 else 0;\n  der(i) = (s*Vin - r*i - v)/L;\n  der(v) = (i - v/R)/C;\n  der(Ein) = s*Vin*i;\n  der(Eloss) = r*i^2;\n  der(Eload) = v^2/R;\nend ${name};\n`;
     }
+    // The algebraic problems: the constraints as equations OpenModelica tears and solves inside each evaluation.
+    if (problem.kind === 'diodeClamp') {
+        return `model ${name}\n  parameter Real A = ${real(p.amplitude)}, f = ${real(p.frequency)}, Rs = ${real(p.sourceResistance)}, Is = ${real(p.saturationCurrent)}, VT = ${real(p.thermalVoltage)}, R = ${real(p.resistance)}, C = ${real(p.capacitance)};\n  constant Real pi = ${Math.PI};\n`
+            + `  Real q(start = 0.0, fixed = true, nominal = ${real(nominal[0])});\n  Real V(start = 0.0);\nequation\n  der(q) = (V - q/C)/R;\n`
+            + `  0 = (A*sin(2*pi*f*time) - V)/Rs - Is*(exp(V/VT) - 1) - (V - q/C)/R;\nend ${name};\n`;
+    }
+    if (problem.kind === 'fourBar') {
+        return `model ${name}\n  parameter Real g = ${real(p.ground)}, cr = ${real(p.crank)}, co = ${real(p.coupler)}, ro = ${real(p.rocker)}, w = ${real(p.omega)};\n`
+            + `  Real a(start = 0.0, fixed = true);\n  Real b(start = ${real(start[1])});\n  Real c(start = ${real(start[2])});\nequation\n  der(a) = w;\n`
+            + `  0 = cr*cos(a) + co*cos(b) - ro*cos(c) - g;\n  0 = cr*sin(a) + co*sin(b) - ro*sin(c);\nend ${name};\n`;
+    }
+    if (problem.kind === 'diodeLadder') return modelicaLadder(p.size, name, { nominalCharge: nominal[0] });
     throw new Error(`unknown kind ${problem.kind}`);
 }
 
@@ -64,6 +77,9 @@ function stateNames(problem) {
     if (problem.kind === 'vanDerPol') return ['x', 'y'];
     if (problem.kind === 'lorenz') return ['x', 'y', 'z'];
     if (problem.kind === 'buck') return ['i', 'v', 'Ein', 'Eloss', 'Eload'];
+    if (problem.kind === 'diodeClamp') return ['q', 'V'];
+    if (problem.kind === 'fourBar') return ['a', 'b', 'c'];
+    if (problem.kind === 'diodeLadder') return [...Array.from({ length: problem.parameters.size }, (_unused, index) => `q[${index + 1}]`), ...Array.from({ length: problem.parameters.size }, (_unused, index) => `V[${index + 1}]`)];
     return problem.parameters.rows.map((_row, index) => `x[${index + 1}]`);
 }
 

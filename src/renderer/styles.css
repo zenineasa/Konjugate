@@ -998,6 +998,8 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .objectLabel dl { display: none; gap: 5px; margin: 9px 0 5px; padding-top: 7px; border-top: 1px solid #263a45; }
 .objectLabel dl div { display: flex; align-items: center; justify-content: space-between; }
 .objectLabel dt { color: #718692; font-size: 8px; }
+/* An algebraic state on a node's state list, marked by its left side (docs/proposals/algebraicConstraints.md, On the canvas). */
+.objectLabel dt .stateKindMark { margin-right: 3px; color: #9fd3cd; font-family: 'Times New Roman', serif; font-style: italic; }
 .objectLabel dd { margin: 0; color: #aebfc7; font-size: 9px; font-weight: 600; }
 .stateCount { display: none; color: #536974; font-size: 7px; text-transform: uppercase; letter-spacing: .08em; }
 .compactLabel { width: auto; }
@@ -1741,6 +1743,14 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .issueAction { justify-self: start; margin: -4px 0 10px 28px; padding: 3px 8px; color: #becdd3; font-size: 7px; background: #1d3a44; border: 1px solid #2f5a66; border-radius: 4px; cursor: pointer; }
 .issueAction:hover { background: #24505c; }
 .stateBehind { margin-left: 4px; color: #d7b26a; font-size: 9px; }
+/* An algebraic state solved together with others (docs/proposals/algebraicConstraints.md, The editor): the block, then each other by name. */
+.solvedTogether { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 2px 0 6px 18px; font-size: 9px; }
+.solvedTogetherShow { padding: 1px 7px; color: #dce8ec; background: none; border: 1px solid #3a4d58; border-radius: 6px; font-size: 9px; cursor: pointer; }
+.solvedTogetherMember { padding: 0 2px; color: #8fb2cf; background: none; border: 0; font-size: 9px; cursor: pointer; text-decoration: underline dotted; }
+.solvedTogetherShow:hover, .solvedTogetherMember:hover { color: #ffffff; }
+.solvedTogetherMore { color: #7d939c; }
+.stateCard.stateCardReached { animation: stateCardReached 1.2s ease-out; }
+@keyframes stateCardReached { from { background: #1d3b3f; } to { background: transparent; } }
 .lateReads { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 2px 0 6px 18px; color: #9fb2ba; font-size: 9px; }
 .lateRead { color: #d7b26a; cursor: help; }
 .ringCutChoices { display: grid; gap: 4px; margin: -4px 0 10px 28px; }

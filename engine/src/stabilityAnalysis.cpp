@@ -517,7 +517,7 @@ std::optional<WholeModelStabilityAssessment> assessWholeModelStability(
         for (const auto& task : plan.nodes[node].contributions) written.insert(plan.nodes[node].stateIndexes.at(task.outputStateIndex));
         if (withEvents(plan.nodes[node])) {
             for (const auto& output : plan.nodes[node].nodeProvider->outputs) {
-                if (!output.stageValue && !output.setsValue) written.insert(plan.nodes[node].stateIndexes.at(output.stateIndex));
+                if (!output.stageValue && !output.setsValue && !output.residual) written.insert(plan.nodes[node].stateIndexes.at(output.stateIndex));
             }
         }
         for (const auto index : written) { integrated.push_back(index); nodeOf.push_back(node); }
@@ -552,12 +552,40 @@ std::optional<WholeModelStabilityAssessment> assessWholeModelStability(
         if (binding.source == BindingSource::synchronizationSnapshot) return binding.valueIndex;
         return std::numeric_limits<std::size_t>::max();
     };
-    if (providers && plan.instantSystem) {
+    if (plan.instantSystem) {
         // A ring of them (docs/proposals/algebraicConstraints.md): block by block, each member's row through what it reads outside the
         // block, then the block's rows solved together, dy/dx = (I - h_y)^-1 h_x.
         const auto& system = *plan.instantSystem;
         for (const auto& block : system.blocks) {
             const auto m = block.entries.size();
+            // A block with algebraic states (stage 2): by the implicit function theorem, dw/dx = -g_w^-1 g_x, its rows' derivatives at
+            // `states` (which hold the block's values there), carried through the blocks before it.
+            if (block.implicit) {
+                const auto width = integrated.size();
+                std::vector<RowDerivative> derivatives;
+                constraintRowDerivatives(plan, system, block, states, time, values, {}, providers, derivatives);
+                std::vector<std::size_t> memberColumn(states.size(), std::numeric_limits<std::size_t>::max());
+                for (std::size_t member = 0; member < m; ++member) memberColumn[system.entries[block.entries[member]].state] = member;
+                std::vector<RowDerivative> matrix;
+                std::vector<double> right(m * width, 0.0);
+                for (const auto& derivative : derivatives) {
+                    if (derivative.state == std::numeric_limits<std::size_t>::max()) continue;
+                    if (memberColumn[derivative.state] != std::numeric_limits<std::size_t>::max()) {
+                        matrix.push_back({derivative.row, memberColumn[derivative.state], derivative.value});
+                    } else if (const auto at = integratedPosition.find(derivative.state); at != integratedPosition.end()) {
+                        right[derivative.row * width + at->second] -= derivative.value;
+                    } else if (const auto chained = through.find(derivative.state); chained != through.end()) {
+                        for (std::size_t column = 0; column < width; ++column) right[derivative.row * width + column] -= derivative.value * chained->second[column];
+                    }
+                }
+                if (!solveConstraintSystem(m, matrix, right, width)) throw std::runtime_error("Algebraic states cannot be found at the run's start.");
+                for (std::size_t member = 0; member < m; ++member) {
+                    through[system.entries[block.entries[member]].state] = std::vector<double>(right.begin() + static_cast<std::ptrdiff_t>(member * width),
+                        right.begin() + static_cast<std::ptrdiff_t>((member + 1) * width));
+                }
+                continue;
+            }
+            if (!providers) continue;
             const auto memberOf = [&](std::size_t state) {
                 if (state == std::numeric_limits<std::size_t>::max() || state >= system.entryOfState.size()) return std::numeric_limits<std::size_t>::max();
                 const auto entry = system.entryOfState[state];
@@ -683,7 +711,7 @@ std::optional<WholeModelStabilityAssessment> assessWholeModelStability(
                 const auto& entries = derivativesOf(node);
                 const auto columns = provider.bindings.size();
                 for (std::size_t output = 0; output < provider.outputs.size(); ++output) {
-                    if (provider.outputs[output].stageValue || provider.outputs[output].setsValue) continue;
+                    if (provider.outputs[output].stageValue || provider.outputs[output].setsValue || provider.outputs[output].residual) continue;
                     const auto row = positionOf.find(compiled.stateIndexes.at(provider.outputs[output].stateIndex));
                     if (row == positionOf.end()) continue;
                     for (std::size_t binding = 0; binding < columns; ++binding) {

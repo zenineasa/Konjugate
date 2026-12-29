@@ -24,7 +24,7 @@
   },
   {
    "code": "stateKindInvalid",
-   "message": "State \"Voltage\" has kind \"sideways\": a state is a rate (it changes over time by what reaches it) or an update (what reaches it is its next value).",
+   "message": "State \"Voltage\" has kind \"sideways\": a state is a rate (it changes over time by what reaches it), an update (what reaches it is its next value) or algebraic (found at every instant so that what reaches it sums to zero).",
    "arguments": [
     {
      "name": "state",
@@ -2212,6 +2212,136 @@
      "number": 2
     }
    ]
+  },
+  {
+   "code": "algebraicStateEmpty",
+   "message": "Node's w is found from its equation, but nothing is in it. Connect something to it, or give it a value or a rate.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node's w",
+     "entityKind": "state",
+     "entityId": "3"
+    },
+    {
+     "name": "statesCount",
+     "number": 1
+    }
+   ]
+  },
+  {
+   "code": "constraintIndexTooHigh",
+   "message": "The equations of Node's w hold only values that change through their rates, so nothing at an instant can make them true (index 2). Write the model in fewer coordinates, or let the constraint find a value directly.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node's w",
+     "entityKind": "state",
+     "entityId": "3"
+    },
+    {
+     "name": "statesCount",
+     "number": 1
+    },
+    {
+     "name": "index",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "code": "constraintRedundant",
+   "message": "The equations of Node's a and Node's b fix the same thing, so they can only all hold if they agree, and nothing is left for one of them to find. Remove one, or put something between them.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node's a",
+     "entityKind": "state",
+     "entityId": "2"
+    },
+    {
+     "name": "states",
+     "text": "Node's b",
+     "entityKind": "state",
+     "entityId": "3"
+    },
+    {
+     "name": "statesCount",
+     "number": 2
+    }
+   ]
+  },
+  {
+   "code": "algebraicStateSet",
+   "message": "Node's w is found at every instant so that its equation holds, so nothing can set its value; a part may only add to its equation.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Node's w",
+     "entityKind": "state",
+     "entityId": "3"
+    },
+    {
+     "name": "variant",
+     "text": "term"
+    }
+   ]
+  },
+  {
+   "code": "resetOnAlgebraicState",
+   "message": "Node's w is found at every instant, so a reset cannot set it. Reset a state it depends on instead.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Node's w",
+     "entityKind": "state",
+     "entityId": "3"
+    }
+   ]
+  },
+  {
+   "code": "algebraicStartTuned",
+   "message": "Node's w is found at every instant; its start value is only where the search begins. Tune what it depends on instead.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Node's w",
+     "entityKind": "state",
+     "entityId": "3"
+    }
+   ]
+  },
+  {
+   "code": "constraintBlockLarge",
+   "message": "Ring's w0, Ring's w1, Ring's w2 and 298 others are solved together as one system of 301 equations at every stage; this is the run's largest cost.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Ring's w0",
+     "entityKind": "state",
+     "entityId": "2"
+    },
+    {
+     "name": "states",
+     "text": "Ring's w1",
+     "entityKind": "state",
+     "entityId": "3"
+    },
+    {
+     "name": "states",
+     "text": "Ring's w2",
+     "entityKind": "state",
+     "entityId": "4"
+    },
+    {
+     "name": "statesCount",
+     "number": 301
+    },
+    {
+     "name": "count",
+     "number": 301
+    }
+   ]
   }
  ],
  "findings": [
@@ -3438,6 +3568,86 @@
     {
      "name": "tries",
      "number": 1
+    }
+   ]
+  },
+  {
+   "code": "constraintSingular",
+   "message": "At t = 0 s the equations of Node's w stopped deciding it: it could change without anything changing them (a dead point of a linkage, or a circuit without a ground).",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node's w",
+     "entityKind": "state",
+     "entityId": "2"
+    },
+    {
+     "name": "statesCount",
+     "number": 1
+    },
+    {
+     "name": "time",
+     "number": 0
+    }
+   ]
+  },
+  {
+   "code": "constraintStartFailed",
+   "message": "Konjugate could not find Node's w at the start: Node's w's equation was still 679.532 off after 200 tries. Check the start values, which are where the search begins.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node's w",
+     "entityKind": "state",
+     "entityId": "2"
+    },
+    {
+     "name": "statesCount",
+     "number": 1
+    },
+    {
+     "name": "state",
+     "text": "Node's w"
+    },
+    {
+     "name": "residual",
+     "number": 679.5318926619565
+    },
+    {
+     "name": "tries",
+     "number": 200
+    }
+   ]
+  },
+  {
+   "code": "constraintDidNotConverge",
+   "message": "At t = 1.1 s Node's w could not be found: Node's w's equation was still 0.10863 off after 50 tries. The model may have no solution here, or it may need smaller steps.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node's w",
+     "entityKind": "state",
+     "entityId": "3"
+    },
+    {
+     "name": "statesCount",
+     "number": 1
+    },
+    {
+     "name": "state",
+     "text": "Node's w"
+    },
+    {
+     "name": "residual",
+     "number": 0.10863031940071859
+    },
+    {
+     "name": "tries",
+     "number": 50
+    },
+    {
+     "name": "time",
+     "number": 1.1
     }
    ]
   }

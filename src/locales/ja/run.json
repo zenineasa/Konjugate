@@ -27,6 +27,8 @@
     "run.checkpointWithoutProgramState": "{count, plural, other {{nodes} のプログラムはチェックポイントに状態を保存しない}}ため、チェックポイントからシミュレーションを続行できません。最初から実行し直してください。",
     "run.communicationBias": "通信の重み",
     "run.complete": "シミュレーション完了",
+    "run.constraintsNote": "このモデルには各瞬間に求める条件があります。どの方法も各タイムステップでそれを満たします。回路には通常スティッフが最速です。",
+    "run.constraintsUseStiff": "スティッフを使う",
     "run.continueDescription": "{time} から続行します。",
     "run.convert": "バージョン 2 に変換 ›",
     "run.convertProgram": "{program} をバージョン 2 に変換 ›",

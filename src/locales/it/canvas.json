@@ -123,6 +123,7 @@
     "canvas.help.scrollOr": "Rotellina o −/+",
     "canvas.help.shiftDrag": "Maiusc-trascina",
     "canvas.help.zoom": "zoom",
+    "canvas.label.algebraicState": "Determinato a ogni istante perché i termini sommino a zero",
     "canvas.label.disabled": "Disattivato",
     "canvas.label.kicks": "{count, plural, one {# reset che aggiunge} many {# reset che aggiungono} other {# reset che aggiungono}}, sommati agli altri nello stesso istante",
     "canvas.label.resetIncomplete": "non ancora completo",
@@ -194,6 +195,8 @@
     "canvas.subsystem.linkedTitle": "Collegato a {link}: {advice}",
     "canvas.subsystem.open": "Apri",
     "canvas.subsystem.openNamed": "Apri {name}",
+    "canvas.subsystem.placeholderTag": "Segnaposto",
+    "canvas.subsystem.placeholderTitle": "Componente segnaposto senza implementazione; apri la sua scheda per sostituirlo con la sua FMU.",
     "canvas.subsystemBreadcrumb": "Posizione nei sottosistemi",
     "canvas.subsystemMenu.aKjtOfIts": "Un .kjt proprio, collegato a questo sottosistema",
     "canvas.subsystemMenu.anFmuExportedFrom": "Una FMU esportata da esso, collegata allo stesso modo",
@@ -223,6 +226,7 @@
     "canvas.terminal.port": "porta {name}",
     "canvas.terminal.portMoved": "Terminale della porta spostato",
     "canvas.validation.closeValidationPanelLabel": "Chiudi i problemi",
+    "canvas.validation.constraintUnitsDiffer": "{state} di {node} è determinato in modo che i suoi contributi sommino a zero, ma la sua equazione somma {firstQuantity} ({first}) a {secondQuantity} ({second}). Dare a ogni contributo l’unità di misura del bilancio.",
     "canvas.validation.engineFailed": "Il motore di verifica C++ non è riuscito: {message}",
     "canvas.validation.engineValidating": "Il motore C++ sta verificando questo modello.",
     "canvas.validation.errors": "{count, plural, one {# errore del modello} many {# errori del modello} other {# errori del modello}}",
@@ -337,7 +341,5 @@
     "toolstrip.selectionActions": "Azioni sulla selezione",
     "toolstrip.statusText": "Modello pronto",
     "toolstrip.transform": "Trasforma",
-    "toolstrip.undoButtonLabel": "Annulla",
-    "canvas.subsystem.placeholderTag": "Segnaposto",
-    "canvas.subsystem.placeholderTitle": "Componente segnaposto senza implementazione; apri la sua scheda per sostituirlo con la sua FMU."
+    "toolstrip.undoButtonLabel": "Annulla"
 }

@@ -122,6 +122,8 @@
     "tuning.gradient.exact": "Gradienti: esatti.",
     "tuning.gradient.mixed": "Gradienti: esatti per {exact} parametri su {count}; gli altri per differenze, perché {reason}.",
     "tuning.gradient.switchesNotLocated": "Con Euler, nodo per nodo, le commutazioni non vengono localizzate, quindi il gradiente non le vede; Runge–Kutta 4 dà un gradiente che le vede.",
+    "tuning.gradientReason.constraints": "alcuni valori sono determinati a ogni istante, cosa che il gradiente non segue ancora",
+    "tuning.gradientReason.constraintsUnderStiff": "alcuni valori sono determinati a ogni istante, attraverso i quali i passi del metodo stiff non sono derivati",
     "tuning.gradientReason.jacobianByDifferences": "lo jacobiano del metodo stiff è impostato sulle differenze finite",
     "tuning.gradientReason.latched": "una condizione è memorizzata, cosa non ancora derivata",
     "tuning.gradientReason.methodNotDifferentiated": "il modello usa {method}, i cui passi non sono ancora derivati",

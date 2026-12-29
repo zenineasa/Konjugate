@@ -41,7 +41,7 @@ const definitions = [
     [['K', 'kelvin'], 1, { K: 1 }], [['°C', 'degC', 'deg C', 'celsius', '℃'], 1, { K: 1 }, 273.15], [['°F', 'degF', 'deg F', 'fahrenheit', '℉'], 5 / 9, { K: 1 }, 459.67 * 5 / 9],
     [['°R', 'degR', 'rankine'], 5 / 9, { K: 1 }],
     // Electricity
-    [['A', 'amp', 'amps', 'ampere'], 1, { A: 1 }], [['V', 'volt', 'volts'], 1, { m: 2, kg: 1, s: -3, A: -1 }], [['Ω', 'ohm', 'ohms'], 1, { m: 2, kg: 1, s: -3, A: -2 }],
+    [['A', 'amp', 'amps', 'ampere'], 1, { A: 1 }], [['coulomb', 'coulombs'], 1, { s: 1, A: 1 }], [['V', 'volt', 'volts'], 1, { m: 2, kg: 1, s: -3, A: -1 }], [['Ω', 'ohm', 'ohms'], 1, { m: 2, kg: 1, s: -3, A: -2 }],
     [['S', 'siemens'], 1, { m: -2, kg: -1, s: 3, A: 2 }], [['F', 'farad'], 1, { m: -2, kg: -1, s: 4, A: 2 }], [['Ah'], 3600, { s: 1, A: 1 }],
     [['H', 'henry'], 1, { m: 2, kg: 1, s: -2, A: -2 }], [['Wb', 'weber'], 1, { m: 2, kg: 1, s: -2, A: -1 }], [['T', 'tesla'], 1, { kg: 1, s: -2, A: -1 }],
     // Amount, light, frequency

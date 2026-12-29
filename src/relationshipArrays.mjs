@@ -30,7 +30,7 @@
 // No DOM, no i18n strings of its own beyond the errors' keys: the renderer, the engine handoff, the tests and the scripts share it.
 
 import { LocalizedError } from './i18n.mjs';
-import { sentinelEdge } from './projectRequirements.mjs';
+import { algebraicStatesNotice, sentinelEdge } from './projectRequirements.mjs';
 import { collectEntityIds } from './graphClipboard.mjs';
 
 export const relationshipArraysRequirement = 'relationshipArrays';
@@ -668,9 +668,12 @@ const withNotice = (component) => {
     const description = typeof component.description === 'string' ? `${relationshipArraysNotice} ${component.description}` : relationshipArraysNotice;
     return { ...component, description };
 };
-// A description without the notice: the description as the app holds it (no key at all when the notice was all of it, `undefined`).
+// A description without the notice: the description as the app holds it (no key at all when the notice was all of it, `undefined`). Algebraic
+// states' notice (src/algebraicStates.mjs), which a file with both writes before this one, is taken off first, the same way.
 export function withoutRelationshipArraysNotice(description) {
     if (typeof description !== 'string') return description;
+    if (description === algebraicStatesNotice) return undefined;
+    if (description.startsWith(`${algebraicStatesNotice} `)) description = description.slice(algebraicStatesNotice.length + 1);
     if (description === relationshipArraysNotice) return undefined;
     return description.startsWith(`${relationshipArraysNotice} `) ? description.slice(relationshipArraysNotice.length + 1) : description;
 }

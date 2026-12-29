@@ -176,6 +176,8 @@ import {
 import { endNode, membersMade, modelRelationships, resetMembersMade } from '../modelRelationships.mjs';
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
+import { algebraicBlocks, markAlgebraicStates } from '../algebraicStates.mjs';
+import { constraintUnitIssues } from '../constraintUnits.mjs';
 import { elsewhereTopic } from '../assistantCoverage.mjs';
 import { citedValues, documentEntry, documentsSendable, isPictureDocument, mergeFolderScan, nextSourceId, normalizeDocumentFolders, normalizeDocuments, markSourcesChangedByHand, sameDocument } from '../assistantDocumentList.mjs';
 import { findQuoteAgain } from '../documentCitations.mjs';
@@ -1698,7 +1700,7 @@ function createNodeLabel(definition, geometry) {
 
     const stateRows = definition.states.map((state) => `
         <div>
-            <dt>${escapeHtml(state.label)}</dt>
+            <dt>${state.kind === 'algebraic' ? `<span class="stateKindMark" title="${escapeHtml(t('canvas.label.algebraicState'))}">0 =</span>` : ''}${escapeHtml(state.label)}</dt>
             <dd class="${escapeHtml(state.className ?? '')}" title="${escapeHtml(state.exactValue ?? state.value)}">${escapeHtml(state.value)}</dd>
         </div>
     `).join('');
@@ -4193,7 +4195,8 @@ function termLatex(entry, equations) {
 }
 
 const symbolLatex = (symbol) => `\\mathrm{${String(symbol).replace(/[^A-Za-z0-9]/g, '')}}`;
-const stateKindLatex = (kind, symbol) => (kind === 'update' ? `${symbolLatex(symbol)}=` : `\\frac{d\\,${symbolLatex(symbol)}}{dt}=`);
+// An algebraic state's line reads 0 = its parts: it is found at every instant so that they sum to zero (docs/proposals/algebraicConstraints.md).
+const stateKindLatex = (kind, symbol) => (kind === 'algebraic' ? '0=' : kind === 'update' ? `${symbolLatex(symbol)}=` : `\\frac{d\\,${symbolLatex(symbol)}}{dt}=`);
 
 // ---- A node's Equations tab (docs/proposals/unifiedEntityEditors.md): one line per state, its equation assembled from every
 // part that reaches it -- the node's own part typed straight in, every other part a chip in this node's names that opens the
@@ -4216,7 +4219,7 @@ function ownParts(definition, state, equations) {
 
 // The line a state reads as, closed: its name, symbol, start value and unit.
 function stateSummaryText(state) {
-    return t('cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
+    return t(state.kind === 'algebraic' ? 'cards.node.state.summaryAlgebraic' : 'cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
 }
 const formatNumber = (value) => (Number.isFinite(Number(value)) ? formatExactNumber(Number(value)) : String(value));
 
@@ -4229,7 +4232,8 @@ function stateOrderControl(node, state, equations) {
     const element = document.createElement('span');
     element.className = 'stateOrder';
     const valueCaption = settles ? t('cards.node.kind.valueWithin') : t('cards.node.kind.valueAfter');
-    const kindTitle = kind === 'update' ? t('cards.node.kind.updateTitle', { settles: settles ? 'yes' : 'no' }) : t('cards.node.kind.rateTitle');
+    const kindTitle = kind === 'algebraic' ? t('cards.node.kind.algebraicTitle')
+        : kind === 'update' ? t('cards.node.kind.updateTitle', { settles: settles ? 'yes' : 'no' }) : t('cards.node.kind.rateTitle');
     element.innerHTML = `
         <button type="button" class="stateKind" data-kind="${kind}" aria-expanded="false" title="${escapeHtml(kindTitle)}">
             <span class="stateKindMath">${latexMarkup(stateKindLatex(kind, state.symbol))}</span><span class="stateKindCaret" aria-hidden="true">▾</span>
@@ -4240,6 +4244,9 @@ function stateOrderControl(node, state, equations) {
             </button>
             <button type="button" class="kindOption" role="radio" data-kind="rate" aria-checked="${kind === 'rate'}">
                 <span class="kindOptionMath">${latexMarkup(stateKindLatex('rate', state.symbol))}</span><small>${escapeHtml(t('cards.node.kind.howFast'))}</small>
+            </button>
+            <button type="button" class="kindOption" role="radio" data-kind="algebraic" aria-checked="${kind === 'algebraic'}">
+                <span class="kindOptionMath">${latexMarkup(stateKindLatex('algebraic', state.symbol))}</span><small>${escapeHtml(t('cards.node.kind.found'))}</small>
             </button>
             <button type="button" class="kindOption" role="radio" aria-checked="false" disabled data-unavailable title="${escapeHtml(t('cards.node.kind.notYet'))}">
                 <span class="kindOptionMath">${latexMarkup(`\\frac{d^2${symbolLatex(state.symbol)}}{dt^2}=`)}</span><small>${escapeHtml(t('cards.node.kind.later'))}</small>
@@ -4646,12 +4653,80 @@ function renderStateLine(node, state, index, equations, names) {
             plugin.addEventListener('click', () => createOwnPluginPart(node, state));
             equation.appendChild(plugin);
         }
-        // What is said of the equation being typed (its issues, the names it may read) right under it, before the state's resets.
-        card.append(equation, help, ...(lateLine ? [lateLine] : []), resetLines(node, state, equations));
+        // What is said of the equation being typed (its issues, the names it may read) right under it, before the state's resets; an algebraic
+        // state's block, when it has others, under that.
+        const together = solvedTogetherLine(node, state, equations);
+        card.append(equation, help, ...(together ? [together] : []), ...(lateLine ? [lateLine] : []), resetLines(node, state, equations));
         return card;
     }
     card.append(equation, ...(stateHasResets(definition, state.id) ? [resetLines(node, state, equations)] : []), ...(lateLine ? [lateLine] : []));
     return card;
+}
+
+// ---- Algebraic states solved together (docs/proposals/algebraicConstraints.md, The editor) ------------------------------------------
+// The blocks of the model as the Equations tab last read it, worked out once for each reading (src/algebraicStates.mjs, algebraicBlocks), every
+// member of a packed relationship array touching an algebraic state's node among its relationships.
+const algebraicBlocksRead = new WeakMap();
+function algebraicBlockOf(equations, stateId) {
+    if (!algebraicBlocksRead.has(equations)) algebraicBlocksRead.set(equations, algebraicBlocks(equations.nodes, equations.edges, { membersTouching: arrayMembersTouching }));
+    return algebraicBlocksRead.get(equations).find((block) => block.states.includes(Number(stateId))) ?? null;
+}
+
+// Under an algebraic state's equation, when it is solved together with others: "solved together with 3 others ›", which shows them on the
+// canvas, then each other by name, which opens its node's card at it. Nothing for a state solved on its own, or any other kind.
+const solvedTogetherNamed = 6;
+function solvedTogetherLine(node, state, equations) {
+    if ((equations.kinds.get(Number(state.id))?.kind ?? 'rate') !== 'algebraic') return null;
+    const block = algebraicBlockOf(equations, state.id);
+    if (!block || block.states.length < 2) return null;
+    const others = block.states.filter((stateId) => stateId !== Number(state.id));
+    const line = document.createElement('div');
+    line.className = 'solvedTogether';
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.className = 'solvedTogetherShow';
+    show.dataset.navigation = '';
+    show.textContent = t('cards.node.solvedTogether', { count: others.length });
+    show.title = t('cards.node.solvedTogetherTitle');
+    show.addEventListener('click', () => showRingOnCanvas(block, { status: (nodes, relationships) => t('cards.node.solvedTogetherShown', { states: block.states.length, nodes, relationships }) }));
+    line.appendChild(show);
+    const owners = new Map(equations.nodes.flatMap((owner) => (owner.states ?? []).map((item) => [Number(item.id), { owner, state: item }])));
+    for (const stateId of others.slice(0, solvedTogetherNamed)) {
+        const found = owners.get(stateId);
+        if (!found) continue;
+        const member = document.createElement('button');
+        member.type = 'button';
+        member.className = 'solvedTogetherMember';
+        member.dataset.navigation = '';
+        member.dataset.nodeId = String(found.owner.id);
+        member.dataset.stateId = String(stateId);
+        // A state of this node by its name alone, another node's after the node's.
+        member.textContent = found.owner.id === node.userData.id ? found.state.label || found.state.symbol : `${found.owner.title} · ${found.state.label || found.state.symbol}`;
+        member.addEventListener('click', () => openStateOfNode(found.owner.id, stateId));
+        line.appendChild(member);
+    }
+    if (others.length > solvedTogetherNamed) {
+        const more = document.createElement('span');
+        more.className = 'solvedTogetherMore';
+        more.textContent = t('cards.node.solvedTogetherMore', { count: others.length - solvedTogetherNamed });
+        line.appendChild(more);
+    }
+    return line;
+}
+
+// Opens a node's card on its Equations tab at one of its states, going into the subsystem the node is in when it is not in view.
+function openStateOfNode(nodeId, stateId) {
+    const target = nodeObjects.get(nodeId);
+    if (!target) return;
+    if (!target.visible) enterSubsystem(target.userData.definition.subsystemId ?? null);
+    selectNode(target);
+    openNodeEditor(target.userData.definition, undefined, undefined, { tab: 'equations' });
+    const card = document.querySelector(`#nodeEditor .stateCard[data-state-id="${Number(stateId)}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: 'nearest' });
+    card.classList.remove('stateCardReached');
+    void card.offsetWidth;
+    card.classList.add('stateCardReached');
 }
 
 // ---- Resets (docs/proposals/resetAtEvent.md) ------------------------------------------------------------------------------
@@ -5179,7 +5254,7 @@ function setStateKind(node, stateId, kind) {
         sayKinds(nodes, equations.edges);
         const target = nodes.find((candidate) => candidate.id === node.userData.id)?.states.find((candidate) => candidate.id === stateId);
         if (target) target.kind = kind;
-    }, kind === 'update' ? t('cards.node.undo.madeUpdate', { state: cardEdit.stateName(state) }) : t('cards.node.undo.madeRate', { state: cardEdit.stateName(state) }));
+    }, t(kind === 'algebraic' ? 'cards.node.undo.madeAlgebraic' : kind === 'update' ? 'cards.node.undo.madeUpdate' : 'cards.node.undo.madeRate', { state: cardEdit.stateName(state) }));
 }
 
 // The node's Updates setting, on its Numerics tab.
@@ -7872,7 +7947,7 @@ function relationshipLeftSide(landing, context) {
     if (!state) return '';
     const symbol = stateInReaderNames(state.symbol, owner.id, null, context.names);
     const kind = context.equations.kinds.get(landing.stateId)?.kind ?? 'rate';
-    return latexMarkup(kind === 'update' ? `${symbol}=` : `\\frac{d${symbol}}{dt}=`);
+    return latexMarkup(kind === 'algebraic' ? '0=' : kind === 'update' ? `${symbol}=` : `\\frac{d${symbol}}{dt}=`);
 }
 
 // The chips of a row's other parts, those before this relationship's part or those after it.
@@ -9240,12 +9315,20 @@ function renderValidationFailure(message) {
     renderValidationStatus();
 }
 
+// Whether any state of the model is found at every instant (kind "algebraic", docs/proposals/algebraicConstraints.md).
+function modelHasAlgebraicStates() {
+    return model.nodes.some((node) => !node.deleted && (node.states ?? []).some((state) => state.kind === 'algebraic'));
+}
+
 // What validation last wrote on the status line, to tell it from what an action wrote since.
 let lastValidationStatusText = null;
 function renderValidationStatus() {
     // Growth marked as intended is a note, not a warning (src/intendedGrowth.mjs): it counts as neither, and is listed with its reason.
-    const issues = withIntendedGrowth(capturedProgramWarnings.length && $('#validationSummary').dataset.validationSource === 'engine'
-        ? [...currentValidation.issues, ...programWarningIssues(capturedProgramWarnings, serializeProjectDocument())] : currentValidation.issues, projectIntendedGrowth);
+    const fromEngine = $('#validationSummary').dataset.validationSource === 'engine';
+    // Parts of an algebraic state's equation in different units (src/constraintUnits.mjs): the engine checks no units, so the app says it.
+    const unitIssues = fromEngine && modelHasAlgebraicStates() ? constraintUnitIssues(serializeProjectDocument()) : [];
+    const issues = withIntendedGrowth([...(capturedProgramWarnings.length && fromEngine
+        ? [...currentValidation.issues, ...programWarningIssues(capturedProgramWarnings, serializeProjectDocument())] : currentValidation.issues), ...unitIssues], projectIntendedGrowth);
     const errors = issues.filter((item) => item.severity === 'error').length;
     const warnings = issues.filter((item) => item.severity === 'warning').length;
     const summary = $('#validationSummary');
@@ -9584,7 +9667,8 @@ let shownRing = null;
 
 // Shows a ring of Updates on the canvas (docs/proposals/updateTiming.md, change 4): selects its nodes, going into the subsystem
 // they are all in when they are not in view, and draws its relationships as selected.
-function showRingOnCanvas(ring) {
+// `status` says what was shown (nodes, relationships) in other words: an algebraic block's (solvedTogetherLine).
+function showRingOnCanvas(ring, { status = null } = {}) {
     if (!ring) return;
     const document_ = serializeProjectDocument();
     const owners = new Map(document_.nodes.flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), node.id])));
@@ -9596,7 +9680,7 @@ function showRingOnCanvas(ring) {
     nodes.forEach((node) => selectNode(node, { additive: true }));
     shownRing = { nodeIds: new Set(selectedNodeIds), edgeIds: new Set(ring.links.map((link) => link.edgeId)) };
     updateRelationshipSelection();
-    $('#statusText').textContent = t('canvas.ring.shown', { nodes: nodes.length, relationships: shownRing.edgeIds.size });
+    $('#statusText').textContent = status ? status(nodes.length, shownRing.edgeIds.size) : t('canvas.ring.shown', { nodes: nodes.length, relationships: shownRing.edgeIds.size });
 }
 
 function showRingButton(ringOf) {
@@ -10259,6 +10343,15 @@ function renderExecutionSummary() {
         const names = [...new Set(exchangeLoops.loops.flatMap((loop) => loop.nodeIds ?? []))].map(nodeName);
         const tries = localizedNumber(Number(exchangeLoops.solves) > 0 ? Number(exchangeLoops.iterations) / Number(exchangeLoops.solves) : 0, { maximumFractionDigits: 1 });
         methodLines.push(t(exchangeLoops.atGlobalSteps ? 'results.execution.modelExchangeLoopAtSteps' : 'results.execution.modelExchangeLoop', { names: shownNames(names), tries }));
+    }
+    // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2): how many were found, in how many systems solved together, the
+    // largest, and how many Newton tries a solve took on average; under Euler, node by node, at each global step's end.
+    const constraints = activeResult.constraints;
+    if (constraints?.states) {
+        const tries = localizedNumber(Number(constraints.solves) > 0 ? Number(constraints.iterations) / Number(constraints.solves) : 0, { maximumFractionDigits: 1 });
+        methodLines.push(t(constraints.atGlobalSteps ? 'results.execution.constraintsAtSteps' : 'results.execution.constraints', {
+            count: Number(constraints.states), blocks: Number(constraints.blocks) || 0, largest: Number(constraints.largest) || 0, tries
+        }));
     }
     const omittedArrays = activeResult.omittedArrayParts ?? [];
     if (omittedArrays.length) {
@@ -13434,6 +13527,9 @@ function updateRunMethodFields() {
     $('#runStiffJacobianField').hidden = !stiff;
     $('#runStiffJacobianDescription').hidden = !stiff;
     $('#runStiffJacobianDescription').textContent = stiffJacobians.some((jacobian) => jacobian.id === $('#runStiffJacobian').value) ? methodText('jacobians', $('#runStiffJacobian').value, 'description') : ''; // i18n-ignore: the description is from t() (methodText)
+    // A model with algebraic states says that every method meets them, and offers Stiff, usually fastest for circuits, when it is not chosen.
+    $('#runConstraintsNote').hidden = !modelHasAlgebraicStates();
+    $('#runConstraintsUseStiff').hidden = stiff;
     $('#runStepsPerGlobalStepField').hidden = !method.stepsPerGlobalStep;
     $('#runStepsPerGlobalStep').disabled = !method.stepsPerGlobalStep;
     for (const field of ['Relative', 'Absolute']) {
@@ -13511,6 +13607,10 @@ function updateRunMethodFields() {
     $('#runMethodParticipation').replaceChildren(document.createTextNode(lines.join(' ')), ...(links.length ? [document.createElement('br'), ...links] : []));
     $('#runMethodParticipation').hidden = !lines.length;
 }
+$('#runConstraintsUseStiff').addEventListener('click', () => {
+    $('#runMethod').value = stiffIntegrationMethod;
+    $('#runMethod').dispatchEvent(new Event('change'));
+});
 for (const solver of adaptiveSolvers) $('#runAdaptiveSolver').append(new Option(methodText('adaptiveSolvers', solver.id, 'name'), solver.id));
 $('#runAdaptiveSolver').addEventListener('change', updateRunMethodFields);
 for (const solver of stiffSolvers) $('#runStiffSolver').append(new Option(methodText('stiffSolvers', solver.id, 'name'), solver.id));
@@ -27372,6 +27472,8 @@ function projectFileDocument(projectDocument, ownership, { documents = projectDo
     // Relationship arrays packed as the file holds them, a member compared with its array as saving writes a relationship; a model without
     // arrays is written as it is.
     projectDocument = fileFormOfHeld(heldRelationshipArrays(projectDocument));
+    // Algebraic states with their requirement and sentinel, worked out from the model as it is now (src/algebraicStates.mjs).
+    projectDocument = markAlgebraicStates(projectDocument);
     return { ...projectDocument, ...(ownership ? { ownership } : {}), ...(documents.length ? { documents } : {}), ...(documentFolders.length ? { documentFolders } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectIntendedGrowth ? { intendedGrowth: projectIntendedGrowth } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectSspImport ? { sspImport: projectSspImport } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) };
 }
 

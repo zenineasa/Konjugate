@@ -254,8 +254,8 @@ export function assistantFmuEntry(id, ports) {
         outputs: (ports.outputs ?? []).map((port) => ({ key: port.key, name: port.name, ...(port.unit ? { unit: port.unit } : {}), ...(port.description ? { description: port.description } : {}) }))
     };
 }
-// Rates and Updates (docs/projectSchema.md): a state the engine reads as an Update says `kind: "update"` (a Rate says nothing,
-// to keep the description short), as the engine reads the file, so a model that says no kinds is described as it runs. A node
+// Rates and Updates (docs/projectSchema.md): a state the engine reads as an Update says `kind: "update"`, one found at every instant
+// `kind: "algebraic"` (docs/proposals/algebraicConstraints.md; a Rate says nothing, to keep the description short), as the engine reads the file, so a model that says no kinds is described as it runs. A node
 // holding an Update says how its Updates are worked out (`updates`, and `updatesLimit` when it is not the default). A
 // relationship with several equations lists them (`equations`, and its `definitions`) in place of one equation. A node's and a
 // relationship's resets are listed with the state they set (a relationship's with its end, `role`), their condition and value as
@@ -293,7 +293,7 @@ export function summarizeDocumentForAssistant(document, { modelFingerprint: fing
                 ...(['semiImplicit', 'verlet'].includes(node.numerics?.integration) ? { integration: node.numerics.integration } : {}),
                 states: node.states.map((state) => ({
                     id: state.id, name: state.name, symbol: state.symbol, initialValue: state.initialValue, unit: state.unit,
-                    ...(isUpdate(state) ? { kind: 'update' } : {}),
+                    ...(isUpdate(state) ? { kind: 'update' } : kinds.get(Number(state.id))?.kind === 'algebraic' ? { kind: 'algebraic' } : {}),
                     ...(state.numerics?.absoluteTolerance !== undefined ? { absoluteTolerance: state.numerics.absoluteTolerance } : {}),
                     ...sourceSummary(state)
                 })),

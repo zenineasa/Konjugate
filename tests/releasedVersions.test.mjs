@@ -13,12 +13,14 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { algebraicStatesRequirement, algebraicStatesSentinelName } from '../src/algebraicStates.mjs';
 import { encodeProjectFile } from '../src/projectFile.mjs';
 import { chunkedModelRequirement, chunkedModelSentinelName } from '../src/projectFileForms.mjs';
 import { knownProjectRequirements } from '../src/projectRequirements.mjs';
 import { packRelationshipArrays, relationshipArraysRequirement, relationshipArraysSentinelName } from '../src/relationshipArrays.mjs';
 import { fireflySynchronyProject } from '../scripts/generateFireflySynchronyExample.mjs';
 import { allToAllFireflies } from './fixtures/relationshipArrayModels.mjs';
+import { diodeClamp } from './engine/fixtures/algebraicModels.mjs';
 import * as v1File from './fixtures/olderVersions/v1.4.15/readers/projectFile.mjs';
 import { hydrateProjectDocument as openInV1 } from './fixtures/olderVersions/v1.4.15/readers/projectDocument.mjs';
 import * as v2File from './fixtures/olderVersions/v2.3.5/readers/projectFile.mjs';
@@ -40,6 +42,7 @@ const released = {
     [chunkedModelRequirement]: { 'v1.4.15': 'refusedAtOpen', 'v2.3.5': 'refusedAtOpen', sentinel: chunkedModelSentinelName },
     fittedParts: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: oneX },
     fmiModelExchange: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: '1.x reads no `requires`: its app drops the list at its next save, and runs an FMU that offers Co-Simulation as Co-Simulation whatever its node says (one offering only Model Exchange it refuses by name).' },
+    [algebraicStatesRequirement]: { 'v1.4.15': 'refusedAtOpen', 'v2.3.5': 'refusedAtOpen', sentinel: algebraicStatesSentinelName },
     equalityTolerance: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: '1.x reads no `requires`: its app drops the list at its next save, and its engine refuses an = or ≠ with a tolerance of its own as an operation it does not know.' }
 };
 
@@ -53,6 +56,7 @@ function needing(name) {
 // The file this version writes for a model that needs `name`, as bytes: an array and a chunked model are written by their own writers.
 async function fileNeeding(name) {
     if (name === relationshipArraysRequirement) return encodeProjectFile(`${JSON.stringify(packRelationshipArrays(allToAllFireflies(3, 1).arrayed), null, 4)}\n`);
+    if (name === algebraicStatesRequirement) return encodeProjectFile(`${JSON.stringify(diodeClamp().document, null, 4)}\n`);
     if (name === chunkedModelRequirement) return encodeProjectFile(fireflySynchronyProject({ count: 4 }), { formLimits: { indented: 100, compact: 100, chunkBytes: 4096 } });
     const attachments = name === 'fmuAttachments' ? [{ kind: 'fmu', name: 'a'.repeat(64), buffer: Buffer.from('an FMU archive') }] : null;
     return encodeProjectFile(`${JSON.stringify(needing(name), null, 4)}\n`, { attachments });

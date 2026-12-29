@@ -39,6 +39,7 @@ import { loopedLines, resetArrayLoopNames, oneEndedComparisonKey, patternExpress
 import { arrayMemberName, arrayMembers, canonicalJson, expandMember, memberCount } from './relationshipArrays.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 import { fittedForExport } from './fittedLowering.mjs';
+import { firstAlgebraicState } from './algebraicStates.mjs';
 
 // The Rosenbrock methods, Rodas4 and Rodas5P: the same machinery (Jacobian, linear algebra, controller, events), their steps apart.
 const isRosenbrock = (method) => method === 'rodas4' || method === 'rodas5p';
@@ -2591,11 +2592,19 @@ export function refuseFmuNodes(document) {
     if (node) throw new LocalizedError('codeExport.fmuNode', { node: node.name });
 }
 
+// A model with an algebraic state (docs/proposals/algebraicConstraints.md, stage 2) cannot be exported until its Newton solve is (stage 5):
+// said by the state's name, `key` the export's own message (codeExport.constraints, fmiExport.constraints).
+export function refuseAlgebraicStates(document, key = 'codeExport.constraints') {
+    const found = firstAlgebraicState(document);
+    if (found) throw new LocalizedError(key, found);
+}
+
 export function generateStandaloneProgram(sourceDocument, kind, options = {}) {
     if (kind !== 'cpp' && kind !== 'python') throw new Error(`Unknown export kind "${kind}" -- expected "cpp" or "python".`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     // Parts in use as their fitted versions, and those it cannot write live that have one, written as their equations (src/fittedLowering.mjs).
     const { document } = fittedForExport(sourceDocument, kind);
     refuseFmuNodes(document);
+    refuseAlgebraicStates(document);
     resetArrayLoopNames();
     const parallelism = options.parallelism ?? 'serial';
     if (!parallelismModes.includes(parallelism)) {

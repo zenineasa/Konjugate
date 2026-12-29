@@ -366,6 +366,12 @@ std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& 
         return GradientLimitation{"methodNotDifferentiated", "the model runs " + std::string(integrationMethodName(integration.method)) +
             ", whose steps are not differentiated yet", std::string(integrationMethodName(integration.method))};
     }
+    // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2): the implicit function theorem in the tangent comes in stage 4, and
+    // under Rosenbrock only if a model needs it; meanwhile the gradient is left to whole-run differences, said in words.
+    if (!plan.constraintStates.empty()) {
+        if (rosenbrock) return GradientLimitation{"constraintsUnderStiff", "some values are found at every instant, which the stiff method's steps do not differentiate", {}};
+        return GradientLimitation{"constraints", "some values are found at every instant, which the gradient does not follow yet", {}};
+    }
     // Updates are differentiated as the update phase works them out, but for a ring, swept to its fixed point.
     for (const auto& group : plan.settleGroups) {
         if (group.ring) return GradientLimitation{"updateRing", "Updates settle in a ring, which is not differentiated yet", {}};
@@ -693,7 +699,7 @@ void SensitivityTracker::stageTangent(double time, const StateValues& givenState
             const auto& provider = *node.nodeProvider;
             const auto columns = provider.bindings.size();
             for (std::size_t output = 0; output < provider.outputs.size(); ++output) {
-                if (provider.outputs[output].stageValue || provider.outputs[output].setsValue) continue;
+                if (provider.outputs[output].stageValue || provider.outputs[output].setsValue || provider.outputs[output].residual) continue;
                 auto* rate = &rates[node.stateIndexes.at(provider.outputs[output].stateIndex) * count];
                 for (std::size_t binding = 0; binding < columns; ++binding) {
                     const double derivative = entries[output * columns + binding];
@@ -986,7 +992,7 @@ void SensitivityTracker::negatedJacobian(double time, const StateValues& givenSt
             const auto columns = provider.bindings.size();
             exchangeDerivatives(nodeIndex, time, states, nodeEntries);
             for (std::size_t output = 0; output < provider.outputs.size(); ++output) {
-                if (provider.outputs[output].stageValue || provider.outputs[output].setsValue) continue;
+                if (provider.outputs[output].stageValue || provider.outputs[output].setsValue || provider.outputs[output].residual) continue;
                 const auto row = position[node.stateIndexes.at(provider.outputs[output].stateIndex)];
                 if (row == none) continue;
                 for (std::size_t binding = 0; binding < columns; ++binding) {
@@ -1651,7 +1657,7 @@ void SensitivityTracker::exchangeNodeByNodeStep(std::size_t nodeIndex, const Sta
         nodeDerivativesAt(node, inputs, substepTime, *providers_, entries);
         std::fill(rates.begin(), rates.end(), 0.0);
         for (std::size_t output = 0; output < provider.outputs.size(); ++output) {
-            if (provider.outputs[output].stageValue || provider.outputs[output].setsValue) continue;
+            if (provider.outputs[output].stageValue || provider.outputs[output].setsValue || provider.outputs[output].residual) continue;
             auto* rate = &rates[provider.outputs[output].stateIndex * count];
             for (std::size_t binding = 0; binding < columns; ++binding) {
                 const double derivative = entries[output * columns + binding];
@@ -1666,7 +1672,7 @@ void SensitivityTracker::exchangeNodeByNodeStep(std::size_t nodeIndex, const Sta
             const auto outputs = providers_->evaluateNode(provider, inputs, substepTime, substep);
             for (std::size_t position = 0; position < outputs.size(); ++position) {
                 const auto slot = nodeProviderOutputSlot(provider, outputs[position].first, position);
-                if (slot >= provider.outputs.size() || provider.outputs[slot].stageValue || provider.outputs[slot].setsValue) continue;
+                if (slot >= provider.outputs.size() || provider.outputs[slot].stageValue || provider.outputs[slot].setsValue || provider.outputs[slot].residual) continue;
                 local.at(provider.outputs[slot].stateIndex) += substep * outputs[position].second;
             }
         }

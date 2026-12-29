@@ -37,6 +37,8 @@ export const openModelicaMethods = {
     radauIIA5: ['-s=gbode', '-gbm=radauIIA5'],
     esdirk4: ['-s=gbode', '-gbm=esdirk4'],
     ida: ['-s=ida'],
+    // DASSL only for the algebraic-constraints checkpoint (problems.mjs, algebraicMethods), which compares against OpenModelica's default.
+    dassl: ['-s=dassl'],
     cvode: ['-s=cvode']
 };
 

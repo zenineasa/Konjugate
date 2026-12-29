@@ -85,6 +85,8 @@ const seriesOf = (record) => [record.problem, record.tool, record.method, record
 
 function familyOf(tool, method) {
     const property = { Konjugate: 'konjugate', 'Konjugate C++ export': 'konjugate', Julia: 'julia', OpenModelica: 'openmodelica' }[tool];
+    // DASSL, run only on the algebraic problems (problems.mjs, algebraicMethods), is multistep.
+    if (method === 'dassl') return 'multistep';
     return Object.entries(families).find(([, family]) => family[property].includes(method))?.[0] ?? null;
 }
 
@@ -175,7 +177,9 @@ async function main() {
             const specPath = join(work, `${problem.id}-spec.json`);
             await writeFile(specPath, JSON.stringify(toolSpecification(problem, { samples: reference.samples })));
             const familiesHere = Object.entries(families).filter(([key]) => applicable(problem, key)).map(([, family]) => family);
-            const konjugateMethods = familiesHere.flatMap((family) => family.konjugate);
+            // A problem may list its own methods (the algebraic ones: problems.mjs, algebraicMethods).
+            const methodsOf = (property) => problem.methods?.[property] ?? familiesHere.flatMap((family) => family[property]);
+            const konjugateMethods = methodsOf('konjugate');
             const switchings = problem.switchingInstants ? ['written', 'given'] : ['written'];
             const run = { globalTimeStep: problem.run.outputInterval, targetTime: problem.run.targetTime, outputInterval: problem.run.outputInterval };
             // Untimed setup: Konjugate's models, the exported programs compiled, OpenModelica's model translated and compiled. Each method's
@@ -231,7 +235,7 @@ async function main() {
                     openModelicaTranslation[problem.id] = await openModelica.build(problem);
                     console.log(`  OpenModelica: translated in ${openModelicaTranslation[problem.id].translation.toFixed(2)} s, C compiled in ${openModelicaTranslation[problem.id].compile.toFixed(2)} s`);
                 } catch (error) {
-                    add({ problem: problem.id, tool: 'OpenModelica', method: familiesHere.flatMap((family) => family.openmodelica)[0], tolerance: null, ok: false, error: error.message.slice(0, 300) });
+                    add({ problem: problem.id, tool: 'OpenModelica', method: methodsOf('openmodelica')[0], tolerance: null, ok: false, error: error.message.slice(0, 300) });
                 }
             }
             // Which rounds each configuration is timed in, decided from its first: all, three, or the first only; and the tolerances not
@@ -307,7 +311,7 @@ async function main() {
                         }
                     }
                 }
-                for (const [server, tool, methods] of [[julia, 'Julia', familiesHere.flatMap((family) => family.julia)]]) {
+                for (const [server, tool, methods] of [[julia, 'Julia', methodsOf('julia')]]) {
                     if (!server) continue;
                     for (const method of methods) {
                         for (const switching of switchings) {
@@ -325,7 +329,7 @@ async function main() {
                     }
                 }
                 if (openModelica && openModelicaTranslation[problem.id]) {
-                    for (const solver of familiesHere.flatMap((family) => family.openmodelica)) {
+                    for (const solver of methodsOf('openmodelica')) {
                         const series = [problem.id, 'OpenModelica', solver, ''].join('|');
                         for (const relative of tolerances) {
                             if (!allowed(series, relative, round)) continue;

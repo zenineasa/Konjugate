@@ -123,6 +123,7 @@
     "canvas.help.scrollOr": "Rueda o −/+",
     "canvas.help.shiftDrag": "Mayús + arrastrar",
     "canvas.help.zoom": "zoom",
+    "canvas.label.algebraicState": "Se determina en cada instante para que sus partes sumen cero",
     "canvas.label.disabled": "Desactivado",
     "canvas.label.kicks": "{count, plural, one {# reinicio que suma} many {# reinicios que suman} other {# reinicios que suman}}, sumados con otros en el mismo instante",
     "canvas.label.resetIncomplete": "aún sin terminar",
@@ -194,6 +195,8 @@
     "canvas.subsystem.linkedTitle": "Vinculado a {link}: {advice}",
     "canvas.subsystem.open": "Abrir",
     "canvas.subsystem.openNamed": "Abrir {name}",
+    "canvas.subsystem.placeholderTag": "Marcador",
+    "canvas.subsystem.placeholderTitle": "Componente marcador de posición sin implementación; abra su tarjeta para reemplazarlo por su FMU.",
     "canvas.subsystemBreadcrumb": "Ubicación del subsistema",
     "canvas.subsystemMenu.aKjtOfIts": "Un .kjt propio, vinculado a este subsistema",
     "canvas.subsystemMenu.anFmuExportedFrom": "Una FMU exportada desde él, conectada igual",
@@ -223,6 +226,7 @@
     "canvas.terminal.port": "puerto {name}",
     "canvas.terminal.portMoved": "Terminal del puerto movido",
     "canvas.validation.closeValidationPanelLabel": "Cerrar problemas",
+    "canvas.validation.constraintUnitsDiffer": "{state} de {node} se determina de modo que sus contribuciones sumen cero, pero su ecuación suma {firstQuantity} ({first}) a {secondQuantity} ({second}). Dé a cada contribución la unidad del balance.",
     "canvas.validation.engineFailed": "El motor de verificación C++ falló: {message}",
     "canvas.validation.engineValidating": "El motor C++ está verificando este modelo.",
     "canvas.validation.errors": "{count, plural, one {# error del modelo} many {# errores del modelo} other {# errores del modelo}}",
@@ -337,7 +341,5 @@
     "toolstrip.selectionActions": "Acciones de la selección",
     "toolstrip.statusText": "Modelo listo",
     "toolstrip.transform": "Transformar",
-    "toolstrip.undoButtonLabel": "Deshacer",
-    "canvas.subsystem.placeholderTag": "Marcador",
-    "canvas.subsystem.placeholderTitle": "Componente marcador de posición sin implementación; abra su tarjeta para reemplazarlo por su FMU."
+    "toolstrip.undoButtonLabel": "Deshacer"
 }

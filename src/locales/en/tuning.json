@@ -370,5 +370,7 @@
     "tuning.gradientReason.modelExchangeEvents": "an FMU has event indicators, whose events' instants are not differentiated yet",
     "tuning.gradientReason.modelExchangeStart": "an FMU works out its states at the start, from its own values and its inputs, which is not differentiated",
     "tuning.gradientReason.modelExchangeDiscrete": "an FMU's discrete output changes at its events, whose jumps are not differentiated yet",
-    "tuning.gradientReason.modelExchangeLoop": "FMUs' outputs depend instantly on each other, a loop the gradient does not follow yet"
+    "tuning.gradientReason.modelExchangeLoop": "FMUs' outputs depend instantly on each other, a loop the gradient does not follow yet",
+    "tuning.gradientReason.constraints": "some values are found at every instant, which the gradient does not follow yet",
+    "tuning.gradientReason.constraintsUnderStiff": "some values are found at every instant, which the stiff method's steps do not differentiate"
 }

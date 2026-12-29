@@ -307,6 +307,8 @@ test('a model that requires a feature this Konjugate does not know is not taken,
     // The engine also knows chunked models (docs/proposals/largerProjects.md), which the server, editing whole documents, does not take: refused by name.
     assert.deepEqual([...knownRequirements, 'chunkedModel'].sort(), known.sort());
     assert.match(unsupportedReason({ requires: ['chunkedModel'], nodes: [], edges: [] }), /"chunkedModel"/);
+    // A model with algebraic states is taken, as the app takes it (docs/proposals/algebraicConstraints.md, stage 2).
+    assert.equal(unsupportedReason({ requires: ['algebraicStates'], nodes: [], edges: [] }), null);
     // A model with relationship arrays is taken (docs/relationshipArrays.md): the tools read its members through src/modelRelationships.mjs;
     // a program written once in an array's definition is a program as any other.
     assert.equal(unsupportedReason({ requires: ['relationshipArrays'], relationshipArrays: [{ id: 1, name: 'Pulses', definition: {} }], nodes: [], edges: [] }), null);
@@ -429,6 +431,37 @@ test('an agent opens a model with a relationship array, reads it, changes every 
     assert.deepEqual(saved.relationshipArrays[0].perMember.parameters.epsilon, [0.12, 0.2, ...Array(13).fill(0.12)]);
     const ran = await server.call('run_model', { model, duration: 1, step: 0.01 });
     assert.equal(ran.isError, undefined, ran.content[0].text);
+});
+
+test('an agent opens a model with an algebraic state, reads it, runs it and saves it as the app saves it', { skip: !existsSync(enginePath) && 'the engine is not built' }, async (t) => {
+    const { diodeClamp } = await import('./engine/fixtures/algebraicModels.mjs');
+    const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
+    const server = await serverOver(folder, []);
+    t.after(async () => {
+        await server.close();
+        await rm(folder, { recursive: true, force: true });
+    });
+    const { document } = diodeClamp();
+    const text = `${JSON.stringify(document, null, 4)}\n`;
+    await writeFile(join(folder, 'clamp.kjt'), await encodeProjectFile(text));
+    const opened = await server.call('open_model', { file: 'clamp.kjt' });
+    assert.equal(opened.isError, undefined, opened.content[0].text);
+    const { model } = opened.structuredContent;
+    // Described with the junction's voltage found at every instant, and no sentinel among its relationships.
+    const described = JSON.parse((await server.call('describe_model', { model })).content[0].text);
+    assert.equal(described.nodes[0].states[0].kind, 'algebraic');
+    assert.deepEqual(described.edges.map((edge) => edge.name), ['Resistor']);
+    // Saved as the app saves it: the requirement and the sentinel first, every other byte as it was.
+    assert.equal((await server.call('save_model', { model, file: 'clamp2.kjt' })).isError, undefined);
+    assert.equal((await decodeProjectBundle(await readFile(join(folder, 'clamp2.kjt')))).content, JSON.stringify(document));
+    // Run (the run's settings kept with it), and saved again: still with the requirement and its sentinel first.
+    const ran = await server.call('run_model', { model, duration: 0.02, step: 1e-4 });
+    assert.equal(ran.isError, undefined, ran.content[0].text);
+    assert.equal((await server.call('save_model', { model, file: 'clamp3.kjt' })).isError, undefined);
+    const saved = JSON.parse((await decodeProjectBundle(await readFile(join(folder, 'clamp3.kjt')))).content);
+    assert.deepEqual(saved.requires, ['algebraicStates']);
+    assert.equal(saved.edges[0].sentinel, 'algebraicStates');
+    assert.equal(saved.edges.filter((edge) => edge.sentinel !== undefined).length, 1);
 });
 
 test('an agent fits a relationship array\'s own parameter, one value for every member, and the fitted value is kept', { skip: !existsSync(enginePath) && 'the engine is not built' }, async (t) => {

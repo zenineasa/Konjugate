@@ -2,6 +2,7 @@
 
 import { t } from './i18n.mjs';
 import { reconcileEquationBindings, validateEquationLatex } from './equationModel.mjs';
+import { markAlgebraicStates } from './algebraicStates.mjs';
 import { expandRelationshipArrays, relationshipArraysForEngine } from './relationshipArrays.mjs';
 
 function symbolState(node, symbol) {
@@ -169,8 +170,10 @@ export function stripEdgeGroups(document, { keepArrayIds = false } = {}) {
 // stripEdgeGroups gives.
 // `owned`: the document is the caller's own copy, made for this (executionProjectDocument's answer is), so it is changed in place rather than
 // copied again: a large model's document copied twice over for each validation took a second.
+// Algebraic states (docs/proposals/algebraicConstraints.md) as a file has them: every state saying its kind, and the requirement
+// (markAlgebraicStates), however the model was changed since it was opened; a model without one as it is.
 export function engineDocument(document, { owned = false } = {}) {
     const flattened = owned ? document : structuredClone(document);
     delete flattened.edgeGroups;
-    return relationshipArraysForEngine(flattened);
+    return relationshipArraysForEngine(markAlgebraicStates(flattened));
 }

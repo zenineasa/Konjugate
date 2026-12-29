@@ -123,6 +123,7 @@
     "canvas.help.scrollOr": "Molette ou −/+",
     "canvas.help.shiftDrag": "Maj-glisser",
     "canvas.help.zoom": "zoom",
+    "canvas.label.algebraicState": "Déterminé à chaque instant pour que ses termes s’annulent",
     "canvas.label.disabled": "Désactivé",
     "canvas.label.kicks": "{count, plural, one {# réinitialisation qui ajoute} many {# réinitialisations qui ajoutent} other {# réinitialisations qui ajoutent}}, additionnées aux autres au même instant",
     "canvas.label.resetIncomplete": "pas encore terminée",
@@ -194,6 +195,8 @@
     "canvas.subsystem.linkedTitle": "Lié à {link} : {advice}",
     "canvas.subsystem.open": "Ouvrir",
     "canvas.subsystem.openNamed": "Ouvrir {name}",
+    "canvas.subsystem.placeholderTag": "Espace réservé",
+    "canvas.subsystem.placeholderTitle": "Composant espace réservé sans implémentation ; ouvrez sa carte pour le remplacer par sa FMU.",
     "canvas.subsystemBreadcrumb": "Emplacement dans les sous-systèmes",
     "canvas.subsystemMenu.aKjtOfIts": "Un .kjt à lui, lié à ce sous-système",
     "canvas.subsystemMenu.anFmuExportedFrom": "Une FMU exportée à partir de lui, connectée de la même façon",
@@ -223,6 +226,7 @@
     "canvas.terminal.port": "port {name}",
     "canvas.terminal.portMoved": "Borne du port déplacée",
     "canvas.validation.closeValidationPanelLabel": "Fermer les problèmes",
+    "canvas.validation.constraintUnitsDiffer": "L’état {state} de {node} est déterminé de sorte que la somme de ses contributions soit nulle, mais son équation ajoute {firstQuantity} ({first}) à {secondQuantity} ({second}). Donnez à chaque contribution l’unité du bilan.",
     "canvas.validation.engineFailed": "Le moteur de vérification C++ a échoué : {message}",
     "canvas.validation.engineValidating": "Le moteur C++ vérifie ce modèle.",
     "canvas.validation.errors": "{count, plural, one {# erreur de modèle} many {# erreurs de modèle} other {# erreurs de modèle}}",
@@ -337,7 +341,5 @@
     "toolstrip.selectionActions": "Actions sur la sélection",
     "toolstrip.statusText": "Modèle prêt",
     "toolstrip.transform": "Transformer",
-    "toolstrip.undoButtonLabel": "Annuler",
-    "canvas.subsystem.placeholderTag": "Espace réservé",
-    "canvas.subsystem.placeholderTitle": "Composant espace réservé sans implémentation ; ouvrez sa carte pour le remplacer par sa FMU."
+    "toolstrip.undoButtonLabel": "Annuler"
 }

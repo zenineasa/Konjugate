@@ -12,6 +12,7 @@
 //   - this version refuses a `requires` entry it does not know, by name.
 // The engine's runs of each array model against its expanded model, bit for bit, are tests/engine/relationshipArrays.mjs.
 
+import { algebraicStatesRequirement } from '../src/algebraicStates.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile, readdir } from 'node:fs/promises';
@@ -191,7 +192,7 @@ test('this version names a requires entry it does not know when it opens a proje
     assert.deepEqual([...knownProjectRequirements].sort(), [
         fmuStartValuesRequirement, fmuAttachmentsRequirement, bindingTransformsRequirement, settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement,
         rootPortSignalsRequirement, relationshipArraysRequirement, chunkedModelRequirement, equalityToleranceRequirement, fittedPartsRequirement,
-        fmiModelExchangeRequirement
+        fmiModelExchangeRequirement, algebraicStatesRequirement
     ].sort());
     assert.equal(unknownProjectRequirement({ requires: ['resets', relationshipArraysRequirement, chunkedModelRequirement] }), null);
     assert.equal(unknownProjectRequirement({}), null);

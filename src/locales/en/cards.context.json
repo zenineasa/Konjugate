@@ -189,8 +189,12 @@
     "ports.dialog.outputPlaceholder": "An example name for an output port.",
     "cards.linked.inLibrary": "On a card of something inside a linked component. \"Edit component\" and \"Detach\" are buttons.",
     "cards.node.state.summary": "A folded state on the node card; {start} is a number with its unit.",
+    "cards.node.undo.madeAlgebraic": "Undo entry after making a state algebraic (found at every instant); {state} is its name.",
+    "cards.node.state.summaryAlgebraic": "A folded algebraic state on the node card; {start} is its start value with unit, which is only where the search for it begins.",
+    "cards.node.kind.algebraicTitle": "Tooltip on the 0 = left side of an algebraic state's equation.",
     "cards.node.kind.valueWithin": "Under x = in the chooser of a state's left side.",
     "cards.node.kind.howFast": "Under dx/dt =; \"it\" is the state.",
+    "cards.node.kind.found": "Under 0 =: the state is not integrated but found (solved for) at every instant so that what reaches it sums to zero.",
     "boxPorts.output": "Under an output terminal of a box that has no unit.",
     "cards.subsystem.isLinked": "{advice} as \"change it with Edit component, or Detach\".",
     "ports.undo.followsSchedule": "What Undo and the status bar call this change.",
@@ -677,5 +681,9 @@
     "cards.node.fmuInterface.coSimulationHint": "Hint under the Integration choice on an FMU node's card, for an FMU that runs in Co-Simulation (FMI term, kept as it is).",
     "cards.node.fmuInterface.modelExchangeHint": "Hint under the Integration choice on an FMU node's card, for an FMU integrated by Konjugate (Model Exchange, FMI term, kept as it is).",
     "cards.node.fmuInterface.statesRemoved": "Status line after an FMU node's card is switched from Model Exchange back to Co-Simulation (FMI terms, kept as they are): the states that switching to Model Exchange had added were removed. {node} is the node's name, {states} a comma-separated list of state names.",
-    "cards.node.fmuInterface.statesKept": "Status line, after cards.node.fmuInterface.statesRemoved or alone: states Model Exchange had added were kept because something in the model still uses them. {states} is a comma-separated list of state names."
+    "cards.node.fmuInterface.statesKept": "Status line, after cards.node.fmuInterface.statesRemoved or alone: states Model Exchange had added were kept because something in the model still uses them. {states} is a comma-separated list of state names.",
+    "cards.node.solvedTogether": "Under an algebraic state's equation: a button that shows on the canvas the other states found together with it in one system of equations (a Newton block); {count} is how many others.",
+    "cards.node.solvedTogetherTitle": "Tooltip of the 'solved together with … ›' button.",
+    "cards.node.solvedTogetherShown": "Status line after showing an algebraic block on the canvas; {states} how many states it finds together, {nodes} and {relationships} how many are highlighted.",
+    "cards.node.solvedTogetherMore": "After the first few names of the states solved together with this one; {count} is how many more are not named."
 }

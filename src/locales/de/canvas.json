@@ -123,6 +123,7 @@
     "canvas.help.scrollOr": "Scrollen oder −/+",
     "canvas.help.shiftDrag": "Umschalt-Ziehen",
     "canvas.help.zoom": "zoomen",
+    "canvas.label.algebraicState": "Zu jedem Zeitpunkt so bestimmt, dass seine Anteile null ergeben",
     "canvas.label.disabled": "Deaktiviert",
     "canvas.label.kicks": "{count, plural, one {# addierende Rücksetzung} other {# addierende Rücksetzungen}}, im selben Zeitpunkt mit anderen summiert",
     "canvas.label.resetIncomplete": "noch nicht fertig",
@@ -194,6 +195,8 @@
     "canvas.subsystem.linkedTitle": "Verknüpft mit {link}: {advice}",
     "canvas.subsystem.open": "Öffnen",
     "canvas.subsystem.openNamed": "{name} öffnen",
+    "canvas.subsystem.placeholderTag": "Platzhalter",
+    "canvas.subsystem.placeholderTitle": "Platzhalter-Komponente ohne Implementierung; öffnen Sie ihre Karte, um sie durch ihre FMU zu ersetzen.",
     "canvas.subsystemBreadcrumb": "Ort im Subsystem",
     "canvas.subsystemMenu.aKjtOfIts": "Eine eigene .kjt, mit diesem Subsystem verknüpft",
     "canvas.subsystemMenu.anFmuExportedFrom": "Eine daraus exportierte FMU, genauso verbunden",
@@ -223,6 +226,7 @@
     "canvas.terminal.port": "Anschluss {name}",
     "canvas.terminal.portMoved": "Anschlusspunkt verschoben",
     "canvas.validation.closeValidationPanelLabel": "Probleme schließen",
+    "canvas.validation.constraintUnitsDiffer": "{state} von {node} wird so bestimmt, dass sich seine Anteile zu null summieren, doch in seiner Gleichung werden {firstQuantity} ({first}) und {secondQuantity} ({second}) addiert. Geben Sie jedem Anteil die Einheit der Bilanz.",
     "canvas.validation.engineFailed": "Die C++-Prüfung ist fehlgeschlagen: {message}",
     "canvas.validation.engineValidating": "Die C++-Engine prüft dieses Modell.",
     "canvas.validation.errors": "{count, plural, one {# Fehler im Modell} other {# Fehler im Modell}}",
@@ -337,7 +341,5 @@
     "toolstrip.selectionActions": "Aktionen für die Auswahl",
     "toolstrip.statusText": "Modell bereit",
     "toolstrip.transform": "Transformieren",
-    "toolstrip.undoButtonLabel": "Rückgängig",
-    "canvas.subsystem.placeholderTag": "Platzhalter",
-    "canvas.subsystem.placeholderTitle": "Platzhalter-Komponente ohne Implementierung; öffnen Sie ihre Karte, um sie durch ihre FMU zu ersetzen."
+    "toolstrip.undoButtonLabel": "Rückgängig"
 }

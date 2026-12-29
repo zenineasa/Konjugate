@@ -109,5 +109,7 @@
     "run.fittedParts.instead": "Added to the status after a run in the web edition: parts (an FMU, a C++ program) that cannot run there ran as their fitted versions (equations fitted to the part's runs; cards.fitted.heading). {parts} is a list of run.fittedParts.part.* joined with “and”.",
     "run.fittedParts.part.node": "A part in a list (run.fittedParts.instead, dialogs.exportCode.fittedInUse): a node whose program has a fitted version. {name} is the node's name.",
     "run.fittedParts.part.ownPart": "A part in a list (run.fittedParts.instead, dialogs.exportCode.fittedInUse): a node's own part (a term of its state's equation) written as a program. {name} is the node's name.",
-    "run.fittedParts.part.relationship": "A part in a list (run.fittedParts.instead, dialogs.exportCode.fittedInUse): a relationship written as a program. {name} is the relationship's name."
+    "run.fittedParts.part.relationship": "A part in a list (run.fittedParts.instead, dialogs.exportCode.fittedInUse): a relationship written as a program. {name} is the relationship's name.",
+    "run.constraintsNote": "Run dialog, under Method, for a model with algebraic states (states found at every instant so that their equation holds, rather than integrated). 'Stiff' is the method's name as the Method list shows it.",
+    "run.constraintsUseStiff": "A link button after the algebraic states note that switches the method to Stiff."
 }

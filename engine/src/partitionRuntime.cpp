@@ -1,5 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+#include "instantSystem.hpp"
 #include "partitionRuntime.hpp"
 #include <algorithm>
 #include <stdexcept>
@@ -134,8 +135,16 @@ std::future<PartitionResultMessage> PartitionRuntime::submit(PartitionTransport&
             const auto nodeIndex = nodeIndexes_[at];
             const auto& node = executionPlan_.nodes[nodeIndex];
             if (!hasBoundaryLayout_ || !boundary.states.empty()) fillNodeSnapshot(executionPlan_, node, boundary, synchronizationSnapshot);
-            integrateNodeInto(node, synchronizationSnapshot, parameterValues, simulationTime, synchronizationStep, providerEvaluator,
-                activeSchedules, synchronizationEndTime, true, nullptr, nodeScratch_);
+            if (solvesAtSubsteps(executionPlan_, nodeIndex)) {
+                const std::function<void(double, StateValues&)> atSubstep = [&](double at, StateValues& local) {
+                    solveNodeBlocks(executionPlan_, nodeIndex, local, synchronizationSnapshot, parameterValues, activeSchedules, at, providerEvaluator);
+                };
+                integrateNodeInto(node, synchronizationSnapshot, parameterValues, simulationTime, synchronizationStep, providerEvaluator,
+                    activeSchedules, synchronizationEndTime, true, nullptr, nodeScratch_, &atSubstep);
+            } else {
+                integrateNodeInto(node, synchronizationSnapshot, parameterValues, simulationTime, synchronizationStep, providerEvaluator,
+                    activeSchedules, synchronizationEndTime, true, nullptr, nodeScratch_);
+            }
             auto& out = result.nodes[at];
             out.nodeIndex = nodeIndex;
             out.states.swap(nodeScratch_.states);

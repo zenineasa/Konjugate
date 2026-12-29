@@ -66,6 +66,8 @@
     "results.execution.closeExecutionSummaryLabel": "실행 요약 닫기",
     "results.execution.communicationCut": "통신 절단",
     "results.execution.computeImbalance": "계산 불균형",
+    "results.execution.constraints": "{count, plural, other {#개의 값}}이 매 순간 구해지며, {blocks, plural, other {#개의 시스템}}으로 각 스테이지마다 함께 풀립니다(가장 큰 것은 {largest, plural, other {방정식 #개}}, 평균 {tries}회 시도).",
+    "results.execution.constraintsAtSteps": "{count, plural, other {#개의 값}}이 매 순간 구해지며, {blocks, plural, other {#개의 시스템}}으로 각 전역 시간 스텝이 끝날 때 함께 풀립니다(가장 큰 것은 {largest, plural, other {방정식 #개}}, 평균 {tries}회 시도).",
     "results.execution.cutValue": "{selected} · 라운드 로빈 {roundRobin}",
     "results.execution.executionSummary": "실행 요약",
     "results.execution.executionSummaryCard": "실행 요약",

@@ -122,6 +122,8 @@
     "tuning.gradient.exact": "Gradientes: exactos.",
     "tuning.gradient.mixed": "Gradientes: exactos para {exact} de {count} parámetros; el resto por diferencias, porque {reason}.",
     "tuning.gradient.switchesNotLocated": "Con Euler, nodo a nodo, los cambios no se localizan, así que el gradiente no los ve; Runge–Kutta 4 da un gradiente que sí los ve.",
+    "tuning.gradientReason.constraints": "algunos valores se determinan en cada instante, lo que el gradiente aún no sigue",
+    "tuning.gradientReason.constraintsUnderStiff": "algunos valores se determinan en cada instante, y los pasos del método rígido no se derivan a través de ellos",
     "tuning.gradientReason.jacobianByDifferences": "el jacobiano del método rígido está en diferencias finitas",
     "tuning.gradientReason.latched": "una condición está retenida, lo que aún no se deriva",
     "tuning.gradientReason.methodNotDifferentiated": "el modelo usa {method}, cuyos pasos aún no se derivan",

@@ -123,6 +123,7 @@
     "canvas.help.scrollOr": "Rolar ou −/+",
     "canvas.help.shiftDrag": "Shift+arrastar",
     "canvas.help.zoom": "zoom",
+    "canvas.label.algebraicState": "Determinado a cada instante para que suas partes somem zero",
     "canvas.label.disabled": "Desativado",
     "canvas.label.kicks": "{count, plural, one {# reinicialização que soma} many {# reinicializações que somam} other {# reinicializações que somam}}, somadas às outras no mesmo instante",
     "canvas.label.resetIncomplete": "ainda não terminada",
@@ -194,6 +195,8 @@
     "canvas.subsystem.linkedTitle": "Vinculado a {link}: {advice}",
     "canvas.subsystem.open": "Abrir",
     "canvas.subsystem.openNamed": "Abrir {name}",
+    "canvas.subsystem.placeholderTag": "Reservado",
+    "canvas.subsystem.placeholderTitle": "Componente reservado sem implementação; abra o cartão para substituí-lo pela sua FMU.",
     "canvas.subsystemBreadcrumb": "Local do subsistema",
     "canvas.subsystemMenu.aKjtOfIts": "Um .kjt próprio, vinculado a este subsistema",
     "canvas.subsystemMenu.anFmuExportedFrom": "Uma FMU exportada dele, ligada do mesmo jeito",
@@ -223,6 +226,7 @@
     "canvas.terminal.port": "porta {name}",
     "canvas.terminal.portMoved": "Terminal da porta movido",
     "canvas.validation.closeValidationPanelLabel": "Fechar problemas",
+    "canvas.validation.constraintUnitsDiffer": "{state} de {node} é determinado de modo que suas contribuições somem zero, mas sua equação soma {firstQuantity} ({first}) a {secondQuantity} ({second}). Dê a cada contribuição a unidade do balanço.",
     "canvas.validation.engineFailed": "O motor de verificação em C++ falhou: {message}",
     "canvas.validation.engineValidating": "O motor em C++ está verificando este modelo.",
     "canvas.validation.errors": "{count, plural, one {# erro no modelo} many {# de erros no modelo} other {# erros no modelo}}",
@@ -337,7 +341,5 @@
     "toolstrip.selectionActions": "Ações da seleção",
     "toolstrip.statusText": "Modelo pronto",
     "toolstrip.transform": "Transformar",
-    "toolstrip.undoButtonLabel": "Desfazer",
-    "canvas.subsystem.placeholderTag": "Reservado",
-    "canvas.subsystem.placeholderTitle": "Componente reservado sem implementação; abra o cartão para substituí-lo pela sua FMU."
+    "toolstrip.undoButtonLabel": "Desfazer"
 }

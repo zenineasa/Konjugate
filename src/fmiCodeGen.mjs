@@ -22,7 +22,7 @@ import {
     buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
     arrayProgramTableLines, cppFittedStartLines, cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
-    cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
+    cppOncePerStepLines, emitCppNodeProvider, refuseAlgebraicStates, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
     cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines, cppNoinlineDefinition, withAsInterpretedDefinition
 } from './codeExport.mjs';
 import { resetsCpp } from './integratorSources.mjs';
@@ -389,6 +389,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
     // Parts in use as their fitted versions, and those an FMU cannot carry live that have one, written as their equations (src/fittedLowering.mjs).
     const { document } = fittedForExport(sourceDocument, 'cpp');
     refuseFmuNodes(document);
+    refuseAlgebraicStates(document, 'fmiExport.constraints');
     resetArrayLoopNames();
     if (fmuInterface?.problems?.length) throw new LocalizedError('fmiExport.interfaceProblems', { problems: fmuInterface.problems.join(' ') });
     const linkedSharedParameter = linkedSharedParameters(document);

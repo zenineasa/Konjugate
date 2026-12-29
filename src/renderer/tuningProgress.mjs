@@ -150,7 +150,7 @@ export function convergenceTraces(events) {
 const METHOD_NAMES = { nodeByNode: 'Euler', rungeKutta4: 'Runge–Kutta 4', dormandPrince54: 'Dormand–Prince 5(4)', tsit5: 'Tsit5', rodas4: 'Rodas4', rodas5p: 'Rodas5P', bdf: 'BDF' };
 const GRADIENT_REASONS = new Set(['methodNotDifferentiated', 'updates', 'nodeProgram', 'termProgram', 'semiImplicit', 'verlet', 'latched', 'notDifferentiable',
     'jacobianByDifferences', 'readsTime', 'stepped', 'programObjective', 'requested', 'resets', 'programMemory', 'programUnderStiff', 'updateRing',
-    'modelExchangeEvents', 'modelExchangeStart', 'modelExchangeDiscrete', 'modelExchangeLoop']);
+    'modelExchangeEvents', 'modelExchangeStart', 'modelExchangeDiscrete', 'modelExchangeLoop', 'constraints', 'constraintsUnderStiff']);
 
 // Why a fit's gradient is differences, said as a clause: the engine's code (GradientLimitation, engine/include/sensitivities.hpp).
 export function gradientReasonText(code, method = '') {

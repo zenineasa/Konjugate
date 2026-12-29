@@ -45,6 +45,8 @@ struct JacobianTerm {
     // that output's derivatives by the integrated states, into `targets`, one entry per column of the chain (none for a column not exact).
     std::size_t chain = static_cast<std::size_t>(-1);
     std::vector<std::size_t> targets;
+    // Its row (the position of the state it adds to), for df/dt through an algebraic state's chain (f_z dz/dt).
+    std::size_t row = 0;
 };
 
 // A node with events' output worked out at the stages, as the Jacobian follows it (stage 4, docs/proposals/modelExchange.md): the columns
@@ -81,6 +83,10 @@ struct StageValueBlockSolve {
     std::size_t size = 0;
     std::size_t afterLink = 0;
     std::vector<Within> within;
+    // A block with algebraic states (stage 2): its chains found by the implicit function theorem, dw/dx = -g_w^-1 g_x and dw/dt =
+    // -g_w^-1 g_t, from its rows' derivatives (constraintRowDerivatives) at the Jacobian's point; `block` its place in the instant system.
+    bool implicit = false;
+    std::size_t block = 0;
 };
 
 // What is worked out exactly, compiled once from the stage terms (after event location has made their conditions read latches).
@@ -103,6 +109,8 @@ struct JacobianPlan {
     std::vector<StageValueLink> links;
     std::vector<std::size_t> chainOfState;
     std::vector<StageValueBlockSolve> blockSolves;
+    // Per plan state, its position among the integrated states, or none.
+    std::vector<std::size_t> positionOf;
     std::size_t nodeSuppliedTerms = 0;
 };
 

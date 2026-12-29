@@ -27,6 +27,8 @@
     "run.checkpointWithoutProgramState": "{count, plural, one {El programa de {nodes} no guarda su estado en los puntos de control} many {Los programas de {nodes} no guardan su estado en los puntos de control} other {Los programas de {nodes} no guardan su estado en los puntos de control}}, así que la simulación no puede continuar desde uno. Vuelva a ejecutarla desde el principio.",
     "run.communicationBias": "Sesgo de comunicación",
     "run.complete": "Simulación completada",
+    "run.constraintsNote": "Este modelo tiene condiciones que se determinan en cada instante. Todos los métodos las cumplen en cada paso de tiempo; Rígido suele ser el más rápido para circuitos.",
+    "run.constraintsUseStiff": "Usar Rígido",
     "run.continueDescription": "Continuar desde {time}.",
     "run.convert": "Convertir a la versión 2 ›",
     "run.convertProgram": "Convertir {program} a la versión 2 ›",

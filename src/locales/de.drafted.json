@@ -830,6 +830,7 @@
     "documents.web.sessionOnly": "bdd11dc3787f83b56339f1dd55417b91",
     "engine.failure.algebraicPartNonFinite": "19c85ea59c9d71b6cc00b19b4c2f515b",
     "engine.failure.algebraicStateOverride": "c75118671841a0098d4b29a45430f7a9",
+    "engine.failure.constraintConditionsDidNotSettle": "9da063e2196b61190ab964aba3454f1c",
     "engine.failure.constraintDidNotConverge": "f7b76be5d839230fef58de7a8cc24a74",
     "engine.failure.constraintSingular": "003e5cdf0f76ec215eaf7b2296e3313b",
     "engine.failure.constraintStartFailed": "71e25c444ca31947a4096ccecbe49af9",

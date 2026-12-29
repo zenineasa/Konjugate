@@ -133,3 +133,17 @@ test('a Model Exchange FMU Konjugate exported with its sources is recognised as 
     assert.deepEqual(recogniseExporter({ generationTool: 'Konjugate' }, ['sources/model.cpp', 'sources/konjugate/modelExchangeModel.hpp']), { id: 'konjugate', name: 'Konjugate', version: '1' });
     assert.equal(recogniseExporter({ generationTool: 'Konjugate' }, ['sources/model.cpp']), null);
 });
+
+test('every log category the glue reports through declares itself in the description, Model Exchange and Co-Simulation', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const glue = async (name) => [...new Set([...(await readFile(new URL(`../engine/src/${name}`, import.meta.url), 'utf8')).matchAll(/"(log[A-Z][A-Za-z]*)"/g)].map((match) => match[1]))];
+    const declared = (xml) => [...xml.matchAll(/<Category name="([^"]+)"/g)].map((match) => match[1]);
+    for (const [fmiVersion, modelExchange, file] of [['2.0', true, 'fmi2ModelExchangeGlue.cpp'], ['3.0', true, 'fmi3ModelExchangeGlue.cpp'], ['2.0', false, 'fmiGlue.cpp'], ['3.0', false, 'fmi3Glue.cpp']]) {
+        const xml = describeFmu(ball(modelExchange ? 'rungeKutta4' : 'nodeByNode'), 'Ball', { fmiVersion, modelExchange }).xml;
+        const used = await glue(file);
+        assert.ok(used.length > 0, `${file} logs through a category.`);
+        // FMI 2.0 Co-Simulation declares none, which leaves the categories to the FMU (FMI 2.0.4 §2.2.4); once declared, every one used is.
+        if (fmiVersion === '2.0' && !modelExchange && !xml.includes('<LogCategories>')) continue;
+        for (const category of used) assert.ok(declared(xml).includes(category), `FMI ${fmiVersion} ${modelExchange ? 'Model Exchange' : 'Co-Simulation'} declares ${category} (${declared(xml)}).`);
+    }
+});

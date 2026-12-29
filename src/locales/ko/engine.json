@@ -1,6 +1,7 @@
 {
     "engine.failure.algebraicPartNonFinite": "t = {time} s에서 {state}의 방정식의 한 항이 숫자가 아닌 값을 냈습니다.",
     "engine.failure.algebraicStateOverride": "{state}은(는) 매 순간 구해지므로 복원으로 설정할 수 없습니다. 대신 그것이 의존하는 상태를 설정하십시오.",
+    "engine.failure.constraintConditionsDidNotSettle": "t = {time} s에서 점프 후 {states}의 방정식에 있는 조건이 안정되지 않았습니다. 한 분기에서 구하면 {statesCount, plural, other {조건이}} 다른 분기로 바뀌는 일이 {tries}번 이어졌습니다. 서로를 전환하는 두 스위치처럼, 그곳에서는 방정식에 모순 없는 값이 없을 수 있습니다.",
     "engine.failure.constraintDidNotConverge": "t = {time} s에서 {states}을(를) 구할 수 없었습니다. {tries, plural, other {#번}} 시도한 뒤에도 {state}의 방정식이 여전히 {residual}만큼 어긋나 있었습니다. 이 지점에서 모델에 해가 없거나 더 작은 시간 스텝이 필요할 수 있습니다.",
     "engine.failure.constraintSingular": "t = {time} s에서 {states}의 방정식이 더 이상 {statesCount, plural, other {그 값}}을 결정하지 못했습니다. 아무것도 바꾸지 않아도 {statesCount, plural, other {그 값}}이 변할 수 있습니다(링크 기구의 사점, 또는 접지가 없는 회로).",
     "engine.failure.constraintStartFailed": "Konjugate가 시작 시점에 {states}을(를) 구하지 못했습니다. {tries, plural, other {#번}} 시도한 뒤에도 {state}의 방정식이 여전히 {residual}만큼 어긋나 있었습니다. 탐색이 시작되는 초기값을 확인하십시오.",

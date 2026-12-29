@@ -104,9 +104,11 @@ FMI3_Export fmi3Instance fmi3InstantiateCoSimulation(fmi3String instanceName, fm
     fmi3Boolean, fmi3Boolean, fmi3Boolean, fmi3Boolean, const fmi3ValueReference[], size_t,
     fmi3InstanceEnvironment instanceEnvironment, fmi3LogMessageCallback logMessage, fmi3IntermediateUpdateCallback) {
     // The token ties the binary to its modelDescription.xml (FMI 3.0 section 2.4.1): a different one means a different model.
-    if (instantiationToken && std::strcmp(instantiationToken, fmi3InstantiationToken) != 0) {
+    if (!instantiationToken || std::strcmp(instantiationToken, fmi3InstantiationToken) != 0) {
         if (logMessage) {
-            const std::string message = std::string("The instantiationToken '") + instantiationToken + "' is not this FMU's ('" + fmi3InstantiationToken + "'): its modelDescription.xml belongs to another model.";
+            const std::string message = instantiationToken
+                ? std::string("The instantiationToken '") + instantiationToken + "' is not this FMU's ('" + fmi3InstantiationToken + "'): its modelDescription.xml belongs to another model."
+                : std::string("No instantiationToken was given: this FMU starts only under its own ('") + fmi3InstantiationToken + "'), from its modelDescription.xml.";
             logMessage(instanceEnvironment, fmi3Error, "logStatusError", message.c_str());
         }
         return nullptr;

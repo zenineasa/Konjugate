@@ -108,11 +108,21 @@ async function resolvePluginSource(implementation, pluginDirectory, disabledPlug
     } catch {
         throw new PluginResolutionError(messagePart('packages.plugin.entryMissing', { entry }), 'PLUGIN_ENTRY_MISSING');
     }
-    const resolved = { ...implementation, kind: contribution.runtime, providerApiVersion: contribution.apiVersion, source: sourcePath };
+    // `sourceIsEntryPath`: the source is this plugin's entry file, which the engine reads; any other program's source is its text, however
+    // it reads (pluginReferences.mjs strips the mark from every implementation it did not resolve).
+    const resolved = { ...implementation, kind: contribution.runtime, providerApiVersion: contribution.apiVersion, source: sourcePath, sourceIsEntryPath: true };
+    delete resolved.textSettings;
     if (forNode) {
         const settings = await resolveNodeSettings(implementation, contribution, owner, projectDirectory);
         if (Object.keys(settings).length) resolved.settings = settings;
         else delete resolved.settings;
+        // The settings declared as text (a file or folder too, by its path, and a choice whose value is text): given to the program as text
+        // even when they read as a number or true or false (the engine guesses the others from how they read: docs/projectSchema.md).
+        const textSettings = (contribution.settings ?? [])
+            .filter((declaration) => Object.hasOwn(settings, declaration.key)
+                && (['text', 'file', 'folder'].includes(declaration.kind) || (declaration.kind === 'choice' && typeof settings[declaration.key] === 'string')))
+            .map((declaration) => declaration.key);
+        if (textSettings.length) resolved.textSettings = textSettings;
     }
     return resolved;
 }

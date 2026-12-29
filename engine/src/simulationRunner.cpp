@@ -17,6 +17,7 @@
 #include "taskExecutor.hpp"
 #include "wholeModelIntegration.hpp"
 #include "eventLocation.hpp"
+#include "fittedParts.hpp"
 #include "jacobianAssembly.hpp"
 #include "instantSystem.hpp"
 #include "modelValidator.hpp"
@@ -528,7 +529,8 @@ std::string escape(const std::string& input) {
 
 // The plugins' programs a run runs (docs/proposals/solverPlugins.md, recommendation 6), as the `plugins` of its result's metadata: each
 // distinct program once, with its plugin, the plugin's version, its provider, the SHA-256 of the program as the engine was given it (the
-// file's bytes when its source names a file, as a plugin's does on the desktop; its text otherwise) and what in the model runs it.
+// entry file's bytes for a plugin's resolved entry, `sourceIsEntryPath`, as on the desktop; its text otherwise) and what in the model runs it;
+// a part running as its fitted version runs none.
 // Read from the resolved model, which keeps a plugin reference's pluginId, pluginVersion and providerId beside the program's path, so
 // the hash is of what is about to run. Empty when the run runs none, so a result without plugins says what it always said.
 std::string pluginProgramsJson(const boost::property_tree::ptree& document) {
@@ -537,10 +539,10 @@ std::string pluginProgramsJson(const boost::property_tree::ptree& document) {
         std::vector<std::string> usedBy;
     };
     std::vector<Program> programs;
-    const auto hashOf = [](const std::string& source) {
+    const auto hashOf = [](const std::string& source, bool entryPath) {
         std::error_code error;
         const std::filesystem::path path(std::u8string(source.begin(), source.end()));
-        if (source.find('\n') == std::string::npos && !source.empty() && std::filesystem::is_regular_file(path, error)) {
+        if (entryPath && source.find('\n') == std::string::npos && !source.empty() && std::filesystem::is_regular_file(path, error)) {
             std::ifstream stream(path, std::ios::binary);
             const std::string bytes{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
             if (stream.good() || stream.eof()) return sha256Hex(bytes);
@@ -551,9 +553,10 @@ std::string pluginProgramsJson(const boost::property_tree::ptree& document) {
         const auto implementation = holder.get_child_optional("implementation");
         if (!implementation) return;
         const auto pluginId = implementation->get<std::string>("pluginId", "");
-        if (pluginId.empty()) return;
+        // A part running as its fitted version runs no program: the plugin is never loaded (docs/proposals/fittedParts.md).
+        if (pluginId.empty() || fittedInUse(*implementation)) return;
         Program program{pluginId, implementation->get<std::string>("pluginVersion", ""), implementation->get<std::string>("providerId", ""),
-                        hashOf(implementation->get<std::string>("source", "")), {}};
+                        hashOf(implementation->get<std::string>("source", ""), implementation->get<bool>("sourceIsEntryPath", false)), {}};
         const auto same = std::find_if(programs.begin(), programs.end(), [&](const Program& kept) {
             return kept.pluginId == program.pluginId && kept.pluginVersion == program.pluginVersion && kept.providerId == program.providerId && kept.sha256 == program.sha256;
         });
@@ -1896,6 +1899,10 @@ private:
     void applyEulerFmuInstant(double time, Values& values, bool resetsFired = false);
     // A live session's restore with states replaced: an external event for every FMU, which takes the new states there.
     void applyRestoreEvent(double time);
+    // Back at a checkpoint with its states as they were (a continued run's start, a session's restore without overrides): each FMU that
+    // finds a tunable parameter or discrete input changed since the checkpoint takes it in an event update, and the states it reads back
+    // there are the run's (a reinit). Nothing at all when none changed, so a continued run is the whole run to the bit.
+    void takeFmuChangesSinceCheckpoint(double time);
     void writeFmuEventResult(std::size_t eventNode, const NodeEventResult& result, double time, Values& values);
     // Each FMU's next time event strictly between `from` and `to` added to a method's breakpoints, which stay sorted.
     void addFmuBreakpoints(std::vector<double>& breakpoints, double from, double to);
@@ -2028,11 +2035,30 @@ private:
         }
         const auto before = switching->latches;
         std::vector<double> read;
-        for (std::size_t pass = 0; pass < 8; ++pass) {
+        constexpr std::size_t passes = 8;
+        bool settled = false;
+        for (std::size_t pass = 0; pass < passes && !settled; ++pass) {
             switching->relatch(time, values);
-            if (pass && switching->latches == read) break;
+            settled = pass && switching->latches == read;
+            if (settled) break;
             read = switching->latches;
             acceptStageValues(values, time, InstantSolve::jump);
+        }
+        // Still disagreeing: each branch's values turn the conditions to the other (two switches each turning the other off). There is no
+        // consistent point to go on from, so the run stops, naming the algebraic states, rather than going on from the last branch tried
+        // (where the conditions, read again at the next event, would flip without end).
+        if (!settled) {
+            switching->relatch(time, values);
+            if (switching->latches != read) {
+                const auto& states = executionPlan.constraintStates;
+                std::ostringstream message;
+                message << std::setprecision(6) << "At t = " << time << " s the conditions in the equations of " << stateListText(executionPlan, states)
+                        << " did not settle after a jump: found on one branch, " << (states.size() == 1 ? "it turns" : "they turn")
+                        << " a condition to the other, " << passes << " times over. The equations may have no consistent values there, as with "
+                        << "two switches that each turn the other.";
+                throw CodedError("constraintConditionsDidNotSettle", message.str(),
+                    stateListArguments(executionPlan, states).number("time", time).number("tries", static_cast<double>(passes)));
+            }
         }
         if (!record) return;
         markFired();
@@ -2161,6 +2187,23 @@ private:
         return isAdaptive(integration) ? encodeAdaptiveSolverState(adaptiveController.proposedStep, adaptiveController.previousError) : std::string();
     }
     // The controller started afresh: its first step chosen again by the initial step algorithm; every condition read afresh.
+    // The conditions' latches a checkpoint's solver record holds (resetSolverState reads them so), without touching anything else; empty
+    // when the record holds none.
+    std::vector<double> recordedLatches(const std::string& whole) {
+        if (!switching) return {};
+        std::string record = whole;
+        if (armingRecorded() && record.size() > resetArmingSize()) record.resize(record.size() - resetArmingSize());
+        std::vector<double> latches = switching->latches;
+        std::vector<unsigned char> armed = switching->armed;
+        if (integration.method == IntegrationMethod::bdf) {
+            integrators::BdfHistory history;
+            if (stiffSystem && decodeBdfSolverState(record, stiffSystem->integratedStates.size(), executionPlan.initialStates.size(), history, &latches, &armed)) return latches;
+            return {};
+        }
+        double proposed = 0, previousError = 0, previousStep = 0;
+        if (decodeEventSolverState(record, proposed, previousError, previousStep, latches, armed)) return latches;
+        return {};
+    }
     void resetSolverState(const std::string& whole = {}) {
         // A model with resets: the conditions' re-arming after the method's own record.
         std::string record = whole;
@@ -2775,6 +2818,8 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         if (fresh) stepExecutor->restore(states);
     }
     if (fmuDerivatives && !executionPlan.instantSystem) checkFmuDerivatives(document, startTime);
+    // A continued run's FMUs take what changed since the checkpoint (a tunable parameter, a discrete input) in an event at its start.
+    if (configuration.get_child_optional("startCheckpoint")) takeFmuChangesSinceCheckpoint(startTime);
     // The whole-model stability pass the validator could not make for a model with a node with events (an FMU in Model Exchange, whose
     // derivatives are known only once it runs: docs/proposals/modelExchange.md, stage 4): made here, at a fresh run's start, with the FMUs'
     // derivatives, and said as the validator says it, as findings of the run.
@@ -5027,7 +5072,12 @@ void Simulation::applyEulerFmuInstant(double time, Values& values, bool resetsFi
 void Simulation::applyRestoreEvent(double time) {
     if (eventNodes.empty()) return;
     Values staged = states;
-    if (hasInstantValues(executionPlan)) {
+    // Algebraic states with conditions are found on the branches the conditions take at the restored point (resolveConstraintsAfterJump),
+    // before the FMUs read them and again after their event.
+    const bool relatching = switching && executionPlan.instantSystem && executionPlan.instantSystem->implicit && executionPlan.instantSystem->latchedResidualNodes;
+    if (relatching) {
+        resolveConstraintsAfterJump(time, staged, false);
+    } else if (hasInstantValues(executionPlan)) {
         applyInstantSystem(executionPlan, staged, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(), InstantSolve::jump, instantLatches());
     }
     for (std::size_t position = 0; position < eventNodes.size(); ++position) {
@@ -5036,7 +5086,24 @@ void Simulation::applyRestoreEvent(double time) {
             2);
         if (result.took) writeFmuEventResult(position, result, time, states);
     }
-    if (hasInstantValues(executionPlan)) acceptStageValues(states, time, InstantSolve::jump);
+    if (relatching) resolveConstraintsAfterJump(time, states, false);
+    else if (hasInstantValues(executionPlan)) acceptStageValues(states, time, InstantSolve::jump);
+}
+
+void Simulation::takeFmuChangesSinceCheckpoint(double time) {
+    if (eventNodes.empty() || !providerRuntime) return;
+    bool took = false;
+    for (std::size_t position = 0; position < eventNodes.size(); ++position) {
+        const auto node = eventNodes[position];
+        const auto result = providerRuntime->nodeEventUpdate(executionPlan.nodes[node].nodeId, nodeEventInputs(node, states, time), time, 0);
+        if (!result.took) continue;
+        writeFmuEventResult(position, result, time, states);
+        took = true;
+    }
+    if (!took) return;
+    if (executionPlan.instantSystem && executionPlan.instantSystem->implicit) resolveConstraintsAfterJump(time, states, false);
+    else if (hasInstantValues(executionPlan)) acceptStageValues(states, time, InstantSolve::jump);
+    stepExecutor->restore(states);
 }
 
 void Simulation::applyEulerBoundaryResets(double time, Values& values) {
@@ -6454,6 +6521,12 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
     // Back at a checkpoint as it was, the controller carries on as it did, the conditions latched as they were; with states replaced it
     // starts afresh (Hairer's initial step), the conditions read again at the next step.
     resetSolverState(overrides.empty() ? checkpoint.solverState : std::string());
+    // With states replaced, the conditions are read again from the restored point, starting from the latches the checkpoint holds, never
+    // from those of wherever the session was before (resetSolverState leaves them): the result is the same whatever the session did since.
+    if (!overrides.empty() && switching) {
+        auto latches = recordedLatches(checkpoint.solverState);
+        if (latches.size() == switching->latches.size()) switching->latches = std::move(latches);
+    }
     // A ring of outputs worked out at the stages keeps the values the checkpoint holds, solving nothing: back at it as it was, its next
     // solves start where the uninterrupted run's did (kept with the checkpoint's latches, as that run kept them), and with states replaced
     // the restore's solve starts from them, never from the session's latest point.
@@ -6468,6 +6541,7 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
     }
     // States replaced are an external event for every FMU integrated by Konjugate: it takes them in event mode (docs/proposals/modelExchange.md).
     if (!overrides.empty()) applyRestoreEvent(checkpoint.time);
+    else takeFmuChangesSinceCheckpoint(checkpoint.time);
     // Without FMUs to take that event, algebraic states found again from the states replaced, as after any jump, with the conditions as
     // they hold there (the next step reads them afresh).
     if (!overrides.empty() && eventNodes.empty() && executionPlan.instantSystem) {
@@ -6521,10 +6595,11 @@ ProviderCheckpointStates Simulation::restoreState(const protocol::RestoreState& 
         if (executionPlan.instantSystem->implicit) {
             const auto given = states;
             // The trial solve starts from the values given, not from the session's kept point: a consistent state on another root (a
-            // linkage in its other assembly) stays on it.
+            // linkage in its other assembly, a loop between FMU outputs with two solutions) stays on it. Every block it solves: the algebraic
+            // states' and the FMU loops' alike.
             auto& system = *executionPlan.instantSystem;
             for (std::size_t block = 0; block < system.blocks.size(); ++block) {
-                if (system.blocks[block].implicit) system.kept[block].ready = false;
+                if (system.blocks[block].newton) system.kept[block].ready = false;
             }
             keep(true);
             const bool moved = std::any_of(executionPlan.constraintStates.begin(), executionPlan.constraintStates.end(), [&](std::size_t state) {

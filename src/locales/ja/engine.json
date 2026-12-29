@@ -1,6 +1,7 @@
 {
     "engine.failure.algebraicPartNonFinite": "t = {time} s で {state} の式の項が数値でない値になりました。",
     "engine.failure.algebraicStateOverride": "{state} は各瞬間に求められるため、復元では設定できません。代わりに、それが依存する状態を設定してください。",
+    "engine.failure.constraintConditionsDidNotSettle": "t = {time} s で、ジャンプの後 {states} の式の条件が落ち着きませんでした。一方の分岐で求めると{statesCount, plural, other {条件}}がもう一方に切り替わり、それが {tries} 回続きました。そこでは式に矛盾のない値がないのかもしれません。互いを切り替え合う 2 つのスイッチのような場合です。",
     "engine.failure.constraintDidNotConverge": "t = {time} s で {states} を求められませんでした。{tries, plural, other {# 回}}試しても {state} の式はまだ {residual} ずれていました。ここではモデルに解がないか、より小さいタイムステップが必要かもしれません。",
     "engine.failure.constraintSingular": "t = {time} s で {states} の式が{statesCount, plural, other {その値}}を決めなくなりました。何も働きかけていないのに{statesCount, plural, other {その値}}が変わりうる状態です（リンク機構の死点や、接地のない回路など）。",
     "engine.failure.constraintStartFailed": "開始時に {states} を求められませんでした。{tries, plural, other {# 回}}試しても {state} の式はまだ {residual} ずれていました。探索の出発点である開始値を確認してください。",

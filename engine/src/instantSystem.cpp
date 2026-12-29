@@ -218,8 +218,6 @@ std::string constraintStateLabel(const ExecutionPlan& plan, std::size_t state) {
     return "a state";
 }
 
-namespace {
-
 std::string stateListText(const ExecutionPlan& plan, const std::vector<std::size_t>& states) {
     std::vector<std::string> names;
     for (const auto state : states) names.push_back(constraintStateLabel(plan, state));
@@ -239,8 +237,6 @@ MessageArguments stateListArguments(const ExecutionPlan& plan, const std::vector
         arguments.entity("states", "state", std::to_string(id), constraintStateLabel(plan, state));
     }
     return arguments.number("statesCount", static_cast<double>(states.size()));
-}
-
 }
 
 namespace {
@@ -385,6 +381,8 @@ private:
     ProviderEvaluator* providers_;
     const std::vector<double>* latches_ = nullptr;
     InstantStatistics& statistics_;
+    // During a stage's solve: a part giving no number rejects the step rather than stopping the run.
+    bool rejectNonFinite_ = false;
     // Per block, the residual its solve here ended with, for keepAll.
     std::vector<std::vector<double>> finalResidual_;
     // Per residual node (InstantSystem::residualNodes): its parameters resolved at this point once, its parts' values and sums, and scratch.
@@ -422,8 +420,16 @@ private:
         const auto& node = (*(latched ? system_.latchedResidualNodes : system_.residualNodes))[index];
         localStates_.resize(node.stateIndexes.size());
         for (std::size_t local = 0; local < node.stateIndexes.size(); ++local) localStates_[local] = states_.at(node.stateIndexes[local]);
-        evaluateContributionTasksInto(node, localStates_, states_, residualParametersOf(index), time_, 0, providers_, nullptr, nullptr, latched ? latches_ : nullptr,
-            evaluated_, symbols_);
+        try {
+            evaluateContributionTasksInto(node, localStates_, states_, residualParametersOf(index), time_, 0, providers_, nullptr, nullptr, latched ? latches_ : nullptr,
+                evaluated_, symbols_);
+        } catch (const CodedError& error) {
+            // An iterate of a stage's solve outside a part's domain (a logarithm's argument below zero after a full Newton correction): the
+            // step is rejected, so an adaptive method tries a shorter one, as for a search that did not converge (executionPlan.hpp,
+            // ProgramOutOfDomain). Where nothing can be retried (the start, a jump) it stays the error it is.
+            if (!rejectNonFinite_ || error.code() != "contributionNonFinite") throw;
+            throw ProgramOutOfDomain(error.what(), error.code(), error.arguments());
+        }
         if (residualOf_.size() != states_.size()) residualOf_.assign(states_.size(), 0.0);
         for (const auto state : node.stateIndexes) residualOf_[state] = 0.0;
         std::vector<unsigned char> started(node.stateIndexes.size(), 0);
@@ -639,7 +645,9 @@ private:
         const auto name = constraintStateLabel(plan_, state);
         std::ostringstream message;
         message << std::setprecision(6) << "A part of " << name << "'s equation gave a value that is not a number at t = " << time_ << " s.";
-        throw CodedError("algebraicPartNonFinite", message.str(), MessageArguments().text("state", name).number("time", time_));
+        auto arguments = MessageArguments().text("state", name).number("time", time_);
+        if (rejectNonFinite_) throw ProgramOutOfDomain(message.str(), "algebraicPartNonFinite", std::move(arguments));
+        throw CodedError("algebraicPartNonFinite", message.str(), std::move(arguments));
     }
 
     // The block's nodes as a message's list (messageArguments.hpp): the first three names, and how many there are in all.
@@ -712,6 +720,13 @@ private:
             for (std::size_t tear = 0; tear < n; ++tear) y[tear] = states_.at(system_.entries[block.tears[tear]].state);
         }
         const bool jump = kind != InstantSolve::stage;
+        // A part giving no number during a stage's solve rejects the step (throwPartNonFinite, evaluateResidualNode).
+        struct Rejecting {
+            bool& flag;
+            bool before;
+            ~Rejecting() { flag = before; }
+        } rejecting{rejectNonFinite_, rejectNonFinite_};
+        rejectNonFinite_ = !jump;
         const auto limit = jump ? std::max(system_.settings.jumpIterationLimit, system_.settings.iterationLimit) : system_.settings.iterationLimit;
         ++statistics_.solves;
         std::vector<double> r(n);

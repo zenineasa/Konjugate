@@ -122,6 +122,15 @@ function deterministicGuid(modelIdentifier, source) {
 // The run a host starts with (FMI 2.0 section 2.2.5, FMI 3.0.2 section 2.4.5): from 0, to the run's end when the export knows it,
 // in communication steps of the model's output interval (a whole number of its global step, so every step is one the FMU takes
 // as the engine does, and a host's samples are Konjugate's). docs/proposals/fmuImportWorkflow.md, stage 7.
+// The log categories the glue reports through (engine/src/*Glue.cpp): every refusal under logStatusError, and in Model Exchange a call
+// returning Discard (an evaluation the model refuses, which a host retries with a shorter step) under logStatusDiscard.
+function logCategoriesXml(modelExchange) {
+    return `    <LogCategories>
+        <Category name="logStatusError" description="A call the FMU refuses, and why."/>
+${modelExchange ? '        <Category name="logStatusDiscard" description="An evaluation the model refuses (fmiDiscard), and why: a shorter step may pass."/>\n' : ''}    </LogCategories>
+`;
+}
+
 function defaultExperimentXml(defaultExperiment) {
     if (!defaultExperiment) return '';
     const attributes = [['startTime', defaultExperiment.startTime], ['stopTime', defaultExperiment.stopTime], ['stepSize', defaultExperiment.stepSize]]
@@ -200,10 +209,7 @@ export function modelDescription3Xml({
     <UnitDefinitions>
 ${units.map((unit) => `        <Unit name="${escapeXml(unit)}"/>`).join('\n')}
     </UnitDefinitions>
-    <LogCategories>
-        <Category name="logStatusError" description="A call the FMU refuses, and why."/>
-    </LogCategories>
-${defaultExperimentXml(defaultExperiment)}    <ModelVariables>
+${logCategoriesXml(false)}${defaultExperimentXml(defaultExperiment)}    <ModelVariables>
         <Float64 name="time" valueReference="${timeValueReference}" causality="independent" variability="continuous" unit="s" description="Simulation time"/>
 ${float64VariablesXml(variables)}
     </ModelVariables>
@@ -254,7 +260,7 @@ export function modelDescriptionModelExchangeXml({
 ${sourceFiles.map((file) => `            <File name="${escapeXml(file)}"/>`).join('\n')}
         </SourceFiles>
     </ModelExchange>` : '/>'}
-${defaultExperimentXml(defaultExperiment)}${modelExchangeVendorXml(globalTimeStep)}    <ModelVariables>
+${logCategoriesXml(true)}${defaultExperimentXml(defaultExperiment)}${modelExchangeVendorXml(globalTimeStep)}    <ModelVariables>
 ${[scalarVariablesXml(variables), derivativesXml].filter(Boolean).join('\n')}
     </ModelVariables>
     <ModelStructure>
@@ -288,10 +294,7 @@ export function modelDescription3ModelExchangeXml({
     <UnitDefinitions>
 ${units.map((unit) => `        <Unit name="${escapeXml(unit)}"/>`).join('\n')}
     </UnitDefinitions>
-    <LogCategories>
-        <Category name="logStatusError" description="A call the FMU refuses, and why."/>
-    </LogCategories>
-${defaultExperimentXml(defaultExperiment)}    <ModelVariables>
+${logCategoriesXml(true)}${defaultExperimentXml(defaultExperiment)}    <ModelVariables>
         <Float64 name="time" valueReference="${timeValueReference}" causality="independent" variability="continuous" unit="s" description="Simulation time"/>
 ${[
         float64VariablesXml(variables),

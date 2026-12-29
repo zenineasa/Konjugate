@@ -492,6 +492,29 @@ async function checkLagFixture() {
             done.push('Lag continued from a checkpoint restores its own step count and x to the bit; a tunable k changed for the continued run is taken, a fixed c refused in words.');
         }
 
+        // A tunable parameter changed for a continued run is taken at an event at its start, and a state the FMU puts elsewhere there (a
+        // reinit: Lag's xAfterK) is the run's: x starts again from 0.25, not from the checkpoint's x.
+        {
+            const reinitFmu = await installLagFmu(packages, directory, { reinit: true });
+            const lag = fmuNode(1, 'Lag', reinitFmu, 'modelExchange', { k: { sharedParameterId: 90 }, xAfterK: { sharedParameterId: 92 } });
+            const withK = (k) => ({
+                ...project([lag]),
+                sharedParameters: [{ id: 90, name: 'k', symbol: 'k', value: k, unit: '', mode: 'constant' }, { id: 92, name: 'xAfterK', symbol: 'xAfterK', value: 0.25, unit: '', mode: 'constant' }]
+            });
+            const x = stateOf(lag, 'x');
+            for (const method of ['rungeKutta4', 'tsit5']) {
+                const configuration = method === 'rungeKutta4' ? { globalTimeStep: INTERVAL, outputInterval: INTERVAL, method } : { ...tight(method), targetTime: undefined };
+                const first = await samplesOf(withK(1), { ...configuration, targetTime: 1 });
+                const same = await samplesOf(withK(1), { ...configuration, targetTime: 2, startCheckpoint: first.checkpoints.at(-1) });
+                const whole = await samplesOf(withK(1), { ...configuration, targetTime: 2 });
+                assert.ok(Object.is(valueAt(same.samples.at(-1), x), valueAt(whole.samples.at(-1), x)), `${method}: k unchanged, the continued run is the whole run to the bit.`);
+                const faster = await samplesOf(withK(2), { ...configuration, targetTime: 2, startCheckpoint: first.checkpoints.at(-1) });
+                const xEnd = valueAt(faster.samples.at(-1), x);
+                assert.ok(Math.abs(xEnd - 0.25 * Math.exp(-2)) <= 1e-5, `${method}: continued with k = 2, Lag's x set to 0.25 at the start ends at ${xEnd}, not ${0.25 * Math.exp(-2)} (from the checkpoint's x it would be ${valueAt(first.samples.at(-1), x) * Math.exp(-2)}).`);
+            }
+            done.push('A tunable k changed for a continued run is taken at an event at its start, and the state the FMU sets there (a reinit) is the run\'s, under Runge–Kutta 4 and Tsit5; unchanged, the continued run is the whole run to the bit.');
+        }
+
         // An input fed by an Update: each sample shows y = 3x + u with the u the step's Update gave, not the one before it.
         {
             const counter = {

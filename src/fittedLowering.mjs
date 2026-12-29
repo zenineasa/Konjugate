@@ -83,12 +83,14 @@ export function lowerFittedParts(sourceDocument) {
     const stateUnits = new Map();
     const stateNodes = new Map();
     const updateStates = new Set();
+    const algebraicStates = new Set();
     for (const node of document.nodes ?? []) {
         for (const state of node.states ?? []) {
             stateUnits.set(String(state.id), state.unit ?? '');
             stateSymbols.set(String(state.id), state.symbol);
             stateNodes.set(String(state.id), node.id);
             if (state.kind === 'update') updateStates.add(String(state.id));
+            if (state.kind === 'algebraic') algebraicStates.add(String(state.id));
         }
     }
     const sharedUnits = new Map((document.sharedParameters ?? []).map((parameter) => [String(parameter.id), parameter.unit ?? '']));
@@ -128,7 +130,10 @@ export function lowerFittedParts(sourceDocument) {
         const replacements = Object.fromEntries(inputs.map((input) => [input.key, input.replacement]));
         const stateUnit = stateUnits.get(String(stateId)) ?? '';
         const outputUnit = output.unit ?? '';
-        const conversion = !outputUnit || !stateUnit ? { identity: true } : outputPortConversion(outputUnit, { unit: stateUnit, rate });
+        // Onto an algebraic state, an output that sets no value is a part of its residual, in its parts' unit: given as it is, as the engine
+        // gives a live program's residual output.
+        const residual = rate && algebraicStates.has(String(stateId));
+        const conversion = residual || !outputUnit || !stateUnit ? { identity: true } : outputPortConversion(outputUnit, { unit: stateUnit, rate });
         if (conversion.error) throw new LocalizedError('codeExport.fittedUnits', { part: who, detail: conversion.error });
         return converted(substitute(structuredClone(mathJson), replacements), conversion);
     };

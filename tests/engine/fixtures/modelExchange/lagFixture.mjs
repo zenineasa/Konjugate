@@ -23,7 +23,7 @@ const lagToken = '{konjugate-lag-model-exchange-fixture}';
 const lagIdentifier = 'fmi2LagModelExchangeFixture';
 // The index of v among the variables (held's is the next when v is described, else v's).
 const vIndex = (chatter) => (chatter ? 24 : 22);
-const lagDescriptionWith = ({ chatter = false, directional = false, discrete = false, second = false } = {}) => `<?xml version="1.0" encoding="UTF-8"?>
+const lagDescriptionWith = ({ chatter = false, directional = false, discrete = false, second = false, reinit = false } = {}) => `<?xml version="1.0" encoding="UTF-8"?>
 <fmiModelDescription fmiVersion="2.0" modelName="Lag" guid="${lagToken}" numberOfEventIndicators="${chatter ? 1 : 0}">
   <ModelExchange modelIdentifier="${lagIdentifier}" canGetAndSetFMUstate="true" canSerializeFMUstate="true"${directional ? ' providesDirectionalDerivative="true"' : ''}/>
   <ModelVariables>
@@ -51,7 +51,8 @@ const lagDescriptionWith = ({ chatter = false, directional = false, discrete = f
     <ScalarVariable name="gAfterEvent" valueReference="22" causality="parameter" variability="fixed"><Real start="1e300"/></ScalarVariable>
     <ScalarVariable name="gv" valueReference="24" causality="parameter" variability="fixed"><Real start="1"/></ScalarVariable>${second ? `
     <ScalarVariable name="v" valueReference="23" causality="input" variability="continuous"><Real start="0"/></ScalarVariable>` : ''}${discrete ? `
-    <ScalarVariable name="held" valueReference="18" causality="output" variability="discrete"><Real/></ScalarVariable>` : ''}
+    <ScalarVariable name="held" valueReference="18" causality="output" variability="discrete"><Real/></ScalarVariable>` : ''}${reinit ? `
+    <ScalarVariable name="xAfterK" valueReference="25" causality="parameter" variability="fixed"><Real start="1e300"/></ScalarVariable>` : ''}
   </ModelVariables>
   <ModelStructure>
     <Outputs>
@@ -88,15 +89,16 @@ function compileLag(outputPath) {
 // Compiles Lag into `directory` and installs it into `packages`: { installed, ports }, as the card's fmuNode helper takes it. With
 // { chatter: true }, the description gives it its event indicator, chatterFrequency and eventsSeen, installed as version 1.0.1; with
 // { discrete: true }, its discrete output held (x at its last event), installed as version 1.0.3; with { second: true }, its second input v,
-// installed as version 1.0.4 (1.0.5 with { directional: true } too).
-export async function installLagFmu(packages, directory, { chatter = false, directional = false, discrete = false, second = false } = {}) {
+// installed as version 1.0.4 (1.0.5 with { directional: true } too); with { reinit: true }, its fixed parameter xAfterK (x set there at an
+// event where k changed), installed as version 1.0.6.
+export async function installLagFmu(packages, directory, { chatter = false, directional = false, discrete = false, second = false, reinit = false } = {}) {
     const libraryPath = join(directory, `${lagIdentifier}${libraryExtension()}`);
     compileLag(libraryPath);
     const archive = zipSync({
-        'modelDescription.xml': new TextEncoder().encode(lagDescriptionWith({ chatter, directional, discrete, second })),
+        'modelDescription.xml': new TextEncoder().encode(lagDescriptionWith({ chatter, directional, discrete, second, reinit })),
         [`binaries/${binaryDirectoryCandidates('2.0')[0]}/${lagIdentifier}${libraryExtension()}`]: new Uint8Array(await readFile(libraryPath))
     }, { level: 0 });
-    const installed = await installFmuArchive(Buffer.from(archive), { directory: packages, version: second ? (directional ? '1.0.5' : '1.0.4') : discrete ? '1.0.3' : directional ? '1.0.2' : chatter ? '1.0.1' : '1.0.0', overwrite: true });
+    const installed = await installFmuArchive(Buffer.from(archive), { directory: packages, version: reinit ? '1.0.6' : second ? (directional ? '1.0.5' : '1.0.4') : discrete ? '1.0.3' : directional ? '1.0.2' : chatter ? '1.0.1' : '1.0.0', overwrite: true });
     const ports = await describeInstalledFmuPorts(packages, installed.guid, installed.version);
     return { installed, ports };
 }

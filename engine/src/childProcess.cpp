@@ -5,9 +5,11 @@
 #include "windowsCommandLine.hpp"
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -82,7 +84,17 @@ struct PreparedCommand {
     std::vector<std::string> ownGroupText, inheritedText;
     std::vector<char*> ownGroupEnvironment, inheritedEnvironment;
     std::vector<std::string> candidates;
+
+    // `arguments` and the environments point into the texts beside them: moved, a vector keeps its elements where they are; copied, the
+    // pointers would be the original's. So it is moved, never copied.
+    PreparedCommand() = default;
+    PreparedCommand(const PreparedCommand&) = delete;
+    PreparedCommand& operator=(const PreparedCommand&) = delete;
+    PreparedCommand(PreparedCommand&&) noexcept = default;
+    PreparedCommand& operator=(PreparedCommand&&) noexcept = default;
 };
+static_assert(!std::is_copy_constructible_v<PreparedCommand> && !std::is_copy_assignable_v<PreparedCommand> && std::is_move_constructible_v<PreparedCommand>,
+              "PreparedCommand holds pointers into its own texts: moved, never copied.");
 
 void setVariable(std::vector<std::string>& variables, const std::string& name, const std::string& value) {
     const auto prefix = name + "=";
@@ -179,16 +191,33 @@ struct ChildProcess::Impl {
 ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands, const std::vector<std::pair<std::string, std::string>>& environment,
                            bool echoDiagnostics)
     : impl_(new Impl) {
+    // Owned here until a program has started: a constructor that throws runs no destructor.
+    std::unique_ptr<Impl> owned(impl_);
     impl_->echo = echoDiagnostics;
     std::string tried;
     for (const auto& command : commands) {
         if (command.empty()) continue;
         const auto prepared = prepareCommand(command, environment);
-        int inPipe[2], outPipe[2], errPipe[2], execPipe[2];
-        if (::pipe(inPipe) || ::pipe(outPipe) || ::pipe(errPipe) || ::pipe(execPipe)) throw std::runtime_error("Could not make the pipes to start a program.");
+        int pipes[4][2];
+        auto& inPipe = pipes[0];
+        auto& outPipe = pipes[1];
+        auto& errPipe = pipes[2];
+        auto& execPipe = pipes[3];
+        const auto closeAll = [&](int made) {
+            for (int index = 0; index < made; ++index) for (const int fd : pipes[index]) ::close(fd);
+        };
+        int made = 0;
+        while (made < 4 && ::pipe(pipes[made]) == 0) ++made;
+        if (made < 4) {
+            closeAll(made);
+            throw std::runtime_error("Could not make the pipes to start a program.");
+        }
         ::fcntl(execPipe[1], F_SETFD, FD_CLOEXEC);
         const pid_t pid = ::fork();
-        if (pid < 0) throw std::runtime_error("Could not start a program.");
+        if (pid < 0) {
+            closeAll(4);
+            throw std::runtime_error("Could not start a program.");
+        }
         if (pid == 0) {
             // Only async-signal-safe calls from here to exec: everything was prepared before fork() (see PreparedCommand).
             // Its own process group, which the worker's SDK reads from KONJUGATE_OWN_PROCESS_GROUP to end what it started when it leaves.
@@ -241,9 +270,9 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
                 impl->keep(buffer, static_cast<std::size_t>(count));
             }
         });
+        owned.release();
         return;
     }
-    delete impl_;
     throw std::runtime_error("None of these could be started: " + tried + ".");
 }
 

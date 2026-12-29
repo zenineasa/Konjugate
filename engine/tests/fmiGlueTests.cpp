@@ -188,6 +188,10 @@ void refusalsSayWhyThroughTheHostsLogger() {
     require(loggedMessages.size() == 1 && loggedMessages[0].rfind("logStatusError|3|fmi2DoStep: the communication step size 0.15 is not a whole number of this FMU's fixed internal step 0.1", 0) == 0,
         "A refused fmi2DoStep must say why through the logger; it said: " + (loggedMessages.empty() ? std::string("nothing") : loggedMessages[0]));
     loggedMessages.clear();
+    // No GUID at all is no identity: refused, and said (FMI 2.0.4 section 2.1.5).
+    require(fmi2Instantiate("test", fmi2CoSimulation, nullptr, "", &functions, fmi2False, fmi2False) == nullptr, "fmi2Instantiate must refuse a NULL GUID.");
+    require(loggedMessages.size() == 1 && loggedMessages[0].rfind("logStatusError|3|", 0) == 0, "A NULL GUID must be logged as an error.");
+    loggedMessages.clear();
     require(fmi2SetFMUstate(c, nullptr) == fmi2Error, "fmi2SetFMUstate with no state should be refused.");
     require(loggedMessages.size() == 1 && loggedMessages[0].find("fmi2SetFMUstate: no FMU state given") != std::string::npos,
         "A refused fmi2SetFMUstate must say why through the logger; it said: " + (loggedMessages.empty() ? std::string("nothing") : loggedMessages[0]));

@@ -3650,6 +3650,30 @@
      "number": 1.1
     }
    ]
+  },
+  {
+   "code": "constraintConditionsDidNotSettle",
+   "message": "At t = 0.5 s the conditions in the equations of Node's z did not settle after a jump: found on one branch, it turns a condition to the other, 8 times over. The equations may have no consistent values there, as with two switches that each turn the other.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node's z",
+     "entityKind": "state",
+     "entityId": "3"
+    },
+    {
+     "name": "statesCount",
+     "number": 1
+    },
+    {
+     "name": "time",
+     "number": 0.5
+    },
+    {
+     "name": "tries",
+     "number": 8
+    }
+   ]
   }
  ]
 }

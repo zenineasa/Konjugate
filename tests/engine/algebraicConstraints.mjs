@@ -37,6 +37,8 @@ import { join } from 'node:path';
 import { checkGradientWithEngine, runWithEngine, startEngineRun, validateWithEngine } from '../../src/engineAdapter.mjs';
 import { EngineSession } from '../../src/engineSession.mjs';
 import { algebraicBlocks } from '../../src/algebraicStates.mjs';
+import { requiresWithFittedParts } from '../../src/fittedParts.mjs';
+import { lowerFittedParts } from '../../src/fittedLowering.mjs';
 import { createModel, difference, negate, parameter, state, sum, time } from '../../benchmarks/lib/project.mjs';
 import {
     diode, diodeClamp, diodeReference, diodeResidual, fourBar, fractionExact, fractions, linkage, linkageClosedForm, rlcCircuit, rlcExactCharge, robertsonDae
@@ -716,6 +718,97 @@ class Diode(Node):
         }
         lines.push(`A sliding switch, its latch disagreeing with its condition at global steps' ends: runs continued from each checkpoint and a session back at each carry on to the bit (values compared: ${compared.join(', ')}).`);
     }
+}
+
+// ---- Second review (2026-12-30) -------------------------------------------------------------------------------------------------------
+{
+    // 0 = ln y - x, x' = -1 (y = e^-t): a full Newton correction from the last accepted y after a step h > 1 is y (1 - h) < 0, where ln y
+    // gives no number. During a stage's solve that rejects the step, so an adaptive method shortens it and runs on, as the plain ODE would.
+    const model = createModel('Logarithm');
+    const node = model.node('Node', { states: [['x', 'X', 0, ''], ['y', 'Y', 1, '', 'algebraic']] });
+    model.sourceTerm(node, 'x', -1, {});
+    model.sourceTerm(node, 'y', difference(['Ln', 'y'], 'x'), { x: state(node, 'x'), y: state(node, 'y') });
+    const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 2, outputInterval: 2 } });
+    for (const method of ['tsit5', 'dormandPrince54', 'rodas5p', 'bdf']) {
+        const result = await run(document, { targetTime: 10, globalTimeStep: 2, outputInterval: 2, method, tolerance: { relative: 1e-4, absolute: 1e-8 } });
+        assert.ok(!result.error, `${method}: an iterate outside ln's domain rejects the step instead of stopping the run (${result.error}).`);
+        for (const sample of result.samples) {
+            const error = Math.abs(valueAt(sample, node.stateIds.y) / Math.exp(-sample.time) - 1);
+            assert.ok(error <= 1e-5, `${method}: y = e^-t at t = ${sample.time} within 1e-5 relative (${error}).`);
+        }
+    }
+    lines.push('An iterate of a stage\'s search outside a part\'s domain (0 = ln y - x, y = e^-t, steps of 2 s asked) rejects the step: Tsit5, Dormand–Prince, Rodas5P and BDF shorten it and run on to e^-t.');
+}
+
+{
+    // A program's fitted version onto an algebraic state, in use: its output is a part of the residual, given in its parts' unit as a live
+    // program's residual output is, not converted into the state's unit per second (V into V/s would be refused). 0 = 2x - y, x' = -x.
+    const model = createModel('Fitted residual');
+    const node = model.node('Node', { states: [['x', 'X', 1, 'V'], ['y', 'Y', 0, 'V', 'algebraic']] });
+    model.sourceTerm(node, 'x', negate('x'), { x: state(node, 'x') });
+    model.sourceTerm(node, 'y', negate('y'), { y: state(node, 'y') });
+    const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+    const implementation = {
+        kind: 'python', providerApiVersion: 2, source: 'from konjugate.v2 import Node\nclass Fitted(Node):\n    pass\n',
+        bindings: [{ key: 'v', kind: 'state', nodeId: node.id, stateId: node.stateIds.x }], outputs: [{ key: 'r', stateId: node.stateIds.y }],
+        fitted: { use: 'fitted', outsideRange: 'warn', inputs: [{ key: 'v', unit: 'V' }], outputs: [{ key: 'r', unit: 'V', equation: { latex: '2v', mathJson: ['Multiply', 2, 'v'] } }] }
+    };
+    document.nodes[0].implementation = implementation;
+    document.requires = requiresWithFittedParts(document.requires ?? [], [{ implementation }]);
+    const configuration = { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.5, method: 'rungeKutta4' };
+    const engine = await samplesOf(document, configuration);
+    const page = await samplesOf(lowerFittedParts(document).document, configuration);
+    for (const sample of engine.samples) {
+        assert.ok(Math.abs(valueAt(sample, node.stateIds.y) - 2 * valueAt(sample, node.stateIds.x)) <= 1e-12, `The fitted residual part: y = 2x at t = ${sample.time}.`);
+    }
+    sameBits('The fitted residual part lowered by the page', engine, page);
+    lines.push('A program\'s fitted version onto an algebraic state is a part of its residual, in its parts\' unit: the engine and the page lower it alike (0 = 2x - y), not converted as a rate.');
+}
+
+{
+    // A hysteresis, 0 = (z + x > 0 ? 1 : -1) - z, x' = 1 from x = -2: z = -1 until x reaches 1, then z = 1. Back at t = 2 with x set to 0.5,
+    // both branches hold (z = -1: -0.5 < 0; z = 1: 1.5 > 0), and the one the checkpoint at t = 2 was on is kept, whether the session had
+    // gone on to t = 4 (where its latches said z = 1) or not: the latches are those of the point restored, not the session's last.
+    const model = createModel('Hysteresis');
+    const node = model.node('Node', { states: [['x', 'X', -2, ''], ['z', 'Z', -1, '', 'algebraic']] });
+    model.sourceTerm(node, 'x', 1, {});
+    model.sourceTerm(node, 'z', difference(['Which', ['Greater', ['Add', 'z', 'x'], 0], 1, 'True', -1], 'z'), { x: state(node, 'x'), z: state(node, 'z') });
+    const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+    for (const method of ['rungeKutta4', 'tsit5', 'rodas5p']) {
+        const configuration = { globalTimeStep: 0.1, outputInterval: 0.1, checkpointInterval: 0.1, method, tolerance: { relative: 1e-8, absolute: 1e-10 } };
+        const backAtTwo = async (until) => {
+            const session = await EngineSession.start(JSON.stringify(document), configuration, options);
+            try {
+                await session.advanceTo(until, { takeCheckpoints: true });
+                await session.restoreCheckpoint(2, [{ stateId: node.stateIds.x, value: 0.5 }]);
+                const z = session.stateIds.indexOf(node.stateIds.z);
+                return (await session.advanceTo(2.4)).samples.map((sample) => sample.values[z]);
+            } finally {
+                await session.close();
+            }
+        };
+        const early = await backAtTwo(2);
+        const late = await backAtTwo(4);
+        assert.ok(early.length > 0 && early.every((z) => z === -1), `${method}: back at t = 2 with x = 0.5, z stays on the checkpoint's branch, -1 (${early}).`);
+        assert.deepEqual(late, early, `${method}: back at t = 2 after going on to t = 4, z is what it is back at t = 2 straight away.`);
+    }
+    lines.push('A session back at a checkpoint with a state changed relatches from the point restored: a hysteresis keeps the branch it held there, whether the session had gone past its switch or not (Runge–Kutta 4, Tsit5, Rodas5P).');
+}
+
+{
+    // A flip-flop, 0 = (z > x ? -1 : 1) - z: once a reset puts x at 0 (t > 0.5), neither branch holds (z = 1 > 0 asks for -1; z = -1 < 0
+    // asks for 1). The run stops saying so, by the state's name, not as a reset firing too often nor silently on the eighth try's branch.
+    const model = createModel('Flip-flop');
+    const node = model.node('Node', { states: [['x', 'X', 10, ''], ['z', 'Z', 1, '', 'algebraic']] });
+    model.sourceTerm(node, 'x', 0, {});
+    model.sourceTerm(node, 'z', difference(['Which', ['Greater', 'z', 'x'], -1, 'True', 1], 'z'), { x: state(node, 'x'), z: state(node, 'z') });
+    model.reset(node, 'x', ['And', ['Greater', 't', 0.5], ['Greater', 'x', 5]], 0, { t: time, x: state(node, 'x') });
+    const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+    for (const method of ['rungeKutta4', 'tsit5', 'rodas5p']) {
+        const result = await run(document, { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.2, method, tolerance: { relative: 1e-8, absolute: 1e-10 } });
+        assert.match(result.error ?? '', /t = 0\.5 s[^]*Node's z[^]*did not settle/, `${method}: conditions that never settle after a jump stop the run by name (${result.error}).`);
+    }
+    lines.push('Conditions that never settle after a jump (a flip-flop with neither branch holding) stop the run saying so, by the state\'s name, under Runge–Kutta 4, Tsit5 and Rodas5P.');
 }
 
 // ---- Against OpenModelica and Julia (env-gated) ----------------------------------------------------------------------------------------

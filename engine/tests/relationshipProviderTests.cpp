@@ -23,6 +23,8 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -261,7 +263,7 @@ void providerRuntimeExecutesPythonWorkerEndToEnd() {
     std::string pythonImpl = R"json({
         "kind": "python",
         "providerApiVersion": 1,
-        "source": "../tests/pythonRelationshipProviderTest.py",
+        "source": "../tests/pythonRelationshipProviderTest.py", "sourceIsEntryPath": true,
         "bindings": [
             {"key": "delta", "kind": "state", "nodeId": 1, "stateId": 11}
         ],
@@ -330,6 +332,36 @@ void childProcessStartsTheFirstCommandFoundWithItsEnvironment() {
     require(message.find("konjugate-no-such-program") != std::string::npos && message.find("/no/such/dir/program") != std::string::npos,
         "Commands found nowhere were not named: " + message);
 }
+
+// Out of descriptors part way through making its pipes, ChildProcess throws and leaves no descriptor of its own open.
+void childProcessOutOfDescriptorsLeavesNoneOpen() {
+    rlimit before{};
+    require(::getrlimit(RLIMIT_NOFILE, &before) == 0, "getrlimit failed.");
+    const auto openBelow = [](int limit) {
+        std::vector<int> open;
+        for (int fd = 0; fd < limit; ++fd) if (::fcntl(fd, F_GETFD) != -1) open.push_back(fd);
+        return open;
+    };
+    // The lowest limit leaving three descriptors free: one pipe can be made, the next cannot (eight are needed).
+    int limit = 3;
+    for (;; ++limit) {
+        const auto open = openBelow(limit);
+        if (limit - static_cast<int>(open.size()) >= 3) break;
+    }
+    const auto opened = openBelow(limit + 64);
+    rlimit tight = before;
+    tight.rlim_cur = static_cast<rlim_t>(limit);
+    require(::setrlimit(RLIMIT_NOFILE, &tight) == 0, "setrlimit failed.");
+    bool threw = false;
+    try {
+        konjugate::ChildProcess child({{"sh", "-c", "cat >/dev/null"}}, {});
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    require(::setrlimit(RLIMIT_NOFILE, &before) == 0, "setrlimit could not restore the limit.");
+    require(threw, "ChildProcess must refuse to start when its pipes cannot be made.");
+    require(openBelow(limit + 64) == opened, "ChildProcess left descriptors open after its pipes failed.");
+}
 #endif
 
 // A provider started through ChildProcess, as an objective program is: one that ends during an evaluation is reported by name, with
@@ -338,7 +370,7 @@ void providerRuntimeReportsAProviderThatEndsAndOneThatCannotStart() {
     const auto endingPlan = konjugate::compileExecutionPlan(projectWithImplementation(R"json({
         "kind": "python",
         "providerApiVersion": 1,
-        "source": "../tests/pythonEndingProviderTest.py",
+        "source": "../tests/pythonEndingProviderTest.py", "sourceIsEntryPath": true,
         "bindings": [
             {"key": "delta", "kind": "state", "nodeId": 1, "stateId": 11}
         ],
@@ -863,7 +895,7 @@ boost::property_tree::ptree twoIndependentProviderEdgesProject() {
                 "id": 101, "name": "SourceToTargetX", "source": {"nodeId": 1}, "target": {"nodeId": 2}, "parameters": [],
                 "implementation": {
                     "kind": "python", "providerApiVersion": 1,
-                    "source": "../tests/pythonRelationshipProviderTest.py",
+                    "source": "../tests/pythonRelationshipProviderTest.py", "sourceIsEntryPath": true,
                     "bindings": [{"key": "delta", "kind": "state", "nodeId": 1, "stateId": 11}],
                     "output": {"key": "gradient", "role": "target", "stateId": 21}
                 }
@@ -872,7 +904,7 @@ boost::property_tree::ptree twoIndependentProviderEdgesProject() {
                 "id": 102, "name": "SourceToTargetY", "source": {"nodeId": 1}, "target": {"nodeId": 3}, "parameters": [],
                 "implementation": {
                     "kind": "python", "providerApiVersion": 1,
-                    "source": "../tests/pythonSecondProviderTest.py",
+                    "source": "../tests/pythonSecondProviderTest.py", "sourceIsEntryPath": true,
                     "bindings": [{"key": "delta", "kind": "state", "nodeId": 1, "stateId": 11}],
                     "output": {"key": "gradient", "role": "target", "stateId": 31}
                 }
@@ -898,7 +930,7 @@ boost::property_tree::ptree sharedProviderSourceConvergingOnOneNodeProject() {
                 "id": 101, "name": "AtoTarget", "source": {"nodeId": 1}, "target": {"nodeId": 3}, "parameters": [],
                 "implementation": {
                     "kind": "python", "providerApiVersion": 1,
-                    "source": "../tests/pythonRelationshipProviderTest.py",
+                    "source": "../tests/pythonRelationshipProviderTest.py", "sourceIsEntryPath": true,
                     "bindings": [{"key": "delta", "kind": "state", "nodeId": 1, "stateId": 11}],
                     "output": {"key": "gradient", "role": "target", "stateId": 31}
                 }
@@ -907,7 +939,7 @@ boost::property_tree::ptree sharedProviderSourceConvergingOnOneNodeProject() {
                 "id": 102, "name": "BtoTarget", "source": {"nodeId": 2}, "target": {"nodeId": 3}, "parameters": [],
                 "implementation": {
                     "kind": "python", "providerApiVersion": 1,
-                    "source": "../tests/pythonRelationshipProviderTest.py",
+                    "source": "../tests/pythonRelationshipProviderTest.py", "sourceIsEntryPath": true,
                     "bindings": [{"key": "delta", "kind": "state", "nodeId": 2, "stateId": 21}],
                     "output": {"key": "gradient", "role": "target", "stateId": 31}
                 }
@@ -1004,7 +1036,7 @@ void providerRuntimeSerializesConcurrentEvaluationsOnASharedWorker() {
     std::string sharedSourceImpl = R"json({
         "kind": "python",
         "providerApiVersion": 1,
-        "source": "../tests/pythonRelationshipProviderTest.py",
+        "source": "../tests/pythonRelationshipProviderTest.py", "sourceIsEntryPath": true,
         "bindings": [
             {"key": "delta", "kind": "state", "nodeId": 1, "stateId": 11}
         ],
@@ -1062,7 +1094,7 @@ boost::property_tree::ptree sourceTermWithImplementationProject() {
                 "implementation": {
                     "kind": "python",
                     "providerApiVersion": 1,
-                    "source": "../tests/pythonRelationshipProviderTest.py",
+                    "source": "../tests/pythonRelationshipProviderTest.py", "sourceIsEntryPath": true,
                     "bindings": [{"key": "delta", "kind": "state", "stateId": 11}],
                     "output": {"key": "gradient", "stateId": 12}
                 }
@@ -1533,6 +1565,7 @@ int main() {
     providerRuntimeReportsAProviderThatEndsAndOneThatCannotStart();
 #ifndef _WIN32
     childProcessStartsTheFirstCommandFoundWithItsEnvironment();
+    childProcessOutOfDescriptorsLeavesNoneOpen();
 #endif
     providerRuntimeCompilesAndExecutesAnInlineCppProviderEndToEnd();
     providerRuntimeCompilesAndExecutesAnInlineCppProviderOverSharedMemory();

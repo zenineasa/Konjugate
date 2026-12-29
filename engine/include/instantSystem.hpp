@@ -175,6 +175,9 @@ std::vector<ConstraintFinding> analyseConstraintStructure(const ExecutionPlan& p
 
 // The plan's state's name in words ("Junction's voltage"), and a list of them as messages say it ("'A', 'B' and 2 others").
 std::string constraintStateLabel(const ExecutionPlan& plan, std::size_t state);
+std::string stateListText(const ExecutionPlan& plan, const std::vector<std::size_t>& states);
+// The same as a message's values: `states` (the first three, each a state) and `statesCount`.
+MessageArguments stateListArguments(const ExecutionPlan& plan, const std::vector<std::size_t>& states);
 // A finding as a refusal, in words, with its values.
 struct ConstraintStructureError : CodedError {
     using CodedError::CodedError;

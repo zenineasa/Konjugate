@@ -93,6 +93,10 @@ void instantiationChecksTheTokenAndOffersCoSimulationOnly() {
     LoggedMessages log;
     require(instantiate(&log, "{another-model}") == nullptr, "fmi3InstantiateCoSimulation must refuse another model's instantiationToken.");
     require(log.errors.size() == 1 && log.errors[0].find("{another-model}") != std::string::npos, "The refused token must be logged.");
+    LoggedMessages missing;
+    require(instantiate(&missing, nullptr) == nullptr, "fmi3InstantiateCoSimulation must refuse a NULL instantiationToken.");
+    require(missing.errors.size() == 1, "A NULL instantiationToken must be logged.");
+    require(instantiate(nullptr, nullptr) == nullptr, "A NULL instantiationToken is refused without a logger too.");
     require(fmi3InstantiateModelExchange("test", "{decay-token}", nullptr, fmi3False, fmi3False, nullptr, nullptr) == nullptr,
         "This FMU is Co-Simulation only.");
     require(std::string(fmi3GetVersion()) == "3.0", "fmi3GetVersion must answer 3.0.");

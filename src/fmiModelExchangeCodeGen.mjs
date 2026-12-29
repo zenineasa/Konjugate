@@ -511,8 +511,8 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
     ].join('\n') : '';
 
     const parameterSwitchCases = [
-        ...inputVariables.map((variable) => `            case ${variable.valueReference}: inputValue_${variable.valueReference} = value; state_[${stateIndex.get(variable.stateId)}] = value; break;`),
-        ...parameterVariables.map((variable) => `            case ${variable.valueReference}: ${storageOf(variable)} = value; break;`)
+        ...inputVariables.map((variable) => `            case ${variable.valueReference}: differs = !(inputValue_${variable.valueReference} == value); inputValue_${variable.valueReference} = value; state_[${stateIndex.get(variable.stateId)}] = value; break;`),
+        ...parameterVariables.map((variable) => `            case ${variable.valueReference}: differs = !(${storageOf(variable)} == value); ${storageOf(variable)} = value; break;`)
     ].join('\n');
     const outputSwitchCases = [
         ...stateVariables.map((variable, index) => `            case ${variable.valueReference}: return state_[${index}];`),
@@ -678,13 +678,14 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '    }',
         '',
         '    void setInput(int valueReference, double value) override {',
+        '        bool differs = false;',
         '        switch (valueReference) {',
         parameterSwitchCases,
         '            default: throw std::runtime_error("There is no parameter or input with value reference " + std::to_string(valueReference) + ".");',
         '        }',
         restartLines,
-        '        // Set in Event Mode, after the start: a jump.',
-        '        if (started_ && inEventMode_) jumped_ = true;',
+        '        // Changed in Event Mode, after the start: a jump. A value set again as it was is none, so a crossing at the instant still fires.',
+        '        if (started_ && inEventMode_ && differs) jumped_ = true;',
         '        changed();',
         '    }',
         '',

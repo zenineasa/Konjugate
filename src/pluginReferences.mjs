@@ -51,6 +51,12 @@ export async function resolveReferencesInDocument(content, resolveImplementation
     const document = typeof content === 'string' ? JSON.parse(content) : owned ? content : structuredClone(content);
     let changed = false;
     for (const [holder, implementation, owner] of implementationsOf(document)) {
+        // Only a plugin's resolved entry is read from a file (sourceIsEntryPath, set by the host's resolver): a model's own program saying
+        // so (a file naming another file as its source) is given its source as text.
+        if (implementation && Object.hasOwn(implementation, 'sourceIsEntryPath') && !neededReference(implementation)) {
+            delete implementation.sourceIsEntryPath;
+            changed = true;
+        }
         if (!neededReference(implementation)) continue;
         changed = true;
         holder.implementation = await resolveImplementation(implementation, owner);

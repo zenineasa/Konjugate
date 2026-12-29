@@ -136,6 +136,27 @@ results = {'fmpy': fmpy.__version__, 'fmiVersion': description.fmiVersion, 'task
 for task in job['tasks']:
     if task['kind'] == 'validate':
         results['tasks'].append({'kind': 'validate', 'problems': [str(problem) for problem in validate_fmu(fmu)]})
+    elif task['kind'] == 'identity':
+        # Instantiated with no identity, another model's and its own: whether each gave an instance, and (FMI 3.0) what was logged.
+        resource = (directory / 'resources').as_uri().encode('utf-8')
+        given = {}
+        for name, token in (('none', None), ('other', b'{another-model}'), ('own', description.guid.encode('utf-8'))):
+            messages = []
+            if fmi3:
+                from fmpy.fmi3 import FMU3Model, fmi3LogMessageCallback
+                model = FMU3Model(guid=description.guid, unzipDirectory=str(directory), modelIdentifier=identifier, instanceName='probe')
+                callback = fmi3LogMessageCallback(lambda environment, status, category, message: messages.append(message.decode('utf-8')))
+                instance = model.fmi3InstantiateModelExchange(b'probe', token, resource, False, False, None, callback)
+                if instance:
+                    model.fmi3FreeInstance(instance)
+            else:
+                from fmpy.fmi2 import FMU2Model, defaultCallbacks, fmi2ModelExchange
+                model = FMU2Model(guid=description.guid, unzipDirectory=str(directory), modelIdentifier=identifier, instanceName='probe')
+                instance = model.fmi2Instantiate(b'probe', fmi2ModelExchange, token, resource, ctypes.byref(defaultCallbacks), False, False)
+                if instance:
+                    model.fmi2FreeInstance(instance)
+            given[name] = {'instance': bool(instance), 'messages': messages}
+        results['tasks'].append({'kind': 'identity', 'given': given})
     elif task['kind'] == 'probe':
         model = started()
         start = get_reals(model, [variable.valueReference for variable in listed])

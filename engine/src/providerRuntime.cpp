@@ -94,8 +94,9 @@ std::string sha256Hex(const std::string& data) {
 // file (as used by references to standalone, non-inline scripts) is passed through as-is.
 // Cached alongside compiled C++ providers, by the same source-hash scheme.
 std::string preparePythonProviderSource(const std::string& source, const ProviderConfiguration& config) {
+    // A plugin's entry file by its path (executionPlan.cpp, programSource, gives every other source with a line end, so it is never one).
     std::error_code existsError;
-    if (std::filesystem::exists(source, existsError) && !existsError) return source;
+    if (source.find('\n') == std::string::npos && std::filesystem::exists(source, existsError) && !existsError) return source;
 
     const auto hash = sha256Hex(source);
     const std::filesystem::path buildRoot = config.buildDirectory.empty()
@@ -134,8 +135,9 @@ enum class CppProviderArtifactKind { executable, sharedLibrary, nodeSharedLibrar
 // version number. The compiler's identity, version and arguments are in the key too (nativeArtifactIdentity), so changing
 // compiler or flags builds again. This is a minimal first build pipeline: it does not yet run declared conformance tests.
 std::string buildCppProvider(const std::string& givenSource, const ProviderConfiguration& config, CppProviderArtifactKind kind) {
-    // A plugin's program arrives as its entry file's path (src/pluginResolver.mjs), an inline one as its text: a source that names a
-    // file is that file's text, as preparePythonProviderSource passes a path through.
+    // A plugin's program arrives as its entry file's path (src/pluginResolver.mjs marks it, `sourceIsEntryPath`), an inline one as its
+    // text, which the plan gives at least one line end (executionPlan.cpp, programSource): only a one-line source, so only a plugin's
+    // entry, is read as the file it names, as preparePythonProviderSource passes a path through.
     std::string source = givenSource;
     // The path is UTF-8, opened as such (on Windows a narrow path would be read in the system's code page).
     const std::filesystem::path sourcePath(std::u8string(givenSource.begin(), givenSource.end()));

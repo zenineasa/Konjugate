@@ -270,6 +270,31 @@ try {
             { ...resolved.nodes[0], enabled: false }
         ], providers);
         assert.deepEqual(shared.plugins.map((entry) => [entry.providerId, entry.usedBy]), [['example.cppConfigured', [{ kind: 'node', id: 2 }, { kind: 'node', id: 3 }]]]);
+        // A text setting written wholly as a number, or as true, arrives as text when the plugin declares it text (`textSettings`, which the
+        // resolver writes from the declarations); a number setting still arrives as a number.
+        const textual = JSON.parse(await resolveInstalledPlugins({ ...model, nodes: [pluginNode(1, 'example.configured', keys, { case: { relativePath: 'cases/channel' }, label: '42' })] },
+            { pluginDirectory: directory, projectDirectory: project }));
+        assert.deepEqual(textual.nodes[0].implementation.textSettings, ['case', 'label'], 'The settings declared as text, a folder or a file.');
+        const numberLabel = await runModel('pluginTextSetting', textual.nodes, providers);
+        assert.equal(numberLabel(113), 2, 'The label "42" arrived as text, two characters.');
+        assert.equal(numberLabel(111), 3.0, 'The gain, a number, arrived as one.');
+        // Only a plugin's resolved entry is read from its file. A model's own program whose source is one line naming a file is that line,
+        // not the file: run as C++, it is no program (before, the engine compiled the file it named). A file claiming to be a resolved entry is
+        // not believed: the resolver removes the mark from any implementation it did not resolve.
+        const namingFile = await execute(['run', ...await (async () => {
+            const input = join(directory, 'namingFile.kjt');
+            const node = programNode(1, 'cpp', join(pluginRoot, 'configured.cpp'), { count: 1 }, ['out0']);
+            await writeFile(input, await encodeProjectFile(JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [node], edges: [] })));
+            await writeFile(join(directory, 'namingFile.json'), JSON.stringify({ targetTime: 0.3, globalTimeStep: 0.1, outputInterval: 0.1, providers }));
+            return [input, '--configuration', join(directory, 'namingFile.json'), '--output', join(directory, 'namingFile.bin')];
+        })()]);
+        assert.notEqual(namingFile.code, 0, 'An inline C++ source naming a file is not read from that file.');
+        const forged = programNode(1, 'cpp', join(pluginRoot, 'configured.cpp'), { count: 1 }, ['out0']);
+        forged.implementation.sourceIsEntryPath = true;
+        const unforged = JSON.parse(await resolveInstalledPlugins({ format: 'konjugate', version: 1, edges: [], nodes: [forged] }, { pluginDirectory: directory }));
+        assert.equal(Object.hasOwn(unforged.nodes[0].implementation, 'sourceIsEntryPath'), false, 'A model cannot mark its own program as a plugin\'s entry.');
+        assert.equal(python.sourceIsEntryPath, true, 'A plugin\'s resolved entry is marked.');
+
         // describeNodeProgram from the plugin's own file, its sibling module found.
         await writeFile(join(directory, 'describePlugin.json'), JSON.stringify({ kind: 'python', providers, settings: python.settings }));
         const described = await execute(['describeNodeProgram', python.source, '--configuration', join(directory, 'describePlugin.json'), '--report', join(directory, 'describePlugin.report.json')]);

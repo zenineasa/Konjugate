@@ -97,7 +97,8 @@ fmi2Component fmi2Instantiate(fmi2String instanceName, fmi2Type fmuType, fmi2Str
     };
     if (fmuType != fmi2ModelExchange) return refuse("This FMU offers Model Exchange only: it offers no Co-Simulation.");
     // The GUID ties the binary to its modelDescription.xml (FMI 2.0.4 section 2.1.5): another one means another model's description.
-    if (fmuGUID && std::strcmp(fmuGUID, konjugate::sdk::v1::fmi2Guid) != 0) {
+    if (!fmuGUID) return refuse(std::string("No GUID was given: this FMU starts only under its own ('") + konjugate::sdk::v1::fmi2Guid + "'), from its modelDescription.xml.");
+    if (std::strcmp(fmuGUID, konjugate::sdk::v1::fmi2Guid) != 0) {
         return refuse(std::string("The GUID '") + fmuGUID + "' is not this FMU's ('" + konjugate::sdk::v1::fmi2Guid + "'): its modelDescription.xml belongs to another model.");
     }
     try {

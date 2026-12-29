@@ -1,6 +1,7 @@
 {
     "engine.failure.algebraicPartNonFinite": "在 t = {time} s 时，{state} 的方程中有一项给出了非数值。",
     "engine.failure.algebraicStateOverride": "{state} 在每个时刻求得，因此恢复无法设定它；请改为设定它所依赖的状态。",
+    "engine.failure.constraintConditionsDidNotSettle": "在 t = {time} s，跳变之后 {states} 的方程中的条件没有稳定下来：在一个分支上求得后，{statesCount, plural, other {条件}}又转向另一个分支，连续 {tries} 次。那里的方程可能没有一致的值，就像两个互相切换的开关。",
     "engine.failure.constraintDidNotConverge": "在 t = {time} s 时无法求得 {states}：尝试 {tries, plural, other {# 次}}后，{state} 的方程仍相差 {residual}。模型在此处可能无解，或需要更小的时间步。",
     "engine.failure.constraintSingular": "在 t = {time} s 时，{states} 的方程不再确定{statesCount, plural, other {其值}}：即使没有任何东西作用，{statesCount, plural, other {其值}}也可能改变（例如连杆机构的死点，或没有接地的电路）。",
     "engine.failure.constraintStartFailed": "Konjugate 无法在开始时求得 {states}：尝试 {tries, plural, other {# 次}}后，{state} 的方程仍相差 {residual}。请检查初始值，搜索从那里开始。",

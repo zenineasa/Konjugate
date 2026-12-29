@@ -146,10 +146,18 @@ export async function readFolderRole(folder, file) {
                 continue;
             }
             if (!kind.isFile() || !matches(inside)) continue;
+            // Refused by its size before any of it is read, so a gigabyte file is never loaded only to be refused; checked again after
+            // reading, for a file that grew in between.
+            const tooLarge = (size) => size > maximumInputBytes;
+            const tooMuch = (size) => found.length >= maximumFolderFiles || total + size > maximumFolderBytes;
+            const refuse = (size) => {
+                if (tooLarge(size)) throw new LocalizedError('launcher.file.tooLarge', { file: inside, size: maximumInputBytes / 1024 / 1024 });
+                if (tooMuch(size)) throw new LocalizedError('launcher.folder.tooMuch', { folder: basename(folder), files: maximumFolderFiles, size: maximumFolderBytes / 1024 / 1024 });
+            };
+            refuse((kind.size ?? (await stat(path)).size));
             const bytes = await readFile(path);
-            if (bytes.length > maximumInputBytes) throw new LocalizedError('launcher.file.tooLarge', { file: inside, size: maximumInputBytes / 1024 / 1024 });
+            refuse(bytes.length);
             total += bytes.length;
-            if (found.length >= maximumFolderFiles || total > maximumFolderBytes) throw new LocalizedError('launcher.folder.tooMuch', { folder: basename(folder), files: maximumFolderFiles, size: maximumFolderBytes / 1024 / 1024 });
             found.push({ role: file.role, name: inside, folder, path, ...decodeText(bytes), sha256: sha256(bytes), bytes: bytes.length, sample: false });
         }
     };

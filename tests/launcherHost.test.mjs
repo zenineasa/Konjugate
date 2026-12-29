@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -12,7 +12,8 @@ import {
     attachAddonData, buildSessionEntry, sessionInputs,
     checkForkTime, checkPythonModules, maximumPythonModules, findPrograms, maximumPrograms,
     checkRunLength, baselineRunTime, ensureBaseline,
-    addressAllowed, applyOverrides, buildRunManifest, composeBranchSamples, decodeText, extractSeries, fetchAllowed, safeFileName, resolveInterventions, resultsToCsv, runImporter, runScenarioBranches, sha256
+    addressAllowed, applyOverrides, buildRunManifest, composeBranchSamples, decodeText, extractSeries, fetchAllowed, safeFileName, resolveInterventions, resultsToCsv, runImporter, runScenarioBranches, sha256,
+    readFolderRole, maximumFolderBytes
 } from '../src/launcherHost.mjs';
 import { folderPathMatcher, importerSamples } from '../src/launcherImport.mjs';
 
@@ -165,6 +166,23 @@ test('a folder role\'s patterns match paths inside the folder: * within a name, 
     const matches = folderPathMatcher(['*.xml', 'system/**/*Dict', 'constant/polyMesh/**']);
     for (const path of ['settings.xml', 'system/controlDict', 'system/a/b/fvDict', 'constant/polyMesh/points', 'constant/polyMesh/sets/x']) assert.ok(matches(path), path);
     for (const path of ['results/statepoint.xml', 'settings.xml.h5', 'system/controlDictX', 'constant/transportProperties', 'aXml']) assert.equal(matches(path), false, path);
+});
+
+test('a folder role refuses a file too large, or too much together, by its size before reading any of it', { skip: process.getuid?.() === 0 && 'root reads every file' }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'konjugateFolderRole-'));
+    try {
+        // An unreadable file (mode 000): reading it would fail with EACCES, so a refusal by name proves the size was looked at first.
+        // Sparse files, so the test writes nothing to disk.
+        const sized = (name, bytes, mode = 0o000) => { const path = join(folder, name); writeFileSync(path, ''); truncateSync(path, bytes); chmodSync(path, mode); };
+        sized('huge.dat', 11 * 1024 * 1024);
+        await assert.rejects(readFolderRole(folder, { role: 'case', include: ['*.dat'] }), (error) => error.key === 'launcher.file.tooLarge');
+        rmSync(join(folder, 'huge.dat'));
+        // Too much together: readable, as the files before the one that tips it over are read (in whatever order the folder lists them).
+        for (let index = 0; index * 9 * 1024 * 1024 <= maximumFolderBytes; index += 1) sized(`part${index}.dat`, 9 * 1024 * 1024, 0o600);
+        await assert.rejects(readFolderRole(folder, { role: 'case', include: ['*.dat'] }), (error) => error.key === 'launcher.folder.tooMuch');
+    } finally {
+        rmSync(folder, { recursive: true, force: true });
+    }
 });
 
 test('a scenario can take values or paths of values that the window supplies', () => {

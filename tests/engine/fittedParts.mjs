@@ -232,6 +232,7 @@ try {
             const plugin = await run(asPlugin('fitted'), method);
             assert.equal(plugin.code, 0, plugin.diagnostics);
             assert.deepEqual(series(plugin.result, 20), series(older.result, 20), 'An unresolved plugin node in use as its fitted version runs its equations.');
+            assert.equal(plugin.result.plugins, undefined, 'Its result names no plugin program: none ran.');
             const live = await run(asPlugin('live'), method);
             assert.notEqual(live.code, 0, 'An unresolved plugin node run live is refused.');
         }

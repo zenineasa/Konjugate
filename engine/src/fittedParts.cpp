@@ -101,6 +101,7 @@ ptree substitute(const ptree& expression, const std::unordered_map<std::string, 
 struct ModelUnits {
     std::unordered_map<std::uint64_t, std::string> stateUnits;
     std::unordered_set<std::uint64_t> updateStates;
+    std::unordered_set<std::uint64_t> algebraicStates;
     std::unordered_map<std::uint64_t, std::uint64_t> stateNodes;
     std::unordered_map<std::uint64_t, std::string> sharedParameterUnits;
 };
@@ -237,6 +238,7 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
                 units.stateUnits[stateId] = text(state, "unit");
                 units.stateNodes[stateId] = id(node, "id");
                 if (text(state, "kind") == "update") units.updateStates.insert(stateId);
+                if (text(state, "kind") == "algebraic") units.algebraicStates.insert(stateId);
             }
         }
     });
@@ -293,6 +295,9 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
         for (const auto& input : inputs) replacements[input.key] = input.replacement;
         const auto found = units.stateUnits.find(stateId);
         const auto stateUnit = found != units.stateUnits.end() ? found->second : std::string();
+        // Onto an algebraic state, an output that sets no value is a part of its residual, in its parts' unit, not the state's or its rate's:
+        // given as it is, as a live program's residual output is (executionPlan.cpp, output.residual).
+        if (rate && units.algebraicStates.contains(stateId)) return substitute(equationOf(*output, who), replacements);
         const auto outputConversion = conversionInto(text(*output, "unit"), rate ? perSecond(stateUnit) : stateUnit, rate, who);
         return converted(substitute(equationOf(*output, who), replacements), outputConversion);
     };

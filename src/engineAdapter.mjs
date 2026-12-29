@@ -176,7 +176,7 @@ export async function describeProgramWithEngine({ kind, source, inputs = {}, por
 // Describe a node program (docs/engineCli.md, describeNodeProgram; docs/proposals/solverPlugins.md, recommendation 3): an older-format node
 // program's ports for its node's settings, the program run from its own file (a plugin's entry, which may import modules beside it).
 // { available: false } when there is no engine; otherwise { ok, language, inputs: [{ key, name, unit }], outputs, problems: [{ message, line }] }.
-export async function describeNodeProgramWithEngine({ kind, sourcePath, settings = {} }, givenOptions) {
+export async function describeNodeProgramWithEngine({ kind, sourcePath, settings = {}, textSettings = [] }, givenOptions) {
     const options = await withCompilerReady(givenOptions, kind === 'cpp');
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
@@ -186,7 +186,7 @@ export async function describeNodeProgramWithEngine({ kind, sourcePath, settings
         const configurationPath = join(directory, 'describe.json');
         const reportPath = join(directory, 'report.json');
         const providers = buildProvidersConfiguration({}, options, { nodes: [] });
-        await writeFile(configurationPath, JSON.stringify({ kind, providers, settings }), 'utf8');
+        await writeFile(configurationPath, JSON.stringify({ kind, providers, settings, ...(textSettings.length ? { textSettings } : {}) }), 'utf8');
         const { code, diagnostics } = await runEngine(executable, ['describeNodeProgram', sourcePath, '--configuration', configurationPath, '--report', reportPath],
             {}, options.signal ?? null);
         if (code !== 0) return { available: true, ok: false, inputs: [], outputs: [], problems: [{ message: diagnostics || t('engine.process.exited', { code: String(code) }), line: null }] };

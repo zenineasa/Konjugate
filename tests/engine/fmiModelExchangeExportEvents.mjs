@@ -7,7 +7,8 @@
 //   1. A state event on a global step's end, taken in the same event update as the step: the crossing reset fires, and the Update reading
 //      what it set sees it (the engine applies an event's resets before the step's Updates).
 //   2. A host asking for the event update twice at one instant: a crossing fires once.
-//   3. A host's jump of an input in Event Mode is no crossing (as the engine's jumps); a level does fire.
+//   3. A host's jump of an input in Event Mode is no crossing (as the engine's jumps); a level does fire. An input set again to the value it
+//      holds is no jump: a crossing at that instant still fires.
 //   4. An indicator exactly on zero says whether its condition holds there: a non-strict condition reached exactly (q set to 1) and a strict
 //      one left exactly (x set back to 0.9) change the indicator's sign.
 //   5. In Initialization Mode the derivatives read the conditions as they hold (the ball's der(v) = -g, a declared InitialUnknown).
@@ -130,6 +131,15 @@ try {
         assert.equal(positive(after4) - positive(before4), -1, `${label}: q reaching 1 exactly puts q >= 1's indicator where it holds (${before4} -> ${after4}).`);
         assert.equal(value(levelled4, 'Events.Input level'), 1, `${label}: q >= 1 fires at q = 1 exactly.`);
         assert.equal(positive(onEdge) - positive(above), -1, `${label}: x back to exactly 0.9 puts x > 0.9's indicator where it does not hold (${above} -> ${onEdge}).`);
+
+        // ---- 3b. A host re-sending an input's value in Event Mode is no jump: a crossing at that instant still fires ------------------
+        const crossing = (resend) => script(fmu, [
+            { op: 'start' }, { op: 'time', value: 0.6 }, { op: 'states', values: [0.6000000001] }, { op: 'enterEvent' },
+            ...(resend ? [{ op: 'set', name: 'p', value: 0 }, { op: 'set', name: 'q', value: 0 }] : []), { op: 'eventLoop' }, { op: 'continuous' }, { op: 'get', names }
+        ]);
+        const [plain, resent] = [(await crossing(false)).at(-1), (await crossing(true)).at(-1)];
+        assert.equal(value(plain, 'Events.Off step'), 1, `${label}: the crossing x ↗ 0.6 fires (${plain}).`);
+        assert.deepEqual(resent, plain, `${label}: inputs set to the values they hold in Event Mode leave the crossing as it is (${resent} vs ${plain}).`);
 
         // ---- 5. Initialization Mode ----------------------------------------------------------------------------------------------------
         const [, initial] = await script(await exportOf(ball, fmiVersion), [{ op: 'start', init: true }, { op: 'derivatives' }]);

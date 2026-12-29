@@ -2929,7 +2929,7 @@ ipcMain.handle('pluginNodeDescribe', async (event, { implementation, nodeName })
     } catch (error) {
         return { available: true, ok: false, inputs: [], outputs: [], problems: [{ message: error.message, line: null }] };
     }
-    return describeNodeProgramWithEngine({ kind: resolved.kind, sourcePath: resolved.source, settings: resolved.settings ?? {} }, options);
+    return describeNodeProgramWithEngine({ kind: resolved.kind, sourcePath: resolved.source, settings: resolved.settings ?? {}, textSettings: resolved.textSettings ?? [] }, options);
 });
 
 // A file or folder for a plugin node's setting, linked as a project's documents are: its absolute path, and the path from the project's

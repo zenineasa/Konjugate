@@ -329,6 +329,16 @@ std::vector<EntityId> localStatesRead(const ContributionTask& task) {
 
 namespace {
 
+// A program's source as its provider is built from (providerRuntime.cpp): a plugin's resolved entry file by its path (`sourceIsEntryPath`,
+// which only the app's plugin resolver sets: src/pluginResolver.mjs), every other source as its text. The provider reads a one-line source
+// naming a file as that file, so a one-line text is given a line end of its own, which changes no program, and is never taken for a path.
+std::string programSource(const boost::property_tree::ptree& implementation) {
+    auto source = implementation.get<std::string>("source", "");
+    if (implementation.get<bool>("sourceIsEntryPath", false)) return source;
+    if (!source.empty() && source.find('\n') == std::string::npos) source += '\n';
+    return source;
+}
+
 bool isJsonNumberLiteral(const std::string& text) {
     std::size_t at = 0;
     const auto digits = [&] { const auto from = at; while (at < text.size() && text[at] >= '0' && text[at] <= '9') ++at; return at > from; };
@@ -374,6 +384,12 @@ std::string nodeProgramSettingsJson(const boost::property_tree::ptree& implement
     const auto settings = implementation.get_child_optional("settings");
     if (!settings || (settings->empty() && settings->data().empty())) return {};
     if (!settings->data().empty()) throw std::runtime_error("A node program's settings must be an object of names and values.");
+    // `textSettings`: the settings to give as text however they read (a plugin's, declared as text: src/pluginResolver.mjs). Every other
+    // value is guessed from how it reads, the JSON's own types being lost in the tree.
+    std::set<std::string> asText;
+    if (const auto listed = implementation.get_child_optional("textSettings")) {
+        for (const auto& [unused, key] : *listed) asText.insert(key.data());
+    }
     std::string json = "{";
     bool first = true;
     for (const auto& [name, entry] : *settings) {
@@ -384,7 +400,7 @@ std::string nodeProgramSettingsJson(const boost::property_tree::ptree& implement
         appendJsonText(json, name);
         json += ':';
         const auto& text = entry.data();
-        if (text == "true" || text == "false" || isJsonNumberLiteral(text)) json += text;
+        if (!asText.contains(name) && (text == "true" || text == "false" || isJsonNumberLiteral(text))) json += text;
         else appendJsonText(json, text);
     }
     json += '}';
@@ -2980,7 +2996,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             if (termProgrammable) {
                 task.implementation = termImplementationKind == "cpp"
                     ? ContributionImplementation::cppProvider : ContributionImplementation::pythonProvider;
-                task.providerSource = value(term, "implementation.source");
+                task.providerSource = programSource(term.get_child("implementation"));
                 task.providerOutputKey = value(term, "implementation.output.key");
                 task.programVersion = programVersionOf(term.get_child("implementation"));
                 if (task.programVersion == 2) {
@@ -3124,7 +3140,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             providerTask.implementation = kind == "cpp"
                 ? ContributionImplementation::cppProvider : ContributionImplementation::pythonProvider;
             providerTask.nodeId = compiledNode.nodeId;
-            providerTask.providerSource = value(*implementation, "source");
+            providerTask.providerSource = programSource(*implementation);
             // A binding to one of this node's own states reads it as it advances, like a source term;
             // one to another node's state reads it from the step's synchronization snapshot, like an
             // edge does. That other node's states may not be indexed yet (nodes compile in document
@@ -3428,7 +3444,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             if (programmable) {
                 task.implementation = implementationKind == "cpp"
                     ? ContributionImplementation::cppProvider : ContributionImplementation::pythonProvider;
-                task.providerSource = value(edge, "implementation.source");
+                task.providerSource = programSource(edge.get_child("implementation"));
                 task.providerOutputKey = outputKey;
                 task.programVersion = programVersionOf(edge.get_child("implementation"));
                 if (task.programVersion == 2) {

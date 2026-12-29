@@ -52,6 +52,7 @@ const special = {
     'engine.failure.constraintSingular': { digits: 6 },
     'engine.failure.constraintStartFailed': { digits: 6 },
     'engine.failure.constraintDidNotConverge': { digits: 6 },
+    'engine.failure.constraintConditionsDidNotSettle': { digits: 6 },
     'engine.failure.algebraicPartNonFinite': { digits: 6 }
 };
 // For every run failure: a program's owner taken apart, its inputs listed as they are, numbers to ten significant digits, as the

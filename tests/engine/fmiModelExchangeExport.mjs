@@ -166,6 +166,13 @@ try {
                 const [validation] = (await fmpy(bytes, [{ kind: 'validate' }])).tasks;
                 assert.deepEqual(validation.problems, [], `${name} (FMI ${fmiVersion}): FMPy finds no problem.`);
                 validated += 1;
+                if (name === Object.keys(fmus)[0]) {
+                    // Started under no identity (a NULL GUID or instantiationToken), or another model's, it gives no instance; under its own, one.
+                    const [identity] = (await fmpy(bytes, [{ kind: 'identity' }])).tasks;
+                    assert.deepEqual(Object.fromEntries(Object.entries(identity.given).map(([key, value]) => [key, value.instance])), { none: false, other: false, own: true },
+                        `${name} (FMI ${fmiVersion}): an instance only under its own identity (${JSON.stringify(identity.given)}).`);
+                    if (fmiVersion === '3.0') assert.ok(identity.given.none.messages.length === 1, `FMI 3.0: the missing token is logged (${identity.given.none.messages}).`);
+                }
             }
         }
     }

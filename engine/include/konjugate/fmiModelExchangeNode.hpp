@@ -733,16 +733,10 @@ private:
             const auto& variable = spec_.variables[inputIndexes_[port]];
             if (continuousPort(port) && variable.given && known_[port] && context.inputs.at(port) != lastSet_[port]) setInput(port, context.inputs.at(port), time);
         }
-        if (!changed.empty()) {
-            enterEventMode(time);
-            for (const auto port : changed) setInput(port, context.inputs.at(port), time);
-            const auto iterated = eventIteration(time, false);
-            if (iterated.terminate) {
-                freeze(time, "in its event update");
-                return;
-            }
-            enterContinuousTimeMode(time);
-        }
+        // A tunable parameter or discrete input changed is left to the event update (updateAt, which finds it against what the checkpoint
+        // set): there the FMU's states are read back after the event and the engine takes them, so a reinit the change makes is the run's.
+        // The engine asks for that update as a continued run or a session restore starts (Simulation::takeFmuChangesSinceCheckpoint).
+        static_cast<void>(changed);
     }
 
     std::vector<std::size_t> inputIndexes_;

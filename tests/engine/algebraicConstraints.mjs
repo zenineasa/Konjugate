@@ -17,8 +17,11 @@
 //   - A run continued from a checkpoint equal to the uninterrupted run to the bit; a session back at a checkpoint with a charge replaced
 //     re-solving there, and refusing to replace an algebraic state; a session's state given back (restoreState) running on to the bit, and
 //     given back inconsistent found again; a reset of the charge re-solving the junction at the instant.
-//   - Serial, thread-pool and partitioned backends giving the same bits; tuning gradients left to differences (constraints,
-//     constraintsUnderStiff), the objective with sensitivities equal to the one without.
+//   - Serial, thread-pool and partitioned backends giving the same bits.
+//   - Tuning gradients (stage 4): exact through the diode clamp, the RLC, a node's and a relationship's conditions, a block within one node
+//     under Euler's substeps, the diode clamp in BDF's mass-matrix form and the switched diode across its located events, each against
+//     whole-run differences, the objective with sensitivities equal to the one without; under Rodas4 and Rodas5P left to differences
+//     (constraintsUnderStiff); a fit round trip recovering R2 by Levenberg–Marquardt with the exact gradient.
 //   - The diode clamp's file opened and saved again byte-identical and running to the same bits; five junctions linked by a relationship
 //     array held packed, one block as the editor names it (algebraicBlocks).
 //   - Conditions after jumps (stage 2 review): a reset putting an algebraic state on another branch of its condition re-solves it there at
@@ -41,9 +44,11 @@
 //   node tests/engine/algebraicConstraints.mjs
 
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkGradientWithEngine, fitWithEngine, runWithEngine, startEngineRun, validateWithEngine } from '../../src/engineAdapter.mjs';
+import { checkGradientWithEngine, fitWithEngine, resolveEnginePath, runWithEngine, startEngineRun, validateWithEngine } from '../../src/engineAdapter.mjs';
 import { EngineSession } from '../../src/engineSession.mjs';
 import { algebraicBlocks } from '../../src/algebraicStates.mjs';
 import { requiresWithFittedParts } from '../../src/fittedParts.mjs';
@@ -484,24 +489,341 @@ const exp = (value) => value.toExponential(1);
         }
     }
     lines.push('Serial, thread-pool (2 and 3 workers) and partitioned (2 partitions) backends give the same bits with the junction algebraic (Euler, Runge–Kutta 4, Tsit5, Rodas5P, BDF).');
+}
 
-    // The capacitance tuned: the charge reaches the junction, so its gradient is left to differences, with the reason said; the objective
-    // with sensitivities equals the one without.
-    const capacitance = circuit.document.edges.find((edge) => edge.name === 'Capacitor voltage against the inductor').parameters[0];
-    capacitance.tuning = { minimum: 0.1, maximum: 1 };
-    const objective = { expression: 'integral((q - 0.2)^2)', direction: 'minimise', targetTime: 2, timeStep: 0.05, variables: [{ name: 'q', kind: 'state', id: circuit.q }] };
-    for (const [method, reason] of [['rungeKutta4', 'constraints'], ['tsit5', 'constraints'], ['rodas5p', 'constraintsUnderStiff'], ['bdf', 'constraints']]) {
-        const configuration = { id: 900, ...configurationFor(method, { step: 0.05, stop: 2, interval: 0.05 }) };
-        const document = { ...circuit.document, runConfigurations: [configuration], activeRunConfigurationId: 900 };
-        const check = await checkGradientWithEngine(JSON.stringify(document), '', { objective, points: [[0.25], [0.5]] }, options);
+// ---- Tuning gradients through algebraic states (stage 4) -------------------------------------------------------------------------------
+// The implicit function theorem in the sensitivities: S_z = -g_z^-1 (g_x S_x + g_p) for every block, at every stage. Each tuned parameter's
+// gradient checked against whole-run central differences (the engine's gradient check), the objective with sensitivities equal to the one
+// without to the bit; under Rosenbrock left to differences with the reason constraintsUnderStiff, as the proposal says.
+{
+    const accuracy = [];
+    // The points as the fit orders its parameters (check.parameterIds), from each point's values by parameter id.
+    const ordered = async (project, objective, points) => {
+        const { parameterIds } = await checkGradientWithEngine(JSON.stringify(project), '', { objective, points: [] }, options);
+        return points.map((point) => parameterIds.map((id) => point[id]));
+    };
+    // The worst relative disagreement of the exact gradient with the finer central differences over every point, checked within `bound`.
+    const checkExact = async (label, document, configuration, objective, points, { bound = 1e-5 } = {}) => {
+        const project = { ...document, runConfigurations: [{ id: 900, name: 'Gradient', ...configuration }], activeRunConfigurationId: 900 };
+        const check = await checkGradientWithEngine(JSON.stringify(project), '', { objective, points: await ordered(project, objective, points) }, options);
         assert.ok(check.available, 'The engine was not found.');
-        assert.equal(check.reason, reason, `${method}: the reason is ${check.reason}.`);
-        assert.deepEqual(check.exact, [false]);
+        assert.equal(check.kind, 'exact', `${label}: the gradient is ${check.kind} (${check.reason}).`);
+        let worst = 0;
         for (const point of check.points) {
-            assert.ok(Object.is(point.objective, point.plainObjective), `${method}: the objective is ${point.objective} with sensitivities and ${point.plainObjective} without.`);
+            assert.ok(Object.is(point.objective, point.plainObjective), `${label}: the objective is ${point.objective} with sensitivities and ${point.plainObjective} without.`);
+            const scale = Math.max(...point.finerDifferences.map(Math.abs), 1e-300);
+            point.gradient.forEach((value, index) => {
+                assert.ok(Number.isFinite(value), `${label}: parameter ${index} has no exact gradient (${point.unavailable}).`);
+                worst = Math.max(worst, Math.abs(value - point.finerDifferences[index]) / scale);
+            });
+        }
+        assert.ok(worst <= bound, `${label}: the exact gradient is ${exp(worst)} (relative) from whole-run differences, above ${exp(bound)}. ${JSON.stringify(check.points.map((point) => [point.gradient, point.finerDifferences]))}`);
+        accuracy.push(`${label} ${exp(worst)}`);
+        return check;
+    };
+    const refusedUnderStiff = async (label, document, configuration, objective, points) => {
+        const project = { ...document, runConfigurations: [{ id: 900, name: 'Gradient', ...configuration }], activeRunConfigurationId: 900 };
+        const check = await checkGradientWithEngine(JSON.stringify(project), '', { objective, points: await ordered(project, objective, points) }, options);
+        assert.equal(check.reason, 'constraintsUnderStiff', `${label}: the reason is ${check.reason}.`);
+        assert.ok(check.exact.every((exact) => !exact), `${label}: ${JSON.stringify(check.exact)}.`);
+        for (const point of check.points) assert.ok(Object.is(point.objective, point.plainObjective), `${label}: the objective differs with sensitivities.`);
+    };
+    const parameterNamed = (document, name) => {
+        for (const owner of [...document.nodes.flatMap((node) => [...(node.sourceTerms ?? []), ...(node.conditions ?? [])]), ...document.edges]) {
+            const found = owner.parameters?.find((entry) => entry.name === name);
+            if (found) return found;
+        }
+        throw new Error(`No parameter named ${name}.`);
+    };
+
+    // The diode clamp: R1 in the junction's own part (g_p), R2 and C in the two-way relationship (both the junction's residual and the charge's
+    // rate); the objective reads the charge and the junction's voltage, an algebraic state, at its samples.
+    {
+        const clamp = diodeClamp();
+        const [r1, r2, c] = ['Source resistance', 'Resistance', 'Capacitance'].map((name) => parameterNamed(clamp.document, name));
+        r1.tuning = { minimum: 500, maximum: 2000 };
+        r2.tuning = { minimum: 500, maximum: 2000 };
+        c.tuning = { minimum: 5e-6, maximum: 2e-5 };
+        const objective = { expression: 'integral((10000 * q - 0.05)^2 + 0.01 * (v - 0.3)^2)', direction: 'minimise', targetTime: 0.03, timeStep: 0.0005,
+            variables: [{ name: 'q', kind: 'state', id: clamp.charge }, { name: 'v', kind: 'state', id: clamp.voltage }] };
+        const points = [{ [r1.id]: 1000, [r2.id]: 1000, [c.id]: 1e-5 }, { [r1.id]: 1300, [r2.id]: 800, [c.id]: 1.4e-5 }];
+        for (const method of ['euler', 'rungeKutta4', 'dormandPrince54', 'tsit5', 'bdf']) {
+            const configuration = method === 'euler' ? { targetTime: 0.03, globalTimeStep: 2e-5, outputInterval: 0.0005 }
+                : configurationFor(method, { step: 2e-5, stop: 0.03, interval: 0.0005, ...(method === 'bdf' ? { relative: 1e-10, absolute: 1e-16 } : { relative: 1e-11, absolute: 1e-17 }) });
+            // BDF at 1e-10 and 1e-16: tighter, a probe run's Newton stalls on the junction at 1e-19 off (as before this stage).
+            await checkExact(`diode clamp, ${method}`, clamp.document, configuration, objective, points);
+        }
+        // Forced into the mass-matrix form: the algebraic state a state of BDF's, its rows the residual's in the differentiated corrector. (A
+        // fit's trials take the run configuration's constraints since stage 4.) At 1e-10 and 1e-16, as the state-space form: the junction
+        // measured to the relative tolerance times its size or 1 at least (stage 4 review).
+        await checkExact('diode clamp, BDF in the mass-matrix form', clamp.document,
+            { ...configurationFor('bdf', { stop: 0.03, interval: 0.0005, relative: 1e-10, absolute: 1e-16 }), constraints: { form: 'massMatrix' } }, objective, points);
+        for (const method of ['rodas4', 'rodas5p']) {
+            await refusedUnderStiff(`diode clamp, ${method}`, clamp.document, configurationFor(method, { stop: 0.03, interval: 0.0005, absolute: 1e-16 }), objective, points);
         }
     }
-    lines.push('Tuning a parameter with algebraic states: left to differences with the reason constraints (constraintsUnderStiff under Rodas5P), the objective with sensitivities equal to the one without to the bit.');
+
+    // The RLC told by relationships: the capacitance reaches the junction through the charge.
+    {
+        const circuit = rlcCircuit();
+        const capacitance = circuit.document.edges.find((edge) => edge.name === 'Capacitor voltage against the inductor').parameters[0];
+        capacitance.tuning = { minimum: 0.1, maximum: 1 };
+        const objective = { expression: 'integral((q - 0.2)^2)', direction: 'minimise', targetTime: 2, timeStep: 0.05, variables: [{ name: 'q', kind: 'state', id: circuit.q }] };
+        for (const method of ['euler', 'rungeKutta4', 'tsit5', 'bdf']) {
+            const configuration = method === 'euler' ? { targetTime: 2, globalTimeStep: 0.001, outputInterval: 0.05 } : configurationFor(method, { step: 0.01, stop: 2, interval: 0.05, relative: 1e-11, absolute: 1e-12 });
+            await checkExact(`RLC, ${method}`, circuit.document, configuration, objective, [{ [capacitance.id]: 0.25 }, { [capacitance.id]: 0.5 }]);
+        }
+        await checkExact('RLC, BDF in the mass-matrix form', circuit.document, { ...configurationFor('bdf', { stop: 2, interval: 0.05, relative: 1e-11, absolute: 1e-12 }), constraints: { form: 'massMatrix' } },
+            objective, [{ [capacitance.id]: 0.25 }, { [capacitance.id]: 0.5 }]);
+        await refusedUnderStiff('RLC, rodas5p', circuit.document, configurationFor('rodas5p', { stop: 2, interval: 0.05 }), objective, [{ [capacitance.id]: 0.25 }]);
+    }
+
+    // Found states and conditions: a node's condition with a parameter of its own (w + a w^3 = x) and a relationship's condition with the
+    // relationship's parameter (v = b x), each found state read by a Rate.
+    {
+        const model = createModel('Conditions tuned');
+        const p = model.node('P', { states: [['x', 'X', 1, ''], ['w', 'W', 0.5, '', 'found']] });
+        const q = model.node('Q', { position: [2, 0, 0], states: [['y', 'Y', 0, ''], ['v', 'V', 0, '', 'found']] });
+        model.sourceTerm(p, 'x', negate('w'), { w: state(p, 'w') });
+        model.sourceTerm(q, 'y', difference('v', 'y'), { v: state(q, 'v'), y: state(q, 'y') });
+        model.edge('W into Y', p, q, 'y', 'w', { w: state(p, 'w') });
+        model.condition(p, 'cubic', sum('w', product('a', ['Power', 'w', 3])), 'x', { w: state(p, 'w'), x: state(p, 'x'), a: parameter('Stiffness', 0.5, '') });
+        const holds = model.holding('Follows', p, q, { sourceState: 'x', targetState: 'v' });
+        model.condition(holds, 'proportion', 'v', product('b', 'x'), { v: state(q, 'v'), x: state(p, 'x'), b: parameter('Ratio', 2, '') });
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.01, outputInterval: 0.1 } });
+        // w is read by a relationship into Q, so it is no node-local block: under Euler it is held through each step.
+        const [stiffness, ratio] = ['Stiffness', 'Ratio'].map((name) => parameterNamed(document, name));
+        stiffness.tuning = { minimum: 0, maximum: 2 };
+        ratio.tuning = { minimum: 0, maximum: 5 };
+        const objective = { expression: 'integral((y - 0.3)^2 + (w - 0.2)^2)', direction: 'minimise', targetTime: 2, timeStep: 0.05,
+            variables: [{ name: 'y', kind: 'state', id: q.stateIds.y }, { name: 'w', kind: 'state', id: p.stateIds.w }] };
+        for (const method of ['euler', 'rungeKutta4', 'dormandPrince54', 'tsit5', 'bdf']) {
+            const configuration = method === 'euler' ? { targetTime: 2, globalTimeStep: 0.001, outputInterval: 0.05 } : configurationFor(method, { step: 0.01, stop: 2, interval: 0.05, relative: 1e-11, absolute: 1e-12 });
+            await checkExact(`conditions, ${method}`, document, configuration, objective, [{ [stiffness.id]: 0.5, [ratio.id]: 2 }, { [stiffness.id]: 1.2, [ratio.id]: 0.7 }]);
+        }
+        await checkExact('conditions, BDF in the mass-matrix form', document, { ...configurationFor('bdf', { stop: 2, interval: 0.05, relative: 1e-11, absolute: 1e-12 }), constraints: { form: 'massMatrix' } },
+            objective, [{ [stiffness.id]: 0.5, [ratio.id]: 2 }, { [stiffness.id]: 1.2, [ratio.id]: 0.7 }]);
+        await refusedUnderStiff('conditions, rodas4', document, configurationFor('rodas4', { stop: 2, interval: 0.05 }), objective, [{ [stiffness.id]: 0.5, [ratio.id]: 2 }]);
+    }
+
+    // Euler, node by node, with the block within one node solved at its four substeps: 0 = a x - w, x' = -w.
+    {
+        const model = createModel('Within one node, tuned');
+        const node = model.node('Node', { states: [['x', 'X', 1, ''], ['w', 'W', 0, '', 'algebraic']] });
+        model.sourceTerm(node, 'x', negate('w'), { w: state(node, 'w') });
+        model.sourceTerm(node, 'w', difference(product('a', 'x'), 'w'), { a: parameter('Gain', 1, ''), x: state(node, 'x'), w: state(node, 'w') });
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+        document.nodes[0].numerics = { substepsPerGlobalStep: 4 };
+        const gain = parameterNamed(document, 'Gain');
+        gain.tuning = { minimum: 0.1, maximum: 3 };
+        const objective = { expression: 'integral((x - 0.5)^2)', direction: 'minimise', targetTime: 2, timeStep: 0.1, variables: [{ name: 'x', kind: 'state', id: node.stateIds.x }] };
+        await checkExact('a block within one node, Euler with 4 substeps', document, { targetTime: 2, globalTimeStep: 0.1, outputInterval: 0.1 }, objective, [{ [gain.id]: 1 }, { [gain.id]: 1.7 }]);
+    }
+
+    // The switched diode, located as an event: its instant moves with R1, and the switch reads the junction's voltage, an algebraic state.
+    {
+        const switched = diodeClamp();
+        const junction = switched.document.nodes.find((node) => node.id === switched.junction);
+        const own = junction.sourceTerms[0];
+        own.expressionModel.mathJson = ['Add', own.expressionModel.mathJson[1], ['Negate', ['Which', ['Greater', 'voltage', 0.6], ['Divide', ['Add', 'voltage', -0.6], 10], 'True', 0]]];
+        const [r1, r2] = ['Source resistance', 'Resistance'].map((name) => parameterNamed(switched.document, name));
+        r1.tuning = { minimum: 500, maximum: 2000 };
+        r2.tuning = { minimum: 500, maximum: 2000 };
+        const objective = { expression: 'integral((10000 * q - 0.05)^2 + 0.01 * (v - 0.3)^2)', direction: 'minimise', targetTime: 0.03, timeStep: 0.0005,
+            variables: [{ name: 'q', kind: 'state', id: switched.charge }, { name: 'v', kind: 'state', id: switched.voltage }] };
+        for (const method of ['rungeKutta4', 'tsit5']) {
+            await checkExact(`switched diode with its events located, ${method}`, switched.document,
+                configurationFor(method, { step: 1e-5, stop: 0.03, interval: 0.0005, relative: 1e-11, absolute: 1e-17 }), objective, [{ [r1.id]: 1000, [r2.id]: 1000 }, { [r1.id]: 1300, [r2.id]: 800 }], { bound: 1e-4 });
+        }
+    }
+
+    // A switch reading a scheduled parameter (stage 4 review): the instant moves with the schedule's rate as with the time, ġ = g_x ẋ + g_t +
+    // g_p ṗ. p is a stored schedule rising as the time (linear), k tuned. Written on the Rate state's own condition (x' = 1 once k p + 0.3 x > 1,
+    // 0.2 before), and through an algebraic state, 0 = k p + c x - z, the condition on z, with c = 0.3 and c = 0 (z then moves with the
+    // schedule alone, so without ṗ the switch would seem to graze). k is 0.55 and 0.85, so no switch falls on a sample, where the sampled
+    // objective has a corner (one-sided exact derivatives against central differences).
+    {
+        const SCHEDULE = 777777;
+        const scheduled = (document) => {
+            document.sharedParameters = [{ id: SCHEDULE, name: 'P', symbol: 'p', value: 0, unit: '', mode: 'constant', schedule: { interpolation: 'linear', samples: [[0, 0], [4, 4]] } }];
+            for (const node of document.nodes) for (const term of node.sourceTerms) for (const entry of term.parameters ?? []) if (entry.symbol === 'p') entry.sharedParameterId = SCHEDULE;
+            return document;
+        };
+        const cases = [];
+        for (const c of [0.3, 0]) {
+            const model = createModel('Scheduled switch');
+            const node = model.node('Node', { states: [['x', 'X', 0, '']] });
+            model.sourceTerm(node, 'x', ['Which', ['Greater', sum(product('k', 'p'), product(c, 'x')), 1], 1, 'True', 0.2],
+                { k: parameter('Slope', 0.55, ''), p: parameter('P', 0, ''), x: state(node, 'x') });
+            cases.push({ label: `a Rate state's condition k p + ${c} x > 1, a scheduled p`, document: scheduled(model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.05, outputInterval: 0.05 } })), x: node.stateIds.x });
+        }
+        for (const c of [0.3, 0]) {
+            const model = createModel('Scheduled switch through z');
+            const node = model.node('Node', { states: [['x', 'X', 0, ''], ['z', 'Z', 0, '', 'algebraic']] });
+            model.sourceTerm(node, 'x', ['Which', ['Greater', 'z', 1], 1, 'True', 0.2], { z: state(node, 'z') });
+            model.sourceTerm(node, 'z', difference(sum(product('k', 'p'), product(c, 'x')), 'z'), { k: parameter('Slope', 0.55, ''), p: parameter('P', 0, ''), x: state(node, 'x'), z: state(node, 'z') });
+            cases.push({ label: `the condition on z = k p + ${c} x, a scheduled p`, document: scheduled(model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.05, outputInterval: 0.05 } })), x: node.stateIds.x });
+        }
+        for (const { label, document, x } of cases) {
+            const slope = parameterNamed(document, 'Slope');
+            slope.tuning = { minimum: 0.1, maximum: 2 };
+            const objective = { expression: 'integral((x - 1)^2)', direction: 'minimise', targetTime: 3, timeStep: 0.05, variables: [{ name: 'x', kind: 'state', id: x }] };
+            for (const method of ['rungeKutta4', 'tsit5', 'bdf']) {
+                await checkExact(`${label}, ${method}`, document, configurationFor(method, { step: 1e-3, stop: 3, interval: 0.05, relative: 1e-11, absolute: 1e-12 }), objective,
+                    [{ [slope.id]: 0.55 }, { [slope.id]: 0.85 }], { bound: 1e-4 });
+            }
+        }
+    }
+    // An event's jump where the old branch's equation has many roots (stage 4 review): sin z = 0.5 + 0.01 x until x > 0.5, then
+    // z = 3 + 0.01 x. The rates before the jump are taken with z on the old branch, solved from where the step began (z near 0.53): from the
+    // new branch's value (near 3), the run's kept point, Newton on the old branch's equation finds the root near 2.61 instead.
+    {
+        const model = createModel('Branches at a jump');
+        const node = model.node('Node', { states: [['x', 'X', 0, ''], ['y', 'Y', 0, ''], ['z', 'Z', 0.5, '', 'algebraic']] });
+        model.sourceTerm(node, 'x', 'k', { k: parameter('Speed', 1, '') });
+        model.sourceTerm(node, 'y', 'z', { z: state(node, 'z') });
+        model.sourceTerm(node, 'z', ['Which', ['Greater', 'x', 0.5], difference(sum(3, product(0.01, 'x')), 'z'),
+            'True', difference(['Sin', 'z'], sum(0.5, product(0.01, 'x')))], { x: state(node, 'x'), z: state(node, 'z') });
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.05, outputInterval: 0.05 } });
+        const speed = parameterNamed(document, 'Speed');
+        speed.value = 1.1;
+        speed.tuning = { minimum: 0.5, maximum: 3 };
+        const objective = { expression: 'integral((y - 0.5)^2)', direction: 'minimise', targetTime: 1, timeStep: 0.05, variables: [{ name: 'y', kind: 'state', id: node.stateIds.y }] };
+        for (const method of ['rungeKutta4', 'dormandPrince54', 'tsit5']) {
+            await checkExact(`z on its old branch before a jump, ${method}`, document, configurationFor(method, { step: 1e-3, stop: 1, interval: 0.05, relative: 1e-11, absolute: 1e-12 }), objective,
+                [{ [speed.id]: 1.1 }, { [speed.id]: 1.7 }], { bound: 1e-4 });
+        }
+    }
+
+    // The mass-matrix form at a schedule's corner within a rounding of a global step's end (stage 4 review): the run's residuals read the
+    // schedule on the step's own side of it there (residualTime), and so do the sensitivities'. z = a p, p holding 1 then 5 from just before
+    // 0.7, ten Rate states x_i' = z - x_i (the automatic rule's mass-matrix form), a tuned.
+    {
+        const model = createModel('Corner at a step end, tuned');
+        const hub = model.node('A', { type: 'A', states: [['z', 'Z', 0, '', 'algebraic']] });
+        const xs = [];
+        for (let index = 0; index < 10; index += 1) {
+            const node = model.node(`B${index}`, { type: 'B', position: [3, index, 0], states: [['x', 'X', 0, '']] });
+            xs.push(node.stateIds.x);
+            model.edge(`L${index}`, hub, node, 'x', difference('sz', 'tx'), { sz: state(hub, 'z'), tx: state(node, 'x') }, { twoWay: true });
+        }
+        model.sourceTerm(hub, 'z', difference(product('a', 'p'), 'z'), { z: state(hub, 'z'), a: parameter('Amp', 1, ''), p: parameter('P', 1, '') });
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+        document.sharedParameters = [{ id: 777777, name: 'P', symbol: 'p', value: 1, unit: '', mode: 'constant', schedule: { interpolation: 'hold', samples: [[0, 1], [0.7 - 1e-13, 5], [1.93, 5]] } }];
+        parameterNamed(document, 'P').sharedParameterId = 777777;
+        const amp = parameterNamed(document, 'Amp');
+        amp.tuning = { minimum: 0.1, maximum: 3 };
+        const objective = { expression: `integral((x - 1)^2)`, direction: 'minimise', targetTime: 1.2, timeStep: 0.1, variables: [{ name: 'x', kind: 'state', id: xs[0] }] };
+        const configuration = { targetTime: 1.2, globalTimeStep: 0.1, outputInterval: 0.1, method: 'bdf', tolerance: { relative: 1e-10, absolute: 1e-12 } };
+        const run = await runWithEngine(JSON.stringify(document), configuration, options);
+        assert.equal(run.result?.constraints?.form, 'massMatrix', `The corner model's form: ${run.result?.constraints?.form}.`);
+        await checkExact('a schedule\'s corner a rounding before a global step\'s end, BDF in the mass-matrix form', document, configuration, objective, [{ [amp.id]: 1 }, { [amp.id]: 1.5 }]);
+    }
+    lines.push(`Tuning gradients through algebraic states and conditions exact (worst relative difference from whole-run central differences): ${accuracy.join('; ')}; the objective with sensitivities equal to the one without to the bit; under Rodas4 and Rodas5P left to differences (constraintsUnderStiff).`);
+
+    // A fit round trip: the diode clamp's junction voltage, an algebraic state, measured with R2 = 1000 Ω, fitted from 1600 Ω by the
+    // automatic choice, which takes Levenberg–Marquardt with the exact gradient. (The charge, near a microcoulomb, is too small a column.)
+    {
+        const truth = diodeClamp();
+        const configuration = configurationFor('tsit5', { stop: 0.03, interval: 0.001, relative: 1e-11, absolute: 1e-17 });
+        const measured = await samplesOf(truth.document, configuration);
+        const csv = ['time,voltage', ...measured.samples.map((sample) => `${sample.time},${valueAt(sample, truth.voltage)}`)].join('\n');
+        const start = diodeClamp();
+        const resistance = parameterNamed(start.document, 'Resistance');
+        resistance.value = 1600;
+        resistance.tuning = { minimum: 500, maximum: 3000 };
+        const project = { ...start.document, runConfigurations: [{ id: 900, name: 'Fit', ...configuration }], activeRunConfigurationId: 900 };
+        const fitted = await fitWithEngine(JSON.stringify(project), csv, { backend: 'automatic', maxIterations: 100 }, options);
+        assert.equal(fitted.available, true, `The fit did not run: ${JSON.stringify(fitted.error ?? fitted.diagnostics ?? '')}`);
+        assert.equal(fitted.report.gradient, 'exact', `The fit's gradient is ${fitted.report.gradient} (${fitted.report.gradientReason ?? ''}).`);
+        const value = fitted.report.finalParameters[0].value;
+        assert.ok(Math.abs(value / 1000 - 1) < 1e-5, `The fit should recover R2 = 1000 Ω, got ${value}.`);
+        lines.push(`A fit round trip through the diode clamp: R2 = ${value.toPrecision(10)} Ω recovered from 1600 Ω by ${fitted.report.backend} with the exact gradient in ${fitted.report.evaluations} simulations.`);
+    }
+
+    // The memory a gradient check takes on one large block (stage 4 review), measured as the engine's peak resident size (time's own
+    // report, macOS and Linux): what the parameters reach goes through one vertex per block, not an edge from each value read to each of
+    // the block's unknowns (an 8,000-unknown ring held 64 million of them); and in the mass-matrix form, where no block is solved, the
+    // steps allocate no unit rows of states x integrated (a 6,000-state system's 288 MB a step, mostly untouched pages): the check within
+    // 230 MB of the run there.
+    {
+        const timeTool = '/usr/bin/time';
+        const platformFlag = process.platform === 'darwin' ? '-l' : process.platform === 'linux' ? '-v' : null;
+        if (!platformFlag || !existsSync(timeTool)) {
+            lines.push('The gradient check\'s memory on one large block: not measured here (no time tool with a peak resident size).');
+        } else {
+            const engine = await resolveEnginePath(options);
+            const directory = await mkdtemp(join(tmpdir(), 'konjugate-peak-'));
+            const wrapper = join(directory, 'engine.sh');
+            await writeFile(wrapper, `#!/bin/sh\nexec ${timeTool} ${platformFlag} -o "${directory}/time-$$.txt" "${engine}" "$@"\n`);
+            await chmod(wrapper, 0o755);
+            // The largest peak among the engine processes since the last call, in MB.
+            const peak = async () => {
+                let largest = 0;
+                for (const file of await readdir(directory)) {
+                    if (!file.startsWith('time-')) continue;
+                    const text = await readFile(join(directory, file), 'utf8');
+                    const mac = text.match(/(\d+)\s+maximum resident set size/);
+                    const linux = text.match(/Maximum resident set size \(kbytes\):\s*(\d+)/);
+                    if (mac) largest = Math.max(largest, Number(mac[1]) / 1048576);
+                    if (linux) largest = Math.max(largest, Number(linux[1]) / 1024);
+                    await rm(join(directory, file));
+                }
+                return largest;
+            };
+            const ringModel = (count, withRates) => {
+                const model = createModel('One large block');
+                const ring = model.node('Ring', { states: [...Array.from({ length: count }, (_, index) => [`w${index}`, `W${index}`, 0, '', 'algebraic']),
+                    ...(withRates ? Array.from({ length: count }, (_, index) => [`x${index}`, `X${index}`, 0, '']) : [])] });
+                if (withRates) {
+                    for (let index = 0; index < count; index += 1) {
+                        model.sourceTerm(ring, `x${index}`, difference(`w${index}`, `x${index}`), { [`w${index}`]: state(ring, `w${index}`), [`x${index}`]: state(ring, `x${index}`) });
+                    }
+                }
+                const rate = model.node('Rate', { position: [3, 0, 0], states: [['x', 'X', 0, '']] });
+                for (let index = 0; index < count; index += 1) {
+                    const next = `w${(index + 1) % count}`;
+                    const uses = { [`w${index}`]: state(ring, `w${index}`), [next]: state(ring, next) };
+                    if (index === 0) uses.b = parameter('Gain', 0.5, '');
+                    model.sourceTerm(ring, `w${index}`, difference(sum(1, product(index === 0 ? 'b' : 0.5, next)), `w${index}`), uses);
+                }
+                model.edge('Feed', ring, rate, 'x', difference('w', 'x'), { w: state(ring, 'w0'), x: state(rate, 'x') });
+                const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+                document.nodes[0].sourceTerms.flatMap((term) => term.parameters ?? []).find((entry) => entry.name === 'Gain').tuning = { minimum: 0.1, maximum: 0.9 };
+                return { document, x: rate.stateIds.x };
+            };
+            const measured = [];
+            const before = process.env.KONJUGATE_ENGINE_PATH;
+            process.env.KONJUGATE_ENGINE_PATH = wrapper;
+            try {
+                for (const { label, count, withRates, configuration, within } of [
+                    { label: 'an 8,000-unknown ring under Tsit5', count: 8000, withRates: false, configuration: { method: 'tsit5' },
+                        within: (plain, check) => check <= 3 * plain },
+                    { label: 'a 3,000-unknown ring and 3,000 Rate states under BDF in the mass-matrix form', count: 3000, withRates: true,
+                        configuration: { method: 'bdf', constraints: { form: 'massMatrix' } }, within: (plain, check) => check <= plain + 230 }
+                ]) {
+                    const { document, x } = ringModel(count, withRates);
+                    const run = { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.1, tolerance: { relative: 1e-8, absolute: 1e-10 }, ...configuration };
+                    const result = await samplesOf(document, run);
+                    if (configuration.constraints) assert.equal(result.constraints.form, 'massMatrix', `${label}: the mass-matrix form.`);
+                    const plain = await peak();
+                    const project = { ...document, runConfigurations: [{ id: 9999999, name: 'Check', ...run }], activeRunConfigurationId: 9999999 };
+                    const objective = { expression: 'integral((x - 1)^2)', direction: 'minimise', targetTime: 1, timeStep: 0.1, variables: [{ name: 'x', kind: 'state', id: x }] };
+                    const check = await checkGradientWithEngine(JSON.stringify(project), '', { objective, points: [] }, options);
+                    assert.equal(check.kind, 'exact', `${label}: the gradient check's kind ${check.kind} (${check.reason ?? ''}).`);
+                    const checked = await peak();
+                    assert.ok(plain > 0 && checked > 0, `${label}: no peak resident size measured.`);
+                    assert.ok(within(plain, checked), `${label}: the gradient check's peak ${checked.toFixed(0)} MB against the run's ${plain.toFixed(0)} MB.`);
+                    measured.push(`${label} ${checked.toFixed(0)} MB (the run ${plain.toFixed(0)} MB)`);
+                }
+            } finally {
+                if (before === undefined) delete process.env.KONJUGATE_ENGINE_PATH;
+                else process.env.KONJUGATE_ENGINE_PATH = before;
+                await rm(directory, { recursive: true, force: true });
+            }
+            lines.push(`The gradient check's peak resident size on one large block: ${measured.join('; ')}.`);
+        }
+    }
 }
 
 // ---- Findings, program parts, conditions and Euler's substeps (stage 2, second part) -------------------------------------------------
@@ -1039,6 +1361,49 @@ for (const [, check] of constraintReviewCases) lines.push(await check());
             }
         }
         lines.push('A session in the mass-matrix form (Rodas4, Rodas5P, BDF): back at a checkpoint with the charge replaced, the junction is found again and holds at every sample after; back at a checkpoint twice, the same bits; the state given back runs on to the bit (Rodas5P).');
+    }
+
+    // The diode clamp forced into the mass-matrix form under BDF, the run's absolute tolerance the charges' (stage 4 review): the junction's
+    // voltage is measured to the relative tolerance times its size or 1 at least, as the state-space form's solve measures it -- the run's
+    // absolute tolerance, near 1e-16, asked it for less than its residual's rounding near the zero crossings (0.0103, 0.0206, 0.0300 s),
+    // and the step became too small there. Every tolerance from 1e-6 to 1e-10, R2 = 1000 Ω and 1600 Ω, each within its tolerance's bound of
+    // the state-space form; then a fit from 1600 Ω in this form.
+    {
+        const resistanceOf = (document) => document.edges.flatMap((edge) => edge.parameters ?? []).find((entry) => entry.name === 'Resistance');
+        const withResistance = (resistance) => {
+            const clamp = diodeClamp();
+            resistanceOf(clamp.document).value = resistance;
+            return clamp;
+        };
+        let worst = 0;
+        for (const resistance of [1000, 1600]) {
+            const clamp = withResistance(resistance);
+            for (const relative of [1e-6, 1e-7, 1e-8, 1e-9, 1e-10]) {
+                for (const ratio of [1e-5, 1e-6, 1e-7]) {
+                    const configuration = { targetTime: 0.03, globalTimeStep: 0.001, outputInterval: 0.001, method: 'bdf', tolerance: { relative, absolute: relative * ratio } };
+                    const label = `R2 = ${resistance} Ω, ${relative} and ${relative * ratio}`;
+                    const mass = await samplesOf(clamp.document, { ...configuration, constraints: { form: 'massMatrix' } });
+                    assert.equal(mass.constraints.form, 'massMatrix', `${label}: the mass-matrix form.`);
+                    const space = await samplesOf(clamp.document, { ...configuration, constraints: { form: 'stateSpace' } });
+                    const difference = Math.max(...mass.samples.map((sample, index) => Math.abs(valueAt(sample, clamp.voltage) - valueAt(space.samples[index], clamp.voltage))));
+                    assert.ok(difference < 10 * relative, `${label}: the junction's voltage ${difference} V from the state-space form's.`);
+                    worst = Math.max(worst, difference / relative);
+                }
+            }
+        }
+        const configuration = { targetTime: 0.03, globalTimeStep: 0.0005, outputInterval: 0.0005, method: 'bdf', tolerance: { relative: 1e-9, absolute: 1e-15 }, constraints: { form: 'massMatrix' } };
+        const truth = diodeClamp();
+        const measured = await samplesOf(truth.document, configuration);
+        const csv = ['time,voltage', ...measured.samples.map((sample) => `${sample.time},${valueAt(sample, truth.voltage)}`)].join('\n');
+        const start = withResistance(1600);
+        resistanceOf(start.document).tuning = { minimum: 500, maximum: 3000 };
+        const project = { ...start.document, runConfigurations: [{ id: 900, name: 'Fit', ...configuration }], activeRunConfigurationId: 900 };
+        const fitted = await fitWithEngine(JSON.stringify(project), csv, { backend: 'automatic', maxIterations: 100 }, options);
+        assert.equal(fitted.available, true, `The mass-matrix fit did not run: ${JSON.stringify(fitted.error ?? fitted.diagnostics ?? '')}`);
+        assert.equal(fitted.report.gradient, 'exact', `The mass-matrix fit's gradient is ${fitted.report.gradient} (${fitted.report.gradientReason ?? ''}).`);
+        const value = fitted.report.finalParameters[0].value;
+        assert.ok(Math.abs(value / 1000 - 1) < 1e-6, `The mass-matrix fit should recover R2 = 1000 Ω, got ${value}.`);
+        lines.push(`The diode clamp forced into the mass-matrix form under BDF at every tolerance from 1e-6 to 1e-10 (absolute 1e-5 to 1e-7 of it), R2 = 1000 Ω and 1600 Ω: the junction within ${worst.toPrecision(2)} times the tolerance of the state-space form's; fitted from 1600 Ω in this form, R2 = ${value.toPrecision(10)} Ω in ${fitted.report.evaluations} simulations.`);
     }
 }
 

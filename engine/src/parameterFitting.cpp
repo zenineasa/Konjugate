@@ -541,6 +541,9 @@ boost::property_tree::ptree fittingRunConfiguration(const boost::property_tree::
             }
             // Adaptive's tolerances too; a state's own absolute tolerance travels with the document.
             if (const auto tolerance = entry.second.get_child_optional("tolerance")) configuration.put_child("tolerance", *tolerance);
+            // And how values found at every instant are solved (docs/proposals/algebraicConstraints.md): the Newton tolerance and try
+            // limit, and the form under Stiff, so a trial and its sensitivities take the run's own.
+            if (const auto constraints = entry.second.get_child_optional("constraints")) configuration.put_child("constraints", *constraints);
         }
     }
     return configuration;

@@ -339,7 +339,12 @@ struct BdfSensitivityEvents {
     // Nodes with events completing their integrator step after each accepted one (ProgramStepEvents' part), when the model has them.
     std::function<bool(double, double, const std::vector<double>&)> advance;
     bool accepted(double time, double step, const std::vector<double>& states) { return advance ? advance(time, step, states) : false; }
-    bool reset(double time, std::vector<double>& states) { return integrators::resetAtEvent(inner, time, states); }
+    // The mass-matrix form's hooks, as a run without sensitivities is given them: the algebraic states found again at an event's instant
+    // (ResettingEvents' part) and where the model jumps with no event (ProgramStepEvents::onRestart).
+    std::function<bool(double, std::vector<double>&)> onReset{};
+    std::function<bool(double, std::vector<double>&)> onRestart{};
+    bool restarting(double time, std::vector<double>& states) { return onRestart ? onRestart(time, states) : false; }
+    bool reset(double time, std::vector<double>& states) { return onReset ? onReset(time, states) : integrators::resetAtEvent(inner, time, states); }
 };
 
 // A version 2 program's memory in a result's checkpoint (protocol ProgramMemory), and back: reals as doubles, integers and flags as
@@ -1688,6 +1693,7 @@ private:
     }
     // The instant system's settings, from the run's method, tolerances and `constraints`.
     void configureInstantSystem(const boost::property_tree::ptree& document, const boost::property_tree::ptree& configuration);
+    void floorAlgebraicTolerances(const boost::property_tree::ptree& document, std::vector<double>& absolute) const;
     // The mass-matrix form under Rodas4, Rodas5P and BDF (docs/proposals/algebraicConstraints.md, stage 8): the algebraic states are states
     // of the method's, M y' = F(y, t) with M zero on their rows, each evaluation giving their residuals instead of solving them
     // (constraintFormAsked says when). `massMatrixScratch` holds an evaluation's values (explicit instant values worked out, algebraic
@@ -2592,6 +2598,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         if (hasTolerance(integration.method)) {
             absoluteToleranceByState = absoluteTolerances(document, executionPlan, integration.absoluteTolerance);
             if (!eventNodes.empty()) ownAbsoluteTolerance = statesWithOwnAbsoluteTolerance(document, executionPlan);
+            if (massMatrixForm) floorAlgebraicTolerances(document, absoluteToleranceByState);
         }
         // Switching conditions are located under Runge–Kutta 4, Adaptive and Stiff (not Dormand–Prince or Rodas4 with the error control
         // off, which is for measuring the method's order): their stage terms then read them latched.
@@ -3444,6 +3451,8 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
         return;
     }
     if (switching) sensitivityTracker->setEvents(&eventPlan, &switching->latches);
+    sensitivityTracker->setMassMatrixForm(massMatrixForm);
+    sensitivityTracker->setResidualTime([this](double time) { return residualTime(time); });
     // The Updates as the run settled them before its first step.
     try {
         sensitivityTracker->stageValuesMoved(currentTime, states, runControl.parameterValues, runControl.activeSchedules);
@@ -4790,6 +4799,17 @@ void Simulation::writeFmuEventResult(std::size_t eventNode, const NodeEventResul
     }
 }
 
+// In the mass-matrix form each algebraic state without an absolute tolerance of its own is measured, by the method and by the solves where
+// the run reads it, to at least the relative tolerance as its absolute one (as an FMU's state of nominal 1 is): the run's absolute tolerance,
+// chosen for the Rate states (a charge near a microcoulomb), would ask a junction's voltage near its zero crossing for less than its
+// residual's rounding, which neither BDF's Newton iteration nor the solve then settles under (stage 4 review). The state's own wins.
+void Simulation::floorAlgebraicTolerances(const boost::property_tree::ptree& document, std::vector<double>& absolute) const {
+    const auto own = statesWithOwnAbsoluteTolerance(document, executionPlan);
+    for (const auto state : executionPlan.constraintStates) {
+        if (state < absolute.size() && !(state < own.size() && own[state])) absolute[state] = std::max(absolute[state], integration.relativeTolerance);
+    }
+}
+
 // How the instant system's Newton solves stop (docs/proposals/algebraicConstraints.md, Newton blocks): under Adaptive and Stiff at the
 // run's tolerances, two orders under the step's; under Euler and Runge–Kutta 4 at relative 1e-10 and each state's own absolute
 // tolerance; a run configuration's `constraints: { tolerance, iterationLimit }` instead, when it says them.
@@ -4800,6 +4820,7 @@ void Simulation::configureInstantSystem(const boost::property_tree::ptree& docum
     settings.relative = integration.relativeTolerance;
     settings.absolute = absoluteTolerances(document, executionPlan, integration.absoluteTolerance);
     settings.ownAbsolute = statesWithOwnAbsoluteTolerance(document, executionPlan);
+    if (massMatrixForm) floorAlgebraicTolerances(document, settings.absolute);
     if (const auto constraints = configuration.get_child_optional("constraints")) {
         if (const auto tolerance = constraints->get_optional<double>("tolerance")) {
             if (!(*tolerance > 0) || !std::isfinite(*tolerance)) throw std::runtime_error("constraints.tolerance must be a finite positive number.");
@@ -5976,7 +5997,12 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 cornerEnd = elapsed;
             }
         }
-        if (atStart) massMatrixRestart(std::isnan(cornerAfterStart) ? currentTime : cornerAfterStart, reached);
+        if (atStart) {
+            const double at = std::isnan(cornerAfterStart) ? currentTime : cornerAfterStart;
+            massMatrixRestart(at, reached);
+            // The algebraic states found again: their sensitivities too (stage 4).
+            trackSensitivities([&](SensitivityTracker& tracker) { tracker.stageValuesMoved(at, reached, runControl.parameterValues, runControl.activeSchedules); });
+        }
     };
     struct ClearingCorners {
         Simulation& simulation;
@@ -6260,22 +6286,38 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             Table table{*this};
             std::function<bool(double, double, const std::vector<double>&)> advance;
             if (programsAdvanceAtSteps) advance = [&](double time, double step, const Values& accepted) { return advanceProgramsAfter(time, step, accepted); };
+            // The mass-matrix form (stage 8): the algebraic states found again at an event and where the model jumps without one, as without
+            // sensitivities, and their sensitivities with them (stage 4).
+            std::function<bool(double, std::vector<double>&)> foundAgainAtEvent, foundAgainAtRestart;
+            if (massMatrixForm) {
+                const auto followed = [this](double time, Values& values, bool changed) {
+                    trackSensitivities([&](SensitivityTracker& tracker) { tracker.stageValuesMoved(time, values, runControl.parameterValues, runControl.activeSchedules); });
+                    return changed;
+                };
+                foundAgainAtRestart = [&, followed](double time, Values& values) { return followed(time, values, massMatrixRestart(time, values)); };
+                if (switching) foundAgainAtEvent = [&, followed](double time, Values& values) { return followed(time, values, massMatrixHook(time, values)); };
+            }
             if (switching && exchangeEvents) {
                 withSwitching([&](auto& inner) {
                     BdfSensitivityEvents<std::remove_reference_t<decltype(inner)>, decltype(fired), Table> events{inner, fired, table};
                     events.advance = advance;
+                    // As without sensitivities (ProgramStepEvents' onRestart); an event's instant is the FMUs' (ExchangeEvents' own reset).
+                    events.onRestart = foundAgainAtRestart;
                     integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
                         bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
                 });
             } else if (switching) {
                 BdfSensitivityEvents<std::remove_reference_t<decltype(*switching)>, decltype(fired), Table> events{*switching, fired, table};
                 events.advance = advance;
+                events.onReset = foundAgainAtEvent;
+                events.onRestart = foundAgainAtRestart;
                 integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
                     bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
             } else {
                 integrators::BdfNoEvents none;
                 BdfSensitivityEvents<integrators::BdfNoEvents, decltype(fired), Table> events{none, fired, table};
                 events.advance = advance;
+                events.onRestart = foundAgainAtRestart;
                 integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
                     bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
             }

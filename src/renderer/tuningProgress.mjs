@@ -153,6 +153,7 @@ const GRADIENT_REASONS = new Set(['methodNotDifferentiated', 'updates', 'nodePro
     'modelExchangeEvents', 'modelExchangeStart', 'modelExchangeDiscrete', 'modelExchangeLoop', 'constraints', 'constraintsUnderStiff']);
 
 // Why a fit's gradient is differences, said as a clause: the engine's code (GradientLimitation, engine/include/sensitivities.hpp).
+// modelExchangeLoop and constraints are no longer given (algebraicConstraints.md, stage 4 follows both); kept for fits saved before.
 export function gradientReasonText(code, method = '') {
     if (!GRADIENT_REASONS.has(code)) return t('tuning.gradientReason.other');
     return t(`tuning.gradientReason.${code}`, { method: METHOD_NAMES[method] ?? method });

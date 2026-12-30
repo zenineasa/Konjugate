@@ -92,11 +92,8 @@ ProgramTermRule programTermRule(const IntegrationSettings& integration, const Pr
 NodeProgramRule nodeProgramRule(const ProviderEvaluator* providers) {
     return [providers](const NodeExecutionPlan& node) -> std::optional<GradientLimitation> {
         if (!node.nodeProvider || !node.nodeProvider->withEvents) return GradientLimitation{"nodeProgram", "a node is a program or an FMU, which gives no derivatives", {}};
-        // A ring of FMU outputs solved at every stage (docs/proposals/algebraicConstraints.md): its derivatives need the implicit function
-        // theorem, built in stage 4.
-        if (node.nodeProvider->inLoop) {
-            return GradientLimitation{"modelExchangeLoop", "FMUs' outputs depend instantly on each other, a loop the gradient does not follow yet", {}};
-        }
+        // A ring of FMU outputs solved at every stage (docs/proposals/algebraicConstraints.md) is followed through the implicit function
+        // theorem (stage 4), as each output alone is through its derivatives.
         if (providers && providers->nodeEventIndicatorCount(node.nodeId) > 0) {
             return GradientLimitation{"modelExchangeEvents", "an FMU has event indicators, whose events' instants are not differentiated yet", {}};
         }
@@ -233,6 +230,76 @@ std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const 
         // A node stepped on its own under a whole-model method: its states are not the stages'.
         if (whole && nodeIndex < whole->nodes.size() && whole->nodes[nodeIndex].stepped && !withEvents) nodeOwnedByProgram(node, byStepped);
     }
+    // The instant system's residuals (docs/proposals/algebraicConstraints.md, stage 4): by the implicit function theorem every unknown of a
+    // block moves with everything any of its rows reads, so each state a residual's part reads, and each tuned parameter it carries, moves
+    // every unknown of the part's block (every algebraic and found state, without the system's blocks). A program's part is differenced
+    // by the states it reads, but a tuned parameter it reads itself is not followed (its g_p is not worked out); and a block with a program's
+    // part or an FMU's output moves its unknowns as a program does, for the switching conditions.
+    if (!plan.residualTasks.empty()) {
+        const auto* system = plan.instantSystem.get();
+        // Per plan state that is a row of an implicit block: the block's unknowns.
+        std::vector<std::size_t> blockOfRow(stateCount, none);
+        std::vector<std::vector<std::size_t>> unknownsOf;
+        std::vector<unsigned char> programmedBlock;
+        if (system) {
+            for (const auto& block : system->blocks) {
+                if (!block.implicit) continue;
+                std::vector<std::size_t> unknowns;
+                bool programmed = !block.programParts.empty() || !block.programNodes.empty();
+                for (const auto entry : block.entries) {
+                    unknowns.push_back(system->entries[entry].state);
+                    if (!system->entries[entry].implicit) programmed = true;
+                }
+                for (const auto row : block.rows) if (system->entries[row].implicit) blockOfRow[system->entries[row].state] = unknownsOf.size();
+                unknownsOf.push_back(std::move(unknowns));
+                programmedBlock.push_back(programmed ? 1 : 0);
+            }
+        }
+        // One vertex per block after the states (and one for every unknown, where no instant system says the blocks), so a residual's
+        // reads reach its block's unknowns through it: edges in the bindings plus the blocks' sizes, not their product.
+        unknownsOf.push_back(plan.constraintStates);
+        programmedBlock.push_back(0);
+        const auto everyBlock = unknownsOf.size() - 1;
+        const auto vertexOf = [&](std::size_t block) { return stateCount + block; };
+        fromState.resize(stateCount + unknownsOf.size());
+        for (std::size_t block = 0; block < unknownsOf.size(); ++block) fromState[vertexOf(block)] = unknownsOf[block];
+        for (const auto& node : plan.nodes) {
+            const auto parts = plan.residualTasks.find(node.nodeId);
+            if (parts == plan.residualTasks.end()) continue;
+            for (const auto& task : parts->second) {
+                const auto row = node.stateIndexes.at(task.outputStateIndex);
+                const auto found = row < blockOfRow.size() ? blockOfRow[row] : none;
+                const auto block = found == none ? everyBlock : found;
+                const auto vertex = vertexOf(block);
+                const bool program = task.implementation != ContributionImplementation::equation;
+                const GradientLimitation* why = nullptr;
+                if (program) {
+                    const auto reason = programs ? programs(task) : std::optional<GradientLimitation>(byTerm);
+                    ownReasons.push_back(std::make_unique<GradientLimitation>(reason ? *reason : byTerm));
+                    why = ownReasons.back().get();
+                    programmedBlock[block] = 1;
+                }
+                for (const auto& bound : task.bindings) {
+                    if (bound.source == BindingSource::parameter) {
+                        const auto tuned = tunedOf(task, bound);
+                        if (tuned == none) continue;
+                        if (program) { if (!readDirectly[tuned]) readDirectly[tuned] = why; }
+                        else fromParameter[tuned].push_back(vertex);
+                        continue;
+                    }
+                    const auto state = boundState(node, bound);
+                    if (state == none) continue;
+                    // A program's part followed (a pure version 2 program) is differenced by the states it reads, as an equation is read.
+                    if (program && programs && !programs(task)) fromState[state].push_back(vertex);
+                    else if (program) markRead(state, *why);
+                    else fromState[state].push_back(vertex);
+                }
+            }
+        }
+        for (std::size_t block = 0; block < unknownsOf.size(); ++block) {
+            if (programmedBlock[block]) for (const auto unknown : unknownsOf[block]) moved[unknown] = 1;
+        }
+    }
     // The update phase: a term worked out as an equation moves the Update it sets from what it reads, as an equation does; one worked out
     // by a program reads as a program, and the Update it sets is the program's.
     for (const auto& step : plan.updateSteps) {
@@ -306,7 +373,9 @@ std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const 
         }
     }
     std::vector<std::optional<GradientLimitation>> reasons(parameters.size());
-    std::vector<unsigned char> reached(stateCount);
+    // The vertices: the states, then the residuals' blocks (above).
+    const auto vertexCount = fromState.size();
+    std::vector<unsigned char> reached(vertexCount);
     std::vector<std::size_t> pending;
     for (std::size_t index = 0; index < parameters.size(); ++index) {
         if (readDirectly[index]) {
@@ -316,7 +385,7 @@ std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const 
         std::fill(reached.begin(), reached.end(), 0);
         pending.clear();
         const auto reach = [&](std::size_t state) {
-            if (state < stateCount && !reached[state]) {
+            if (state < vertexCount && !reached[state]) {
                 reached[state] = 1;
                 pending.push_back(state);
             }
@@ -330,7 +399,7 @@ std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const 
                 while (!pending.empty() && !atStart) {
                     const auto state = pending.back();
                     pending.pop_back();
-                    if (readAtStart[state]) atStart = true;
+                    if (state < stateCount && readAtStart[state]) atStart = true;
                     for (const auto next : fromStateAtStart[state]) reach(next);
                 }
                 if (atStart) {
@@ -346,7 +415,7 @@ std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const 
         while (!pending.empty()) {
             const auto state = pending.back();
             pending.pop_back();
-            if (read[state]) {
+            if (state < stateCount && read[state]) {
                 reasons[index] = *read[state];
                 break;
             }
@@ -366,11 +435,27 @@ std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& 
         return GradientLimitation{"methodNotDifferentiated", "the model runs " + std::string(integrationMethodName(integration.method)) +
             ", whose steps are not differentiated yet", std::string(integrationMethodName(integration.method))};
     }
-    // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2): the implicit function theorem in the tangent comes in stage 4, and
-    // under Rosenbrock only if a model needs it; meanwhile the gradient is left to whole-run differences, said in words.
-    if (!plan.constraintStates.empty()) {
-        if (rosenbrock) return GradientLimitation{"constraintsUnderStiff", "some values are found at every instant, which the stiff method's steps do not differentiate", {}};
-        return GradientLimitation{"constraints", "some values are found at every instant, which the gradient does not follow yet", {}};
+    // Algebraic and found states (docs/proposals/algebraicConstraints.md, stage 4): their tangents come from the implicit function theorem
+    // under Euler node by node, the explicit methods and BDF; a Rosenbrock step's tangent would need every residual's second derivatives
+    // through z(x), so under Rosenbrock the gradient is left to whole-run differences, said in words, until a model needs it.
+    if (!plan.constraintStates.empty() && rosenbrock) {
+        return GradientLimitation{"constraintsUnderStiff", "some values are found at every instant, which the stiff method's steps do not differentiate", {}};
+    }
+    // Every equation part of a residual differentiated by each binding, as the terms are below (the residuals' map is visited in the plan's
+    // node order, so the answer is the same every time).
+    for (const auto& node : plan.nodes) {
+        const auto parts = plan.residualTasks.find(node.nodeId);
+        if (parts == plan.residualTasks.end()) continue;
+        for (const auto& task : parts->second) {
+            if (task.implementation != ContributionImplementation::equation) continue;
+            for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
+                try {
+                    static_cast<void>(differentiateExpression(task.expression, binding));
+                } catch (const std::exception&) {
+                    return GradientLimitation{"notDifferentiable", "an equation uses an operation that cannot be differentiated", {}};
+                }
+            }
+        }
     }
     // Updates are differentiated as the update phase works them out, but for a ring, swept to its fixed point.
     for (const auto& group : plan.settleGroups) {
@@ -456,6 +541,18 @@ struct UpdateSymbolTerm {
     ExpressionProgram program;
 };
 
+// An implicit block's row's derivative by a tuned parameter one of its equation parts carries (stage 4): the residual node and part, the
+// block's row, the parameter, and whether the part is negated.
+struct SensitivityTracker::ParameterRowTerm {
+    std::size_t residualNode = 0;
+    std::size_t task = 0;
+    std::size_t row = 0;
+    std::size_t tuned = 0;
+    bool negate = false;
+    CompiledExpression expression;
+    ExpressionProgram program;
+};
+
 struct SensitivityTracker::UpdateTerms {
     // Set by a program, or with no derivatives: nothing to add.
     bool skipped = false;
@@ -467,7 +564,7 @@ struct SensitivityTracker::UpdateTerms {
 
 SensitivityTracker::SensitivityTracker(const ExecutionPlan& plan, std::vector<SensitivityParameter> parameters, const WholeModelPlan* whole,
                                        ProviderEvaluator* providers, const IntegrationSettings* integration)
-    : plan_(plan), parameters_(std::move(parameters)), whole_(whole), providers_(providers) {
+    : plan_(plan), parameters_(std::move(parameters)), whole_(whole), providers_(providers), instant_(plan.instantSystem.get()) {
     if (providers_ && integration) {
         programRule_ = programTermRule(*integration, providers_);
         // A node stepped on its own under a whole-model method is not followed, whatever it is.
@@ -554,6 +651,54 @@ void SensitivityTracker::compileTerms() {
     if (whole_) {
         stageTerms_.reserve(whole_->nodes.size());
         for (const auto& node : whole_->nodes) stageTerms_.push_back(compile(node.stageNode.contributions));
+    }
+    // The instant system's implicit rows' derivatives by the tuned parameters their equation parts carry (g_p), from the residual nodes and
+    // from their latched copies alike, each part's row found as differentiateBlockParts finds it.
+    blockParameterTerms_.clear();
+    latchedBlockParameterTerms_.clear();
+    if (instant_ && instant_->residualNodes) {
+        const auto& system = *instant_;
+        const auto compileBlock = [&](const InstantBlock& block, const std::vector<NodeExecutionPlan>& nodes) {
+            std::vector<ParameterRowTerm> terms;
+            std::vector<std::size_t> rowOfState(system.entryOfState.size(), none);
+            for (std::size_t row = 0; row < block.rows.size(); ++row) {
+                const auto& equation = system.entries[block.rows[row]];
+                if (equation.implicit) rowOfState[equation.state] = row;
+            }
+            for (const auto planNode : block.residualNodes) {
+                const auto residualNode = system.residualNodeOf[planNode];
+                if (residualNode == none || residualNode >= nodes.size()) continue;
+                const auto& node = nodes[residualNode];
+                for (std::size_t task = 0; task < node.contributions.size(); ++task) {
+                    const auto& part = node.contributions[task];
+                    const auto row = rowOfState[node.stateIndexes.at(part.outputStateIndex)];
+                    if (row == none || part.implementation != ContributionImplementation::equation) continue;
+                    for (std::size_t binding = 0; binding < part.bindings.size(); ++binding) {
+                        const auto& bound = part.bindings[binding];
+                        if (bound.source != BindingSource::parameter || bound.parameterIndex >= part.parameters.size()) continue;
+                        const auto tuned = tunedIndexOf(part.parameters[bound.parameterIndex], parameters_);
+                        if (tuned == none) continue;
+                        auto derivative = differentiateExpression(part.expression, binding);
+                        if (!derivative) continue;
+                        ParameterRowTerm term;
+                        term.residualNode = residualNode;
+                        term.task = task;
+                        term.row = row;
+                        term.tuned = tuned;
+                        term.negate = part.negateOutput;
+                        term.program = compileExpressionProgram(*derivative);
+                        term.expression = std::move(*derivative);
+                        terms.push_back(std::move(term));
+                    }
+                }
+            }
+            return terms;
+        };
+        for (const auto& block : system.blocks) {
+            const bool implicit = block.newton && block.implicit;
+            blockParameterTerms_.push_back(implicit ? compileBlock(block, *system.residualNodes) : std::vector<ParameterRowTerm>{});
+            latchedBlockParameterTerms_.push_back(implicit && system.latchedResidualNodes ? compileBlock(block, *system.latchedResidualNodes) : std::vector<ParameterRowTerm>{});
+        }
     }
 }
 
@@ -680,10 +825,15 @@ void SensitivityTracker::stageTangent(double time, const StateValues& givenState
     // With nodes with events' outputs worked out at the stages: those outputs as of this stage, and their sensitivities from what they read.
     StateValues stagedStates;
     std::vector<double> stagedSensitivities;
-    const bool withStageValues = staged(time, givenStates, stagedStates);
+    // The latches the stage read, which a residual's part with a condition reads too (the current ones when none are given).
+    const auto* stageLatches = latches ? latches : latches_;
+    const bool withStageValues = staged(time, givenStates, stagedStates, stageLatches);
     if (withStageValues) {
         stagedSensitivities = givenSensitivities;
-        stageValueSensitivities(time, stagedStates, stagedSensitivities);
+        // With the instant system: every value found at the stage moved by the implicit function theorem (stage 4); in the mass-matrix form
+        // the algebraic states are the method's, moved as given.
+        if (instant_) instantTangent(time, stagedStates, stagedSensitivities, count, true, false, stageLatches, !massMatrix_);
+        else stageValueSensitivities(time, stagedStates, stagedSensitivities);
     }
     const auto& stageStates = withStageValues ? stagedStates : givenStates;
     const auto& stageSensitivities = withStageValues ? stagedSensitivities : givenSensitivities;
@@ -743,11 +893,304 @@ void SensitivityTracker::stageTangent(double time, const StateValues& givenState
     }
 }
 
-bool SensitivityTracker::staged(double time, const StateValues& states, StateValues& staged) const {
+namespace {
+
+// The step a scheduled parameter's rate is taken over, backwards from the time: exact for a linear piece (the schedules' interpolation)
+// to the rounding of its values, which this keeps near 1e-10 of them.
+double scheduleStep(double time) { return 1e-6 * std::max(1.0, std::abs(time)); }
+
+// The instant system's statistics as they were, put back when a solve beside the run (the sensitivities') is done: the run's summary counts
+// the run's own solves alone.
+struct KeptStatistics {
+    InstantSystem& system;
+    InstantStatistics statistics = system.statistics;
+    std::vector<InstantStatistics> nodeStatistics = system.nodeStatistics;
+    ~KeptStatistics() {
+        system.statistics = statistics;
+        system.nodeStatistics = nodeStatistics;
+    }
+};
+
+// Each Newton block's kept start replaced by its tear values in `states` (null: nothing replaced) while a solve beside the run starts from
+// them, and put back after: the kept residual is cleared meanwhile, so the solve does not take the start for the point kept.
+struct KeptGuesses {
+    InstantSystem& system;
+    std::vector<std::vector<double>> guesses;
+    std::vector<std::vector<double>> residuals;
+    KeptGuesses(InstantSystem& instant, const StateValues* states) : system(instant) {
+        if (!states) return;
+        guesses.resize(system.kept.size());
+        residuals.resize(system.kept.size());
+        for (std::size_t index = 0; index < system.kept.size(); ++index) {
+            auto& kept = system.kept[index];
+            if (!kept.ready) continue;
+            guesses[index] = kept.guess;
+            residuals[index] = std::move(kept.residual);
+            kept.residual.clear();
+            const auto& tears = system.blocks[index].tears;
+            for (std::size_t tear = 0; tear < tears.size() && tear < kept.guess.size(); ++tear) {
+                kept.guess[tear] = states->at(system.entries[tears[tear]].state);
+            }
+        }
+    }
+    ~KeptGuesses() {
+        for (std::size_t index = 0; index < guesses.size(); ++index) {
+            if (!system.kept[index].ready) continue;
+            system.kept[index].guess = std::move(guesses[index]);
+            system.kept[index].residual = std::move(residuals[index]);
+        }
+    }
+};
+
+}
+
+bool SensitivityTracker::staged(double time, const StateValues& states, StateValues& staged, const std::vector<double>* latches, bool jump,
+                                bool fromStates) const {
+    if (instant_) {
+        if (!liveParameterValues_ || !activeSchedules_) return false;
+        staged = states;
+        const KeptStatistics kept{*plan_.instantSystem};
+        const KeptGuesses guesses{*plan_.instantSystem, fromStates ? &states : nullptr};
+        if (fromStates && !(massMatrix_ && !jump)) {
+            applyInstantSystem(plan_, staged, *liveParameterValues_, *activeSchedules_, time, providers_, InstantSolve::jump, latches);
+        } else if (massMatrix_ && !jump) {
+            std::vector<double> residuals(states.size(), 0.0);
+            evaluateInstantResiduals(plan_, staged, *liveParameterValues_, *activeSchedules_, residualAt(time), providers_, latches, residuals);
+        } else {
+            applyInstantSystem(plan_, staged, *liveParameterValues_, *activeSchedules_, time, providers_, jump ? InstantSolve::jump : InstantSolve::stage, latches);
+        }
+        return true;
+    }
     if (plan_.stageValueNodes.empty() || !providers_ || !liveParameterValues_ || !activeSchedules_) return false;
     staged = states;
     applyInstantSystem(plan_, staged, *liveParameterValues_, *activeSchedules_, time, providers_);
     return true;
+}
+
+bool SensitivityTracker::isAlgebraic(std::size_t state) const {
+    if (!instant_ || state >= instant_->entryOfState.size()) return false;
+    const auto entry = instant_->entryOfState[state];
+    return entry != none && instant_->entries[entry].implicit;
+}
+
+void SensitivityTracker::blockRowDerivatives(std::size_t blockIndex, double time, const StateValues& states, const std::vector<double>* latches,
+                                             std::vector<RowDerivative>& out, std::vector<std::size_t>& unknowns) const {
+    const auto& system = *instant_;
+    const auto& block = system.blocks[blockIndex];
+    out.clear();
+    unknowns.clear();
+    if (block.implicit) {
+        // Its rows matched to its tears, which are every unknown in it (implicit blocks are not torn).
+        constraintRowDerivatives(plan_, system, block, states, time, *liveParameterValues_, *activeSchedules_, providers_, out, latches);
+        for (const auto tear : block.tears) unknowns.push_back(system.entries[tear].state);
+        return;
+    }
+    // A loop of FMU outputs, untorn: each output's row y - h(inputs), 1 by itself less h's derivatives by what it reads.
+    std::vector<double> entries;
+    for (std::size_t row = 0; row < block.entries.size(); ++row) {
+        const auto& at = system.entries[block.entries[row]];
+        unknowns.push_back(at.state);
+        out.push_back({row, at.state, 1.0});
+        const auto& node = plan_.nodes[at.node];
+        const auto& provider = *node.nodeProvider;
+        exchangeDerivatives(at.node, time, states, entries);
+        const auto columns = provider.bindings.size();
+        const auto& output = provider.outputs[at.output];
+        for (std::size_t binding = 0; binding < columns; ++binding) {
+            const auto& bound = provider.bindings[binding];
+            if (output.declaresDependencies && std::find(output.dependsOn.begin(), output.dependsOn.end(), bound.symbol) == output.dependsOn.end()) continue;
+            const auto state = boundState(node, bound);
+            if (state == none) continue;
+            out.push_back({row, state, -entries.at(at.output * columns + binding)});
+        }
+    }
+}
+
+void SensitivityTracker::addParameterRows(std::size_t blockIndex, double time, const StateValues& states, const std::vector<double>* latches,
+                                          std::size_t width, std::vector<double>& out, double sign) const {
+    const auto& system = *instant_;
+    const bool latched = latches && system.latchedResidualNodes;
+    const auto& terms = (latched ? latchedBlockParameterTerms_ : blockParameterTerms_).at(blockIndex);
+    if (terms.empty()) return;
+    const auto& nodes = *(latched ? system.latchedResidualNodes : system.residualNodes);
+    // Each residual node's parameters at this point, once; each part's symbols as constraintRowDerivatives binds them.
+    std::vector<NodeParameterValues> parameters(nodes.size());
+    std::vector<unsigned char> ready(nodes.size(), 0);
+    std::vector<double> symbols;
+    for (const auto& term : terms) {
+        const auto& node = nodes[term.residualNode];
+        if (!ready[term.residualNode]) {
+            parameters[term.residualNode] = resolveParameterValues(node, *liveParameterValues_, *activeSchedules_, time);
+            ready[term.residualNode] = 1;
+        }
+        const auto& part = node.contributions[term.task];
+        symbols.assign(part.bindings.size(), 0.0);
+        for (const auto slot : part.latchSlots) symbols.push_back(latches->at(slot));
+        for (std::size_t binding = 0; binding < part.bindings.size(); ++binding) {
+            const auto& compiled = part.bindings[binding];
+            if (compiled.source == BindingSource::parameter) symbols[binding] = parameters[term.residualNode].at(term.task).at(compiled.parameterIndex);
+            else if (compiled.source == BindingSource::localState) symbols[binding] = states.at(node.stateIndexes.at(compiled.valueIndex));
+            else if (compiled.source == BindingSource::simulationTime) symbols[binding] = time;
+            else symbols[binding] = states.at(compiled.valueIndex);
+        }
+        const double value = evaluateExpressionProgram(term.expression, term.program, symbols);
+        if (!std::isfinite(value)) throw std::runtime_error("A sensitivity's derivative is not a finite number.");
+        out[term.row * width + term.tuned] += sign * (term.negate ? -value : value);
+    }
+}
+
+void SensitivityTracker::instantTangent(double time, const StateValues& states, std::vector<double>& moved, std::size_t width, bool withParameters,
+                                        bool withTime, const std::vector<double>* latches, bool implicitBlocks, const std::vector<std::size_t>* onlyBlocks) const {
+    const auto& system = *instant_;
+    std::vector<double> entries;
+    std::vector<double> value(width);
+    std::vector<RowDerivative> derivatives;
+    std::vector<RowDerivative> matrix;
+    std::vector<std::size_t> unknowns;
+    std::vector<double> right;
+    std::vector<std::size_t> columnOf(states.size(), none);
+    // g_t's part from the scheduled parameters an implicit block's equation parts carry: each one's derivative times its rate just before
+    // the time (the side a jump's flow is taken on), into the time column.
+    const auto scheduledTimeRows = [&](const InstantBlock& block) {
+        const bool latched = latches && system.latchedResidualNodes;
+        const auto& nodes = *(latched ? system.latchedResidualNodes : system.residualNodes);
+        std::vector<std::size_t> rowOf;
+        std::vector<double> symbols;
+        for (const auto planNode : block.residualNodes) {
+            const auto residualNode = system.residualNodeOf[planNode];
+            if (residualNode == none || residualNode >= nodes.size()) continue;
+            const auto& node = nodes[residualNode];
+            const auto now = resolveParameterValues(node, *liveParameterValues_, *activeSchedules_, time);
+            const auto earlier = resolveParameterValues(node, *liveParameterValues_, *activeSchedules_, time - scheduleStep(time));
+            for (std::size_t task = 0; task < node.contributions.size(); ++task) {
+                const auto& part = node.contributions[task];
+                if (part.implementation != ContributionImplementation::equation) continue;
+                std::size_t row = none;
+                const auto output = node.stateIndexes.at(part.outputStateIndex);
+                for (std::size_t index = 0; index < block.rows.size(); ++index) {
+                    const auto& equation = system.entries[block.rows[index]];
+                    if (equation.implicit && equation.state == output) row = index;
+                }
+                if (row == none) continue;
+                bool bound = false;
+                for (std::size_t binding = 0; binding < part.bindings.size(); ++binding) {
+                    const auto& compiled = part.bindings[binding];
+                    if (compiled.source != BindingSource::parameter) continue;
+                    const double rate = (now.at(task).at(compiled.parameterIndex) - earlier.at(task).at(compiled.parameterIndex)) / scheduleStep(time);
+                    if (rate == 0.0 || !std::isfinite(rate)) continue;
+                    const auto derivative = differentiateExpression(part.expression, binding);
+                    if (!derivative) continue;
+                    if (!bound) {
+                        symbols.assign(part.bindings.size(), 0.0);
+                        for (const auto slot : part.latchSlots) symbols.push_back(latches->at(slot));
+                        for (std::size_t index = 0; index < part.bindings.size(); ++index) {
+                            const auto& source = part.bindings[index];
+                            if (source.source == BindingSource::parameter) symbols[index] = now.at(task).at(source.parameterIndex);
+                            else if (source.source == BindingSource::localState) symbols[index] = states.at(node.stateIndexes.at(source.valueIndex));
+                            else if (source.source == BindingSource::simulationTime) symbols[index] = time;
+                            else symbols[index] = states.at(source.valueIndex);
+                        }
+                        bound = true;
+                    }
+                    const double value = derivative->evaluate(symbols) * rate;
+                    right[row * width] -= part.negateOutput ? -value : value;
+                }
+            }
+        }
+    };
+    const auto one = [&](std::size_t blockIndex) {
+        const auto& block = system.blocks[blockIndex];
+        if (!block.newton) {
+            // An output worked out alone from what it reads: its node's derivatives, for a node followed (stageValueSensitivities' rule).
+            for (const auto entry : block.entries) {
+                const auto& at = system.entries[entry];
+                if (at.implicit || !exchangeNodes_[at.node]) continue;
+                const auto& node = plan_.nodes[at.node];
+                const auto& provider = *node.nodeProvider;
+                const auto columns = provider.bindings.size();
+                exchangeDerivatives(at.node, time, states, entries);
+                std::fill(value.begin(), value.end(), 0.0);
+                for (std::size_t binding = 0; binding < columns; ++binding) {
+                    const double derivative = entries[at.output * columns + binding];
+                    const auto state = derivative == 0.0 ? none : boundState(node, provider.bindings[binding]);
+                    if (state == none) continue;
+                    for (std::size_t column = 0; column < width; ++column) value[column] += derivative * moved[state * width + column];
+                }
+                std::copy(value.begin(), value.end(), moved.begin() + static_cast<std::ptrdiff_t>(at.state * width));
+            }
+            return;
+        }
+        if (block.implicit && !implicitBlocks) return;
+        // A block holding an output of a node not followed moves with no parameter followed (parametersReachingPrograms): left as it is.
+        for (const auto entry : block.entries) {
+            const auto& at = system.entries[entry];
+            if (!at.implicit && !exchangeNodes_[at.node]) return;
+        }
+        blockRowDerivatives(blockIndex, time, states, latches, derivatives, unknowns);
+        const auto m = unknowns.size();
+        for (std::size_t column = 0; column < m; ++column) columnOf[unknowns[column]] = column;
+        matrix.clear();
+        right.assign(m * width, 0.0);
+        for (const auto& derivative : derivatives) {
+            if (derivative.state == none) {
+                if (withTime) right[derivative.row * width] -= derivative.value;
+                continue;
+            }
+            if (columnOf[derivative.state] != none) {
+                matrix.push_back({derivative.row, columnOf[derivative.state], derivative.value});
+                continue;
+            }
+            if (derivative.value == 0.0) continue;
+            const double* from = &moved[derivative.state * width];
+            for (std::size_t column = 0; column < width; ++column) right[derivative.row * width + column] -= derivative.value * from[column];
+        }
+        if (withParameters && block.implicit) addParameterRows(blockIndex, time, states, latches, width, right, -1.0);
+        if (withTime && block.implicit) scheduledTimeRows(block);
+        for (const auto unknown : unknowns) columnOf[unknown] = none;
+        if (!solveConstraintSystem(m, matrix, right, width)) {
+            throw std::runtime_error("the values found at every instant cannot be solved for their sensitivities here");
+        }
+        for (std::size_t column = 0; column < m; ++column) {
+            for (std::size_t index = 0; index < width; ++index) {
+                const double solved = right[column * width + index];
+                if (!std::isfinite(solved)) throw std::runtime_error("A sensitivity's derivative is not a finite number.");
+                moved[unknowns[column] * width + index] = solved;
+            }
+        }
+    };
+    if (onlyBlocks) for (const auto block : *onlyBlocks) one(block);
+    else for (std::size_t block = 0; block < system.blocks.size(); ++block) one(block);
+}
+
+void SensitivityTracker::residualTangent(double givenTime, const StateValues& states, const std::vector<double>& sensitivities, std::vector<double>& rates) const {
+    // The residuals read the schedules where the run reads them (residualAt).
+    const double time = residualAt(givenTime);
+    const auto count = parameters_.size();
+    const auto& system = *instant_;
+    // The explicit values at this point and their tangents first, which the residuals may read.
+    StateValues stagedStates;
+    auto moved = sensitivities;
+    if (!staged(time, states, stagedStates, latches_)) return;
+    instantTangent(time, stagedStates, moved, count, true, false, latches_, false);
+    std::vector<RowDerivative> derivatives;
+    std::vector<std::size_t> unknowns;
+    std::vector<double> rows;
+    for (std::size_t blockIndex = 0; blockIndex < system.blocks.size(); ++blockIndex) {
+        const auto& block = system.blocks[blockIndex];
+        if (!block.newton || !block.implicit) continue;
+        blockRowDerivatives(blockIndex, time, stagedStates, latches_, derivatives, unknowns);
+        rows.assign(unknowns.size() * count, 0.0);
+        for (const auto& derivative : derivatives) {
+            if (derivative.state == none || derivative.value == 0.0) continue;
+            const double* from = &moved[derivative.state * count];
+            for (std::size_t parameter = 0; parameter < count; ++parameter) rows[derivative.row * count + parameter] += derivative.value * from[parameter];
+        }
+        addParameterRows(blockIndex, time, stagedStates, latches_, count, rows, 1.0);
+        // Row i is written at the state it is matched to (evaluateInstantResiduals' slots): block.tears[i].
+        for (std::size_t row = 0; row < unknowns.size(); ++row) {
+            for (std::size_t parameter = 0; parameter < count; ++parameter) rates[unknowns[row] * count + parameter] += rows[row * count + parameter];
+        }
+    }
 }
 
 void SensitivityTracker::exchangeDerivatives(std::size_t nodeIndex, double time, const StateValues& states, std::vector<double>& entries) const {
@@ -787,7 +1230,21 @@ void SensitivityTracker::stageValueSensitivities(double time, const StateValues&
 
 void SensitivityTracker::stageValuesMoved(double time, const StateValues& states, const EntityValues& liveParameterValues,
                                           const std::vector<ParameterSchedule>& activeSchedules) {
-    if (plan_.stageValueNodes.empty() || parameters_.empty()) return;
+    if (parameters_.empty()) return;
+    // The instant system (stage 4): every value the run found at this accepted point moved by the implicit function theorem from the states
+    // it reads, the algebraic states of the mass-matrix form among them (found again here by the run).
+    if (instant_) {
+        if (!instant_->implicit && std::none_of(exchangeNodes_.begin(), exchangeNodes_.end(), [](unsigned char followed) { return followed != 0; })) return;
+        const auto* parameters = liveParameterValues_;
+        const auto* schedules = activeSchedules_;
+        liveParameterValues_ = &liveParameterValues;
+        activeSchedules_ = &activeSchedules;
+        instantTangent(time, states, sensitivities_, parameters_.size(), true, false, latches_);
+        liveParameterValues_ = parameters ? parameters : liveParameterValues_;
+        activeSchedules_ = schedules ? schedules : activeSchedules_;
+        return;
+    }
+    if (plan_.stageValueNodes.empty()) return;
     if (std::none_of(exchangeNodes_.begin(), exchangeNodes_.end(), [](unsigned char followed) { return followed != 0; })) return;
     const auto* parameters = liveParameterValues_;
     const auto* schedules = activeSchedules_;
@@ -914,20 +1371,22 @@ struct ShiftedSystem {
     bool dense = true;
     Eigen::PartialPivLU<Eigen::MatrixXd> denseFactorisation;
     Eigen::SparseLU<Eigen::SparseMatrix<double>> sparseFactorisation;
+    // `unshifted`: rows the shift leaves out (the mass-matrix form's algebraic rows, M zero there).
     template <typename Entries>
-    void factor(std::size_t n, double shift, const Entries& entries) {
+    void factor(std::size_t n, double shift, const Entries& entries, const std::vector<unsigned char>* unshifted = nullptr) {
         dense = n <= 64;
         const auto size = static_cast<Eigen::Index>(n);
+        const auto shiftOf = [&](std::size_t row) { return unshifted && (*unshifted)[row] ? 0.0 : shift; };
         if (dense) {
             Eigen::MatrixXd matrix = Eigen::MatrixXd::Zero(size, size);
-            for (std::size_t row = 0; row < n; ++row) matrix(static_cast<Eigen::Index>(row), static_cast<Eigen::Index>(row)) += shift;
+            for (std::size_t row = 0; row < n; ++row) matrix(static_cast<Eigen::Index>(row), static_cast<Eigen::Index>(row)) += shiftOf(row);
             for (const auto& entry : entries) matrix(static_cast<Eigen::Index>(entry.row), static_cast<Eigen::Index>(entry.column)) += entry.value;
             denseFactorisation.compute(matrix);
             return;
         }
         std::vector<Eigen::Triplet<double>> triplets;
         triplets.reserve(entries.size() + n);
-        for (std::size_t row = 0; row < n; ++row) triplets.emplace_back(static_cast<Eigen::Index>(row), static_cast<Eigen::Index>(row), shift);
+        for (std::size_t row = 0; row < n; ++row) triplets.emplace_back(static_cast<Eigen::Index>(row), static_cast<Eigen::Index>(row), shiftOf(row));
         for (const auto& entry : entries) triplets.emplace_back(static_cast<Eigen::Index>(entry.row), static_cast<Eigen::Index>(entry.column), entry.value);
         Eigen::SparseMatrix<double> matrix(size, size);
         matrix.setFromTriplets(triplets.begin(), triplets.end());
@@ -945,7 +1404,7 @@ void SensitivityTracker::negatedJacobian(double time, const StateValues& givenSt
     entries.clear();
     std::vector<double> symbols;
     StateValues stagedStates;
-    const bool withStageValues = staged(time, givenStates, stagedStates);
+    const bool withStageValues = staged(time, givenStates, stagedStates, latches_);
     const auto& states = withStageValues ? stagedStates : givenStates;
     // Nodes with events' outputs worked out at the stages: each one's derivatives by the integrated states (by position), through what
     // it reads, in the order they are worked out; a term reading one reads them through it.
@@ -962,7 +1421,21 @@ void SensitivityTracker::negatedJacobian(double time, const StateValues& givenSt
         if (state >= through.size() || through[state].empty()) return;
         for (std::size_t column = 0; column < n; ++column) if (through[state][column] != 0.0) entries.push_back({row, column, -derivative * through[state][column]});
     };
-    if (withStageValues) {
+    // Whether any value found at an instant is not integrated by the method and is solved here: in the mass-matrix form the algebraic
+    // states are integrated, so only explicit values (FMU outputs) are, and with none the rows below are not made at all.
+    const bool throughInstant = withStageValues && instant_ && std::any_of(instant_->entries.begin(), instant_->entries.end(),
+        [&](const InstantEntry& entry) { return position[entry.state] == none && (!massMatrix_ || !entry.implicit); });
+    if (throughInstant) {
+        // The instant system (stage 4): each value found at an instant by the integrated states, dz/dx = -g_z^-1 g_x through the blocks in
+        // order (each integrated state's row a unit row), for those the method does not integrate itself.
+        std::vector<double> unitRows(states.size() * n, 0.0);
+        for (std::size_t state = 0; state < states.size(); ++state) if (position[state] != none) unitRows[state * n + position[state]] = 1.0;
+        instantTangent(time, states, unitRows, n, false, false, latches_, !massMatrix_);
+        for (const auto& entry : instant_->entries) {
+            if (position[entry.state] != none) continue;
+            through[entry.state].assign(unitRows.begin() + static_cast<std::ptrdiff_t>(entry.state * n), unitRows.begin() + static_cast<std::ptrdiff_t>((entry.state + 1) * n));
+        }
+    } else if (withStageValues && !instant_) {
         for (const auto index : plan_.stageValueNodes) {
             if (!exchangeNodes_[index]) continue;
             const auto& node = plan_.nodes[index];
@@ -1019,6 +1492,21 @@ void SensitivityTracker::negatedJacobian(double time, const StateValues& givenSt
                     continue;
                 }
                 entries.push_back({output, position[state], -compiled.sign * evaluateExpressionProgram(term.expression, term.program, symbols)});
+            }
+        }
+    }
+    // The mass-matrix form: each algebraic state's row is its residual's, -g_y by the integrated states (through the explicit values it reads).
+    if (instant_ && massMatrix_ && withStageValues) {
+        std::vector<RowDerivative> derivatives;
+        std::vector<std::size_t> unknowns;
+        for (std::size_t blockIndex = 0; blockIndex < instant_->blocks.size(); ++blockIndex) {
+            const auto& block = instant_->blocks[blockIndex];
+            if (!block.newton || !block.implicit) continue;
+            blockRowDerivatives(blockIndex, residualAt(time), states, latches_, derivatives, unknowns);
+            for (const auto& derivative : derivatives) {
+                if (derivative.state == none) continue;
+                const auto row = position[unknowns.at(derivative.row)];
+                if (row != none) readThrough(derivative.state, derivative.value, row);
             }
         }
     }
@@ -1186,9 +1674,13 @@ void SensitivityTracker::bdfTableStarted(double time, const StateValues& states,
     stageTangent(time, states, sensitivities_, rates);
     for (std::size_t row = 0; row < n; ++row) {
         const auto state = integratedStates[row];
+        // In the mass-matrix form an algebraic state's first difference is the method's step times z' (bdf.hpp), whose own derivative would
+        // need the residuals' second derivatives: zero here. The corrector's algebraic rows read no prediction (g_y dy + g_p = 0), so it
+        // reaches only a step taken by its prediction alone, a sliver of a few units in the last place of the time.
+        const bool algebraic = massMatrix_ && isAlgebraic(state);
         for (std::size_t parameter = 0; parameter < count; ++parameter) {
             bdfTable_[0][row * count + parameter] = sensitivities_[state * count + parameter];
-            bdfTable_[1][row * count + parameter] = step * rates[state * count + parameter];
+            bdfTable_[1][row * count + parameter] = algebraic ? 0.0 : step * rates[state * count + parameter];
         }
     }
 }
@@ -1225,19 +1717,28 @@ void SensitivityTracker::bdfStepAccepted(double evaluation, double end, double s
         for (std::size_t row = 0; row < n; ++row) position[integratedStates[row]] = row;
         std::vector<MatrixEntry> entries;
         negatedJacobian(evaluation, states, position, entries);
+        // In the mass-matrix form (stage 8) an algebraic state's row is its residual's, M zero there: (M / c - J) dy, and g_y dy + g_x,held
+        // S_held + g_p = 0, which reads no prediction.
+        std::vector<unsigned char> algebraic;
+        if (massMatrix_ && instant_) {
+            algebraic.assign(n, 0);
+            for (std::size_t row = 0; row < n; ++row) algebraic[row] = isAlgebraic(integratedStates[row]) ? 1 : 0;
+        }
         ShiftedSystem system;
-        system.factor(n, 1.0 / c, entries);
+        system.factor(n, 1.0 / c, entries, algebraic.empty() ? nullptr : &algebraic);
         // df/dp at the converged point, and what the states the method holds through the step (Updates, other nodes' held values) move it
         // by: their sensitivities as they are, the integrated states' left out (they are the unknowns).
         std::vector<double> rates;
         auto held = sensitivities_;
         for (const auto state : integratedStates) std::fill_n(held.begin() + static_cast<std::ptrdiff_t>(state * count), count, 0.0);
         stageTangent(evaluation, states, held, rates);
+        if (!algebraic.empty()) residualTangent(evaluation, states, held, rates);
         Eigen::VectorXd right(static_cast<Eigen::Index>(n));
         for (std::size_t parameter = 0; parameter < count; ++parameter) {
             for (std::size_t row = 0; row < n; ++row) {
                 const auto column = row * count + parameter;
-                right[static_cast<Eigen::Index>(row)] = rates[integratedStates[row] * count + parameter] + (movedPrediction[column] - movedPsi[column]) / c;
+                const double value = rates[integratedStates[row] * count + parameter];
+                right[static_cast<Eigen::Index>(row)] = !algebraic.empty() && algebraic[row] ? value : value + (movedPrediction[column] - movedPsi[column]) / c;
             }
             const Eigen::VectorXd solved = system.solve(right);
             for (std::size_t row = 0; row < n; ++row) {
@@ -1498,10 +1999,10 @@ void SensitivityTracker::setEvents(const EventPlan* events, const std::vector<do
     }
 }
 
-void SensitivityTracker::rates(double time, const StateValues& givenStates, const std::vector<double>& latches, std::vector<double>& out) const {
+void SensitivityTracker::rates(double time, const StateValues& givenStates, const std::vector<double>& latches, std::vector<double>& out, bool alreadyStaged) const {
     out.assign(givenStates.size(), 0.0);
     StateValues stagedStates;
-    const auto& states = staged(time, givenStates, stagedStates) ? stagedStates : givenStates;
+    const auto& states = !alreadyStaged && staged(time, givenStates, stagedStates) ? stagedStates : givenStates;
     std::vector<double> symbols;
     for (std::size_t nodeIndex = 0; nodeIndex < plan_.nodes.size(); ++nodeIndex) {
         const auto& wholeNode = whole_->nodes[nodeIndex];
@@ -1527,13 +2028,24 @@ void SensitivityTracker::eventFired(double time, const std::vector<std::size_t>&
     if (flipping.empty()) return;
     pendingJumps_.push_back({time, flipping, before});
     // Already there (a stiff step is differentiated before its event fires, and an event at a step's very start has no step): at once.
-    if (sameTime(stepStartTime_, time) && !stepStartStates_.empty()) applyJumps(stepStartStates_);
+    if (sameTime(stepStartTime_, time) && !stepStartStates_.empty()) {
+        beforeJumpStart_.clear();
+        applyJumps(stepStartStates_);
+    }
 }
 
 void SensitivityTracker::reached(double time, const StateValues& states) {
     if (!sameTime(stepStartTime_, time)) return;
+    // Before an event's jump, the values found at the instant on the old branch start from the step's start, on that branch (the run has
+    // already found them on the new one): the Rate states here, the values found from where the step began.
+    beforeJumpStart_.clear();
+    if (!pendingJumps_.empty() && instant_ && !massMatrix_ && stepStartStates_.size() == states.size()) {
+        beforeJumpStart_ = states;
+        for (const auto& entry : instant_->entries) beforeJumpStart_[entry.state] = stepStartStates_[entry.state];
+    }
     stepStartStates_ = states;
     if (!pendingJumps_.empty()) applyJumps(states);
+    beforeJumpStart_.clear();
 }
 
 void SensitivityTracker::applyJumps(const StateValues& states) {
@@ -1546,14 +2058,34 @@ void SensitivityTracker::applyJumps(const StateValues& states) {
             continue;
         }
         const double time = stepStartTime_;
-        // The rates either side of the switch, at the instant.
+        // The rates either side of the switch, at the instant. With the instant system (stage 4) each side's values found with its own
+        // latches (a residual's part with a condition jumps with them; in the mass-matrix form the values before are the method's, those after
+        // found afresh), the sensitivities before moved by the implicit function theorem there, and the values' own rates along the flow
+        // before, dz/dt = -g_z^-1 (g_x f- + g_t), for a condition that reads one.
         std::vector<double> before, after;
-        rates(time, states, jump.before, before);
-        rates(time, states, *latches_, after);
+        std::vector<double> movedBefore;
+        std::vector<double> flow;
+        const auto* read = &sensitivities_;
+        StateValues stagedBefore, stagedAfter;
+        const auto& startBefore = beforeJumpStart_.size() == states.size() ? beforeJumpStart_ : states;
+        if (instant_ && staged(time, startBefore, stagedBefore, &jump.before, false, &startBefore == &beforeJumpStart_) && staged(time, states, stagedAfter, latches_, true)) {
+            rates(time, stagedBefore, jump.before, before, true);
+            rates(time, stagedAfter, *latches_, after, true);
+            movedBefore = sensitivities_;
+            instantTangent(time, stagedBefore, movedBefore, count, true, false, &jump.before, !massMatrix_);
+            read = &movedBefore;
+            flow = before;
+            instantTangent(time, stagedBefore, flow, 1, false, true, &jump.before);
+        } else {
+            rates(time, states, jump.before, before);
+            rates(time, states, *latches_, after);
+            flow = before;
+        }
         // The first condition that changed fixes the instant: dtau/dp from its function g = left - right.
         const auto conditionIndex = jump.flipping.front();
         const auto& function = switchingFunctions_.at(conditionIndex);
         const auto& node = plan_.nodes.at(function.node);
+        const auto& sideStates = instant_ && !stagedBefore.empty() ? stagedBefore : states;
         std::vector<double> movedG(count, 0.0);
         double slope = 0.0;
         const auto side = [&](const ContributionTask& task, const TaskTerms& terms, const std::optional<CompiledExpression>& byTime, double sign) {
@@ -1562,9 +2094,9 @@ void SensitivityTracker::applyJumps(const StateValues& states) {
             for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
                 const auto& bound = task.bindings[binding];
                 if (bound.source == BindingSource::parameter) symbols[binding] = parameterValues.at(0).at(bound.parameterIndex);
-                else if (bound.source == BindingSource::localState) symbols[binding] = states.at(node.stateIndexes.at(bound.valueIndex));
+                else if (bound.source == BindingSource::localState) symbols[binding] = sideStates.at(node.stateIndexes.at(bound.valueIndex));
                 else if (bound.source == BindingSource::simulationTime) symbols[binding] = time;
-                else symbols[binding] = states.at(bound.valueIndex);
+                else symbols[binding] = sideStates.at(bound.valueIndex);
             }
             for (const auto& term : terms.terms) {
                 const double derivative = sign * evaluateExpressionProgram(term.expression, term.program, symbols);
@@ -1573,10 +2105,21 @@ void SensitivityTracker::applyJumps(const StateValues& states) {
                     continue;
                 }
                 const auto state = term.source == BindingSource::localState ? node.stateIndexes.at(term.index) : term.index;
-                for (std::size_t parameter = 0; parameter < count; ++parameter) movedG[parameter] += derivative * sensitivities_[state * count + parameter];
-                slope += derivative * before[state];
+                for (std::size_t parameter = 0; parameter < count; ++parameter) movedG[parameter] += derivative * (*read)[state * count + parameter];
+                slope += derivative * flow[state];
             }
             if (byTime) slope += sign * byTime->evaluate(symbols);
+            // A scheduled parameter moves with the time too: its rate just before the instant (the side the flow is taken on), each one the
+            // condition reads adding its derivative times that rate.
+            const auto earlier = resolveParameterValues(std::vector<ContributionTask>{task}, *liveParameterValues_, *activeSchedules_, time - scheduleStep(time));
+            for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
+                const auto& bound = task.bindings[binding];
+                if (bound.source != BindingSource::parameter) continue;
+                const double rate = (parameterValues.at(0).at(bound.parameterIndex) - earlier.at(0).at(bound.parameterIndex)) / scheduleStep(time);
+                if (rate == 0.0 || !std::isfinite(rate)) continue;
+                const auto derivative = differentiateExpression(task.expression, binding);
+                if (derivative) slope += sign * derivative->evaluate(symbols) * rate;
+            }
         };
         side(function.left, switchingTerms_.at(conditionIndex).first, switchingTimeTerms_.at(conditionIndex).first, 1.0);
         side(function.right, switchingTerms_.at(conditionIndex).second, switchingTimeTerms_.at(conditionIndex).second, -1.0);
@@ -1594,6 +2137,8 @@ void SensitivityTracker::applyJumps(const StateValues& states) {
                 sensitivities_[state * count + parameter] += (before[state] - after[state]) * moved;
             }
         }
+        // The values found at the instant on the new side, from the Rate states' sensitivities just set (the system re-solved at the jump).
+        if (instant_ && !stagedAfter.empty()) instantTangent(time, stagedAfter, sensitivities_, count, true, false, latches_);
     }
     pendingJumps_ = std::move(later);
 }
@@ -1720,8 +2265,28 @@ void SensitivityTracker::afterNodeByNodeStep(const StateValues& snapshot, double
         }
         const double substep = step / static_cast<double>(node.substeps);
         std::vector<double> rates(stateCount * count);
+        // Blocks of algebraic states within this node (stage 2) are found again at each of its substeps' starts after the first, as
+        // integrateNode finds them; their sensitivities then by the implicit function theorem, from the node's own states' as of the substep
+        // and the others' as of the step's start (stage 4).
+        const bool localBlocks = instant_ && solvesAtSubsteps(plan_, nodeIndex);
         for (std::size_t index = 0; index < node.substeps; ++index) {
             const double substepTime = time + static_cast<double>(index) * substep;
+            if (localBlocks && index > 0) {
+                {
+                    const KeptStatistics kept{*plan_.instantSystem};
+                    solveNodeBlocks(plan_, nodeIndex, local, snapshot, liveParameterValues, activeSchedules, substepTime, providers_);
+                }
+                StateValues view = snapshot;
+                auto moved = atStart;
+                for (std::size_t state = 0; state < stateCount; ++state) {
+                    view[node.stateIndexes[state]] = local[state];
+                    std::copy_n(localSensitivities.begin() + static_cast<std::ptrdiff_t>(state * count), count, moved.begin() + static_cast<std::ptrdiff_t>(node.stateIndexes[state] * count));
+                }
+                instantTangent(substepTime, view, moved, count, true, false, nullptr, true, &instant_->nodeLocalBlocks[nodeIndex]);
+                for (std::size_t state = 0; state < stateCount; ++state) {
+                    std::copy_n(moved.begin() + static_cast<std::ptrdiff_t>(node.stateIndexes[state] * count), count, localSensitivities.begin() + static_cast<std::ptrdiff_t>(state * count));
+                }
+            }
             resolveParameterValuesInto(node.contributions, liveParameterValues, activeSchedules, substepTime, parameterValues);
             std::fill(rates.begin(), rates.end(), 0.0);
             for (std::size_t taskIndex = 0; taskIndex < node.contributions.size(); ++taskIndex) {

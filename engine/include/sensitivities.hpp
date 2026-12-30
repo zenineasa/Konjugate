@@ -9,13 +9,16 @@
 //
 // Built so far: Euler node by node, the default, the explicit whole-model methods (Runge–Kutta 4, Dormand–Prince 5(4) and Tsit5,
 // with their error control on or off: the accepted steps differentiated with their sizes held), Rodas4, Rodas5P and BDF, with the
-// derivatives of each equation from differentiateExpression (jacobianAssembly.hpp). A model with programs or FMUs has them for every
+// derivatives of each equation from differentiateExpression (jacobianAssembly.hpp). Values found at every instant (the instant system,
+// instantSystem.hpp: algebraic and found states, conditions, loops of FMU outputs) by the implicit function theorem, S_z = -g_z^-1 (g_x S_x +
+// g_p) for each block, wherever the run solves them (docs/proposals/algebraicConstraints.md, stage 4), except under Rosenbrock. A model with programs or FMUs has them for every
 // parameter whose influence never reaches one (parametersReachingPrograms); the others are marked differenced. A run whose model or
 // method is not covered yet works out none, and says why in words (SensitivityRequest::unavailable); the fit then differences those
 // parameters, as before.
 
 #include "executionPlan.hpp"
 #include "eventLocation.hpp"
+#include "instantSystem.hpp"
 #include "wholeModelIntegration.hpp"
 
 #include <cstddef>
@@ -80,8 +83,9 @@ ProgramTermRule programTermRule(const IntegrationSettings& integration, const Pr
 // How the sensitivities treat a node run by a program (docs/proposals/modelExchange.md, stage 4): a node with events (an FMU in Model
 // Exchange) is followed through its derivatives by what it reads (its directional derivatives, or central differences of its evaluation),
 // its rates' and its outputs' worked out at the stages, under every method that differentiates programs' parts (sensitivitiesUnsupported
-// refuses Rosenbrock with one); with `providers` (in a run), one with event indicators is not (an event's instant moving with a parameter is
-// not differentiated). Any other node program is not followed (nodeProgram).
+// refuses Rosenbrock with one), its outputs in a loop through the implicit function theorem (docs/proposals/algebraicConstraints.md, stage
+// 4); with `providers` (in a run), one with event indicators is not (an event's instant moving with a parameter is not differentiated). Any
+// other node program is not followed (nodeProgram).
 using NodeProgramRule = std::function<std::optional<GradientLimitation>(const NodeExecutionPlan&)>;
 NodeProgramRule nodeProgramRule(const ProviderEvaluator* providers = nullptr);
 
@@ -91,7 +95,8 @@ NodeProgramRule nodeProgramRule(const ProviderEvaluator* providers = nullptr);
 // node whose substeps take a program, or, with `events`, a switching condition reading a state a program moves), the program gives no
 // derivative of what it does with it, so the parameter is left to whole-run differences. A parameter whose influence never reaches one
 // is exact however many programs the model has: nothing a program computes moves with it. A program term `programs` follows (none for
-// it) is followed through like an equation.
+// it) is followed through like an equation. A block of the instant system moves every unknown in it by everything its rows read (the
+// implicit function theorem); a tuned parameter a program's part of a residual reads itself is not followed.
 std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const ExecutionPlan& plan, const std::vector<SensitivityParameter>& parameters,
                                                                           const WholeModelPlan* whole = nullptr, const EventPlan* events = nullptr,
                                                                           const ProgramTermRule& programs = {}, const NodeProgramRule& nodes = {});
@@ -178,6 +183,13 @@ public:
                           const std::vector<ParameterSchedule>& activeSchedules);
     // Whether any parameter followed moves the state (plan index): an FMU's event that jumps it ends the sensitivities.
     bool moves(std::size_t state) const;
+    // The run takes BDF in the mass-matrix form (docs/proposals/algebraicConstraints.md, stage 8): the algebraic states are the method's own,
+    // their sensitivities from the corrector's residual rows differentiated, g_y dy + g_p = 0, solved with the Rate states' (M / c - J) dy;
+    // between the method's steps (each accepted point, where the run finds them again) by the implicit function theorem.
+    void setMassMatrixForm(bool massMatrix) { massMatrix_ = massMatrix; }
+    // In the mass-matrix form, the time the run's residuals read the schedules at for a time (a corner within a rounding of a global
+    // step's end read on its own side, Simulation::residualTime): the tracker's residuals read them there too. The time itself without it.
+    void setResidualTime(std::function<double(double)> residualTime) { residualTime_ = std::move(residualTime); }
 
 private:
     struct DerivativeTerm;
@@ -214,7 +226,7 @@ private:
     void stageSymbols(std::size_t nodeIndex, std::size_t taskIndex, double time, const StateValues& states, const NodeParameterValues& parameters,
                       std::vector<double>& symbols, const std::vector<double>* latches = nullptr) const;
     // The integrated states' derivatives at (time, states) with `latches`, by plan index.
-    void rates(double time, const StateValues& states, const std::vector<double>& latches, std::vector<double>& out) const;
+    void rates(double time, const StateValues& states, const std::vector<double>& latches, std::vector<double>& out, bool alreadyStaged = false) const;
     // A parameter not marked differenced that reaches a program the run cannot follow (parametersReachingPrograms, with `events` when
     // they are located) is marked differenced in this run, its column left zero.
     void checkReach(const EventPlan* events);
@@ -227,7 +239,33 @@ private:
     // Nodes with events followed (nodeProgramRule): `states` with their outputs worked out at the stages at `time` (applyStageValues) into
     // `staged`, true when the model has such outputs (`staged` untouched otherwise); and those outputs' sensitivities into `moved`, from what
     // they read, in the order they are worked out.
-    bool staged(double time, const StateValues& states, StateValues& staged) const;
+    // With the instant system (plan.instantSystem): every value found at an instant worked out as the run's stage does, with `latches` (the
+    // stage's, or the current ones when null) -- in the mass-matrix form the explicit ones only, the algebraic states read as given, unless
+    // `jump` (found afresh, as after an event) -- the system's statistics left as the run's.
+    // `fromStates`: each Newton block solved from `states` (with a line search), not from its kept point -- the values before a jump, which
+    // the kept point (the run's, already on the new branch) would not start from.
+    bool staged(double time, const StateValues& states, StateValues& staged, const std::vector<double>* latches = nullptr, bool jump = false,
+                bool fromStates = false) const;
+    // The instant system's tangents (stage 4) at (time, states), `states` holding the values found there: into `moved` (states x `width`,
+    // [state * width + column]) from its other rows as given, block by block in dependency order -- an explicit output's by its node's
+    // derivatives, a Newton block's by solving g_z S_z = -(g_x S_x + g_p) with its rows' derivatives (constraintRowDerivatives, or y - h for a
+    // loop of FMU outputs). `withParameters`: g_p added (the columns are the tuned parameters); `withTime`: g_t added (one column, the time
+    // derivative along the flow); `implicitBlocks`: false to leave the algebraic states as given (the mass-matrix form's own states);
+    // `onlyBlocks`: those blocks alone. Throws when a block's matrix cannot be factorised.
+    void instantTangent(double time, const StateValues& states, std::vector<double>& moved, std::size_t width, bool withParameters, bool withTime,
+                        const std::vector<double>* latches, bool implicitBlocks = true, const std::vector<std::size_t>* onlyBlocks = nullptr) const;
+    // A Newton block's rows' derivatives by plan state at (time, states), and its unknowns (the plan states of its columns), as
+    // instantTangent reads them.
+    void blockRowDerivatives(std::size_t blockIndex, double time, const StateValues& states, const std::vector<double>* latches,
+                             std::vector<RowDerivative>& out, std::vector<std::size_t>& unknowns) const;
+    // An implicit block's rows' derivatives by the tuned parameters at (time, states), `sign` times each added to out[row * width + parameter].
+    void addParameterRows(std::size_t blockIndex, double time, const StateValues& states, const std::vector<double>* latches, std::size_t width,
+                          std::vector<double>& out, double sign) const;
+    // The mass-matrix form: each algebraic state's row of the residuals' tangent, g_x S + g_p, at (time, states) from `sensitivities`,
+    // added into `rates` at the state each row is matched to.
+    void residualTangent(double time, const StateValues& states, const std::vector<double>& sensitivities, std::vector<double>& rates) const;
+    // Whether the state (plan index) is an algebraic or found state of the instant system.
+    bool isAlgebraic(std::size_t state) const;
     void stageValueSensitivities(double time, const StateValues& states, std::vector<double>& moved) const;
     // A followed node with events' derivatives (outputs x bindings, nodeDerivativesAt) at (time, states).
     void exchangeDerivatives(std::size_t nodeIndex, double time, const StateValues& states, std::vector<double>& entries) const;
@@ -270,6 +308,8 @@ private:
     // Where the sensitivities are: the time and the states they belong to.
     double stepStartTime_ = 0.0;
     StateValues stepStartStates_;
+    // Where the values found at an instant start from on the old branch, for an event's jump at the step just reached (state-space form).
+    StateValues beforeJumpStart_;
     // Located events: the functions, the latches the stages read, each function's derivatives (g = left - right), the jumps waiting.
     const EventPlan* events_ = nullptr;
     std::vector<SwitchingFunction> switchingFunctions_;
@@ -296,6 +336,15 @@ private:
                            const std::vector<ParameterSchedule>& activeSchedules, double* out);
     // BDF: the sensitivities' table of backward differences (rows as the method's, each [position * parameters + parameter]).
     std::vector<std::vector<double>> bdfTable_;
+    // The instant system (stage 4): the plan's, or null; per block, its implicit rows' derivatives by the tuned parameters (equation parts
+    // only), from the residual nodes and from their latched copies; whether the run takes BDF in the mass-matrix form.
+    const InstantSystem* instant_ = nullptr;
+    struct ParameterRowTerm;
+    std::vector<std::vector<ParameterRowTerm>> blockParameterTerms_;
+    std::vector<std::vector<ParameterRowTerm>> latchedBlockParameterTerms_;
+    bool massMatrix_ = false;
+    std::function<double(double)> residualTime_;
+    double residualAt(double time) const { return massMatrix_ && residualTime_ ? residualTime_(time) : time; }
 };
 
 }

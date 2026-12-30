@@ -9,7 +9,9 @@
 //     summary of the loop; a singular ring (y = x + u against u = y) refused by name as modelExchangeLoopSingular; a loop given one Newton
 //     try (constraints.iterationLimit) refused as modelExchangeLoopDidNotConverge; a run continued from a checkpoint across events of the
 //     plant (a step event and a time event) equal to the uninterrupted run to the bit; serial and thread-pool backends at several worker
-//     counts giving the same bits (the partitioned backend takes no FMU nodes yet, and says so); and tuning gradients, whose objective with sensitivities equals the one without to the bit.
+//     counts giving the same bits (the partitioned backend takes no FMU nodes yet, and says so); and tuning gradients beside and through the
+//     loop (stage 4: a rate reaching it through the plant's second input), exact against whole-run differences with and without the FMU's
+//     directional derivatives, the objective with sensitivities equal to the one without to the bit.
 //   - What a review of stage 1 found, with Lag variants (directional derivatives; a second input v): a stiff loop under Rodas4 and Rodas5P
 //     at 1e-3 as accurate without directional derivatives as with them; a Jacobian kept from before a jump not trusted on a small
 //     correction; a session back at a checkpoint with states replaced solving from it, not from its latest point; a wrong derivative of an
@@ -25,7 +27,7 @@
 //     Konjugate's, x within 1e-13 and the outputs within the loop's tolerance 1e-10 (each tool's loop solver stops within its own tolerance), its CVODE at 1e-5 within 5e-4 of the exact
 //     solution (it fails at 1e-7 and tighter on these FMUs); FMPy (which solves no loops) running each FMU alone, its input held, equal to
 //     Konjugate's Euler to the bit; LoopPlantEvents (x put back to 0 at 0.3) continued from a checkpoint to the bit; and the reference r read
-//     from a Konjugate state with a tuned rate, left to differences with the reason modelExchangeLoop. Skipped, and said, without it.
+//     from a Konjugate state with a tuned rate, exact through the loop. Skipped, and said, without it.
 //
 //   node tests/engine/modelExchangeLoops.mjs
 
@@ -43,6 +45,7 @@ import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
 import { writeSspArchive } from '../../src/sspPackage.mjs';
 import { engineOptionsFor } from './fixtures/referenceFmuFidelity.mjs';
 import { installLagFmu } from './fixtures/modelExchange/lagFixture.mjs';
+import { markAlgebraicStates } from '../../src/algebraicStates.mjs';
 
 const fixtures = join(import.meta.dirname, 'fixtures', 'modelExchange');
 const STEP = 2 ** -10;
@@ -317,6 +320,82 @@ async function checkLagLoop() {
                 checkSameObjective(`The follower's gain beside the loop, ${method}`, check, [true]);
             }
             lines.push('Tuning gradients beside the loop: a follower\'s gain exact under Euler, Runge–Kutta 4, Tsit5 and BDF, the objective with sensitivities equal to the one without to the bit.');
+        }
+
+        // Tuning gradients through the loop (stage 4): the plant's second input v read from a Konjugate state r with a tuned rate (r' = rate (1 - r)),
+        // so u = -x - v and x' = -2x - v; the rate reaches the loop, the follower reads the loop's y. Both exact by the implicit function
+        // theorem, S_y = (I - h_y)^-1 h_x S_x, against whole-run differences, with the FMU's directional derivatives and without them (central
+        // differences of each output); under Rodas5P an FMU's part is not differentiated (programUnderStiff), as before.
+        {
+            const reference = {
+                id: 3, name: 'Reference', states: [{ id: 31, name: 'r', symbol: 'r', initialValue: 0.5, unit: '' }],
+                sourceTerms: [{ id: 32, state: 'r', expression: 'rate (1 - r)', parameters: [{ id: 33, name: 'Rate', symbol: 'rate', value: 0.5, unit: '1/s', mode: 'constant', tuning: { minimum: 0.05, maximum: 5 } }],
+                    expressionModel: { latex: 'rate (1 - r)', output: { stateId: 31 }, mathJson: ['Multiply', 'rate', ['Add', 1, ['Negate', 'r']]],
+                        bindings: [{ kind: 'state', nodeId: 3, stateId: 31, symbol: 'r' }, { kind: 'parameter', parameterId: 33, symbol: 'rate' }] } }]
+            };
+            const accuracy = [];
+            for (const directional of [false, true]) {
+                const second = await installLagFmu(packages, directory, { second: true, directional });
+                const loop = lagLoop(second, { plant: { v: { stateId: 31 } }, gain: { v: { value: 0 } } });
+                const { node, edge } = follower(1, stateOf(loop.plant, 'y'));
+                const objective = { expression: 'integral((follower - 0.2)^2 + (x - 0.1)^2)', direction: 'minimise', targetTime: 2, timeStep: 0.05,
+                    variables: [{ name: 'follower', kind: 'state', id: 91 }, { name: 'x', kind: 'state', id: stateOf(loop.plant, 'x') }] };
+                for (const method of ['euler', 'rungeKutta4', 'dormandPrince54', 'tsit5', 'bdf']) {
+                    const configuration = { id: 900, ...configurationFor(method, { step: 0.05, interval: 0.05 }), ...(method === 'euler' ? { globalTimeStep: 0.005 } : {}) };
+                    const document = project([loop.plant, loop.gain, reference, node], [edge], { runConfigurations: [configuration], activeRunConfigurationId: 900 });
+                    const check = await checkGradientWithEngine(JSON.stringify(document), '', { objective, points: [[2, 0.5], [0.7, 1.5]] }, options);
+                    assert.equal(check.kind, 'exact', `The rate reaching the loop, ${method}${directional ? ', directional' : ''}: ${check.kind} (${check.reason}).`);
+                    let worst = 0;
+                    for (const point of check.points) {
+                        assert.ok(Object.is(point.objective, point.plainObjective), `The rate reaching the loop, ${method}: the objective is ${point.objective} with sensitivities and ${point.plainObjective} without.`);
+                        const scale = Math.max(...point.finerDifferences.map(Math.abs), 1e-12);
+                        point.gradient.forEach((value, index) => { worst = Math.max(worst, Math.abs(value - point.finerDifferences[index]) / scale); });
+                    }
+                    // Without directional derivatives the FMU's derivatives are central differences (about eight digits).
+                    const bound = directional ? 1e-6 : 1e-5;
+                    assert.ok(worst <= bound, `The rate reaching the loop, ${method}${directional ? ', directional' : ''}: the exact gradient is ${worst} (relative) from differences. ${JSON.stringify(check.points.map((point) => [point.gradient, point.finerDifferences]))}`);
+                    accuracy.push(`${method}${directional ? ' (directional)' : ''} ${worst.toExponential(1)}`);
+                }
+                const configuration = { id: 900, ...configurationFor('rodas5p', { interval: 0.05 }) };
+                const document = project([loop.plant, loop.gain, reference, node], [edge], { runConfigurations: [configuration], activeRunConfigurationId: 900 });
+                const check = await checkGradientWithEngine(JSON.stringify(document), '', { objective, points: [[2, 0.5]] }, options);
+                assert.equal(check.reason, 'programUnderStiff', `Rodas5P with the loop: ${check.reason}.`);
+                checkSameObjective('Rodas5P with the loop', check, [false, false]);
+            }
+            lines.push(`Tuning gradients through the loop: a rate reaching it and a follower's gain reading it exact (worst relative difference from whole-run differences: ${accuracy.join(', ')}); under Rodas5P left to differences (programUnderStiff).`);
+        }
+
+        // An FMU in Model Exchange beside an algebraic state, under BDF forced into the mass-matrix form (stage 4 review): z = a p, p a stored
+        // schedule stepping inside a global step, the plant's input u = z, a follower reading the plant's y, and a node of its own switching (so the run has conditions beside the FMU). Where the step lands on p's
+        // corner the run finds z again and restarts from it; the sensitivities' run must too, its objective the plain run's to the bit.
+        {
+            const hub = {
+                id: 4, name: 'Hub', states: [{ id: 41, name: 'z', symbol: 'z', initialValue: 0, unit: '', kind: 'algebraic' }],
+                sourceTerms: [{ id: 42, state: 'z', expression: 'a p - z', parameters: [
+                    { id: 43, name: 'Amp', symbol: 'a', value: 1, unit: '', mode: 'constant', tuning: { minimum: 0.1, maximum: 3 } },
+                    { id: 44, name: 'P', symbol: 'p', value: 1, unit: '', mode: 'constant', sharedParameterId: 777 }],
+                    expressionModel: { latex: 'a p - z', output: { stateId: 41 }, mathJson: ['Add', ['Multiply', 'a', 'p'], ['Negate', 'z']],
+                        bindings: [{ kind: 'state', nodeId: 4, stateId: 41, symbol: 'z' }, { kind: 'parameter', parameterId: 43, symbol: 'a' }, { kind: 'parameter', parameterId: 44, symbol: 'p' }] } }]
+            };
+            const plant = fmuNode(1, 'Plant', fmu, { c: { value: 1 }, g: { value: 0.5 }, u: { stateId: 41 } });
+            const { node, edge } = follower(1, stateOf(plant, 'y'));
+            const switcher = {
+                id: 5, name: 'Switch', states: [{ id: 51, name: 'r', symbol: 'r', initialValue: 0, unit: '' }],
+                sourceTerms: [{ id: 52, state: 'r', expression: 'r', parameters: [], expressionModel: { latex: 'r', output: { stateId: 51 }, mathJson: ['Which', ['Greater', 'r', 0.3], 0.1, 'True', 1],
+                    bindings: [{ kind: 'state', nodeId: 5, stateId: 51, symbol: 'r' }] } }]
+            };
+            const objective = { expression: 'integral((follower - 0.2)^2)', direction: 'minimise', targetTime: 2, timeStep: 0.05, variables: [{ name: 'follower', kind: 'state', id: 91 }] };
+            const configuration = { id: 900, targetTime: 2, globalTimeStep: 0.05, outputInterval: 0.05, method: 'bdf', tolerance: { relative: 1e-8, absolute: 1e-10 }, constraints: { form: 'massMatrix' } };
+            const document = markAlgebraicStates(project([plant, hub, node, switcher], [edge], {
+                requires: ['fmiModelExchange'], runConfigurations: [configuration], activeRunConfigurationId: 900,
+                sharedParameters: [{ id: 777, name: 'P', symbol: 'p', value: 1, unit: '', mode: 'constant', schedule: { interpolation: 'hold', samples: [[0, 1], [0.73, 2], [1.93, 2]] } }]
+            }));
+            const result = await samplesOf(document, configuration);
+            assert.equal(result.constraints?.form, 'massMatrix', `The run's form: ${result.constraints?.form}.`);
+            const check = await checkGradientWithEngine(JSON.stringify(document), '', { objective, points: [] }, options);
+            assert.equal(check.kind, 'exact', `An FMU beside z under mass-matrix BDF: the gradient is ${check.kind} (${check.reason}).`);
+            for (const point of check.points) assert.ok(Object.is(point.objective, point.plainObjective), `An FMU beside z under mass-matrix BDF: the objective is ${point.objective} with sensitivities and ${point.plainObjective} without.`);
+            lines.push(`An FMU in Model Exchange beside an algebraic state read at a schedule's corner, under BDF in the mass-matrix form: the objective with sensitivities equal to the one without to the bit (gradient ${check.kind}).`);
         }
     } finally {
         await rm(directory, { recursive: true, force: true });
@@ -735,8 +814,8 @@ async function checkOpenModelica(home) {
             done.push(`LoopPlantEvents in the ring, x put back to 0 at 0.3: continued from its checkpoint at t = 1 equals the uninterrupted run to the bit (${compared.join(', ')}).`);
         }
 
-        // The reference read from a Konjugate state with a tuned rate: the rate reaches the loop, so it is differenced (modelExchangeLoop);
-        // a follower's gain stays exact; the objective with sensitivities equals the one without.
+        // The reference read from a Konjugate state with a tuned rate: the rate reaches the loop, and is exact through it (stage 4), as is a
+        // follower's gain; the objective with sensitivities equals the one without.
         {
             const reference = {
                 id: 3, name: 'Reference', states: [{ id: 31, name: 'r', symbol: 'r', initialValue: 0.5, unit: '' }],
@@ -751,9 +830,8 @@ async function checkOpenModelica(home) {
             const document = project([plant, controller, reference, node], [edge], { runConfigurations: [configuration], activeRunConfigurationId: 900 });
             const check = await checkGradientWithEngine(JSON.stringify(document), '', { objective, points: [[2, 0.5]] }, options);
             // In the order the fit tunes them: the gain, the rate.
-            assert.equal(check.reason, 'modelExchangeLoop', `The rate reaching the loop: ${check.reason}.`);
-            checkSameObjective('The rate reaching the loop', check, [true, false]);
-            done.push('A tuned rate reaching the loop is differenced with the reason modelExchangeLoop, a follower\'s gain beside it exact; the objective with sensitivities equals the one without to the bit.');
+            checkSameObjective('The rate reaching the loop', check, [true, true]);
+            done.push('A tuned rate reaching the OpenModelica loop and a follower\'s gain beside it exact against whole-run differences; the objective with sensitivities equals the one without to the bit.');
         }
         return done;
     } finally {

@@ -1570,6 +1570,9 @@
                     </select></label>
                     <p id="editNodeUpdatesProgramHint" class="builderHint" hidden></p>
                     <label class="editorField" id="editNodeUpdatesLimitField"><span data-i18n="cards.node.atMostSweepsOf">At most, sweeps of a ring</span><input id="editNodeUpdatesLimit" type="number" min="1" step="1" placeholder="1000"></label>
+                    <!-- A ring of settling Updates solved at once by Newton (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton). -->
+                    <label class="editorField checkboxField" id="editNodeSettleRingsField" hidden><input id="editNodeSettleRings" type="checkbox"><span data-i18n="cards.node.settleRings">Solve rings at once (finds them together where sweeping may never settle)</span></label>
+                    <p id="editNodeSettleRingsHint" class="builderHint" hidden></p>
                 </section>
             </div>
             <div data-editor-panel="appearance" hidden>
@@ -1728,6 +1731,8 @@
                 </select></label>
                 <p id="subsystemEditorUpdatesHint" class="builderHint"></p>
                 <label class="editorField" id="subsystemEditorUpdatesLimitField"><span data-i18n="cards.subsystem.atMostSweepsOf">At most, sweeps of a ring</span><input id="subsystemEditorUpdatesLimit" type="number" min="1" step="1" placeholder="1000"></label>
+                <label class="editorField checkboxField" id="subsystemEditorSettleRingsField" hidden><input id="subsystemEditorSettleRings" type="checkbox"><span data-i18n="cards.subsystem.settleRings">Solve rings at once (finds them together where sweeping may never settle)</span></label>
+                <p id="subsystemEditorSettleRingsHint" class="builderHint" hidden></p>
             </section>
             <section id="subsystemEditorComponent">
                 <h3 data-i18n="cards.subsystem.component">Component</h3>

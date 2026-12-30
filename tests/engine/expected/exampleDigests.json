@@ -77,6 +77,16 @@
                 "fourBarLinkage.kjt",
                 "fourBarLinkageRigid.kjt"
             ]
+        },
+        {
+            "recordedWith": "the engine of index reduction (docs/proposals/algebraicConstraints.md, stage 7, built in this working tree after 1c899f77), not a release: no released engine reduces a model's index, and each refuses the file by name (requires: [\"algebraicStates\"]); Andrews Squeezer, whose own run lasts 0.03 s, stops under the digest's 5 s run at t = 1.840524, where its motor has driven the mechanism to a position its loops no longer decide (constraintProjectionFailed, singular), which is what is recorded",
+            "examples": [
+                "cartesianPendulum.kjt",
+                "idealGearDriveTrain.kjt",
+                "pumpSuctionIncompressible.kjt",
+                "sliderCrank.kjt",
+                "andrewsSqueezer.kjt"
+            ]
         }
     ],
     "configuration": {
@@ -86,9 +96,11 @@
     },
     "ownMethod": true,
     "digests": {
+        "andrewsSqueezer.kjt": "does not run alone (exit 5)",
         "articulatedRoboticArm.kjt": "f8942c863a15989b426f8c599164c281d59de3a7a639ee80afa02e6f13aacddc",
         "batteryPoweredJoint.kjt": "50506529b8cfc04f79c3bc83320c2e8540a79e5fb4455ecd210a32000ddb8092",
         "bouncingBall.kjt": "04c6d2d20210e589be886ea4b01163d330aa0497ac5afb05de937a9000c078c7",
+        "cartesianPendulum.kjt": "744e338383b5cda30d9e13fcf97acfed41be98d3d941b6156ead2fb2c8d5c0ac",
         "constraints/diodeClampToSolve.kjt": "38aaaf40f4866f64a98b1f1dab41fedada67cec1b1421ff754426c8e6ace13e9",
         "dataSources/dcMotor.kjt": "f874fd453f9081c6310b4870ac19285c00c258ae1e3e8eba978ca47ba95b6e4b",
         "dataSources/labVessel.kjt": "35603e988c124af7085695d5fb715791316f686fc32ebdad9f123f72a4b92410",
@@ -99,6 +111,7 @@
         "fourBarLinkage.kjt": "4deb92b983e6a350ee92805e4f92c1f3b9750d6deee82da4586712b97cc27776",
         "fourBarLinkageRigid.kjt": "6f2539c537567936cd1d6c699b2e996e49f092111f4e4ef3ad30eaace10085ac",
         "heatedWaterTank.kjt": "06ede4a50042916dcf8cdf0573f9ba33d6c21c8cd0a80b67e394c5c9f9c283a5",
+        "idealGearDriveTrain.kjt": "615d810cced0fbb1482bea08442ef92160559ab73ee23d9c5f0343daba52d5a4",
         "papers/braessPowerGrid.kjt": "bd392b4cac60d23dd7ff0834258fe1b529c5c8f090be2ed3938738533efebb6f",
         "papers/climateTippingCascade.kjt": "29cd4ac62ea2f48c329dd72e3456a5cc73a758ba16a9369a9b3bd52ee53e4a2e",
         "papers/convectionLoopControl.kjt": "a6b5b1ca4df317fc8fd16cd7ba45e475f5f9bfb2f7e561f22ba11cf8e54037bb",
@@ -116,7 +129,9 @@
         "pidController/HeatedRoomPid.kjt": "4684e8a4ac85791930c1f0a5bf8325af65970a12f08d951ed99212ed716aa7a2",
         "positionControlledJoint.kjt": "d7ef96230ecc0dda4f4738aa8a08c69d6d77d5de9027cf1bcc46d9b87f06e652",
         "pumpSuctionHydraulics.kjt": "6eff01074064eb2a5f2929c09f4a7f62575bf7ef0bce8c52fcd797230011862a",
+        "pumpSuctionIncompressible.kjt": "2cd1151880fba2b2aca5126350af7b932daa8970d42fc29fa4b38956366e56fb",
         "singleJointActuator.kjt": "4f0b17ae6f8907ecf23411ca01e1ebb41aeac22d71a13f93581c982b53107e06",
+        "sliderCrank.kjt": "5377c19dac377e0ac12b0884a217a181e899dffd49174fd21cba5a5ca96678ce",
         "springMassDamper.kjt": "6ae5cb777b72d450706be8581c2063a51080ae272a9f5e623c746c357826e64d",
         "tankCalibration.kjt": "8bfc20bd8f189dadf686cfcc00595b32654fafb8b965d0cb36cb05a69aa093e0",
         "thermalEquilibrium.kjt": "c5751bd336831d26a27e1a724a0436a77a9c77131c8cefb6d277ee126fac28b5",

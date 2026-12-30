@@ -3,6 +3,7 @@
 #include "executionPlan.hpp"
 #include "instantSystem.hpp"
 #include "conditionPlan.hpp"
+#include "indexReduction.hpp"
 #include "fittedParts.hpp"
 #include <cstdio>
 #include "computeClock.hpp"
@@ -26,6 +27,14 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+
+// The functions every step of every run goes through start on a cache line of their own, so code added elsewhere in the engine never moves
+// their loops across fetch boundaries (a 1-2% change on a small model stepped millions of times, measured 2026-12-30).
+#if defined(__GNUC__) || defined(__clang__)
+#define KONJUGATE_HOT_PATH __attribute__((aligned(64)))
+#else
+#define KONJUGATE_HOT_PATH
+#endif
 
 namespace konjugate {
 namespace {
@@ -1042,7 +1051,7 @@ double evaluateCompiled(const CompiledExpression& expression, const ExpressionPr
 }
 
 // A task's equation's value from its symbols' values.
-double evaluateTask(const ContributionTask& task, const std::vector<double>& symbols) {
+KONJUGATE_HOT_PATH double evaluateTask(const ContributionTask& task, const std::vector<double>& symbols) {
     const auto read = [&](std::size_t index) {
         if (index >= symbols.size()) throw std::runtime_error("Executable symbol binding is invalid.");
         return symbols[index];
@@ -1785,10 +1794,15 @@ void buildUpdatePhase(ExecutionPlan& plan) {
         std::sort(members.begin(), members.end());
         for (const auto local : members) {
             group.steps.push_back(settling[local]);
-            group.limit = std::max(group.limit, plan.nodes.at(plan.updateSteps[settling[local]].node).settleLimit);
+            const auto& owner = plan.nodes.at(plan.updateSteps[settling[local]].node);
+            group.limit = std::max(group.limit, owner.settleLimit);
+            if (owner.settleRingsSolve) group.solve = true;
         }
         group.ring = members.size() > 1 || readsItself[members.front()];
-        if (!group.ring) group.limit = 1;
+        if (!group.ring) {
+            group.limit = 1;
+            group.solve = false;
+        }
         plan.settleGroups.push_back(std::move(group));
         for (const auto next : successors[set]) if (!--waiting[next]) ready.emplace(lowest[next], next);
     }
@@ -1912,6 +1926,8 @@ struct SubsystemUpdates {
     bool says = false;
     bool settles = false;
     std::optional<std::size_t> limit;
+    // numerics.settleRings "solve" (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton).
+    bool solvesRings = false;
     EntityId parent = 0;
     bool hasParent = false;
 };
@@ -1922,7 +1938,8 @@ std::unordered_map<EntityId, SubsystemUpdates> readSubsystemUpdates(const boost:
     if (!records) return subsystems;
     // A file in which no subsystem says how its Updates are worked out is read exactly as before, its subsystems unread.
     const auto saysUpdates = std::any_of(records->begin(), records->end(), [](const auto& item) {
-        return static_cast<bool>(item.second.get_child_optional("updates")) || static_cast<bool>(item.second.get_child_optional("updatesLimit"));
+        return static_cast<bool>(item.second.get_child_optional("updates")) || static_cast<bool>(item.second.get_child_optional("updatesLimit")) ||
+            static_cast<bool>(item.second.get_child_optional("numerics.settleRings"));
     });
     if (!saysUpdates) return subsystems;
     for (const auto& item : *records) {
@@ -1932,6 +1949,9 @@ std::unordered_map<EntityId, SubsystemUpdates> readSubsystemUpdates(const boost:
         if (!updates.empty() && updates != "oncePerStep" && updates != "settle") throw std::runtime_error("A subsystem's updates must be oncePerStep or settle.");
         entry.says = !updates.empty();
         entry.settles = updates == "settle";
+        const auto rings = value(record, "numerics.settleRings");
+        if (!rings.empty() && rings != "solve") throw std::runtime_error("A subsystem's numerics.settleRings must be solve.");
+        entry.solvesRings = rings == "solve";
         if (record.get_child_optional("updatesLimit")) {
             entry.limit = record.get<std::size_t>("updatesLimit");
             if (!*entry.limit) throw std::runtime_error("A subsystem's updatesLimit must be a positive whole number.");
@@ -2945,6 +2965,11 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
         if (!updates.empty() && updates != "oncePerStep" && updates != "settle") throw std::runtime_error("A node's updates must be oncePerStep or settle.");
         // A legacy document settles every node's Updates: applied once every node's states are read, after this pass.
         compiledNode.settles = updates == "settle";
+        // Whether a ring of its settling Updates is solved at once by Newton: the node's own numerics.settleRings, else that of a settling
+        // subsystem whose settling reaches it (below).
+        const auto settleRings = node.get<std::string>("numerics.settleRings", "");
+        if (!settleRings.empty() && settleRings != "solve") throw std::runtime_error("A node's numerics.settleRings must be solve.");
+        compiledNode.settleRingsSolve = settleRings == "solve";
         // The nearest that says decides (docs/proposals/updateTiming.md): the node, then the subsystem it is in, then the one
         // around that; a node nothing says anything for is once per step. Its limit is the largest the node or a settling
         // subsystem whose settling reaches it gives -- each saying settle, out to the first saying oncePerStep -- 1000 when none
@@ -2964,6 +2989,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
                         decided = true;
                     }
                     if (at->second.limit) limit = std::max(limit.value_or(0), *at->second.limit);
+                    if (at->second.solvesRings) compiledNode.settleRingsSolve = true;
                 }
                 if (!at->second.hasParent) break;
                 at = subsystemUpdates.find(at->second.parent);
@@ -2979,6 +3005,10 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             compiledNode.stateIndexes.push_back(plan.initialStates.size());
             plan.stateIndexes[stateId] = plan.initialStates.size();
             plan.initialStates.push_back(stateItem.second.get<double>("initialValue", 0));
+            // initialValueFixed: false (stage 7, written only when false): a Rate state the start may move onto the hidden constraints.
+            if (const auto fixed = stateItem.second.get_optional<std::string>("initialValueFixed"); fixed && *fixed == "false") {
+                plan.startsNear.push_back(plan.initialStates.size() - 1);
+            }
             plan.stateNodes[stateId] = compiledNode.nodeId;
             plan.stateIds.push_back(stateId);
         }
@@ -3793,6 +3823,10 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             if (found != plan.stateIndexes.end()) plan.constraintStates.push_back(found->second);
         }
         std::sort(plan.constraintStates.begin(), plan.constraintStates.end());
+        // Index reduction (indexReduction.hpp, stage 7): a balance or a condition reaching no unknown is differentiated until it does. Only
+        // an equation that was refused before is touched, so a model that ran before keeps its plan.
+        IndexReducer reducer(plan);
+        reduceBalances(plan, reducer, stateKinds.found);
         // Found states and conditions (conditionPlan.hpp): checked by owner, each condition's residual kept on a found state. A model with
         // neither keeps the plan it had.
         if (!stateKinds.found.empty() || !pendingConditions.empty()) {
@@ -3820,8 +3854,9 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
                 bindTask(task);
                 task.program = expressionProgram(task.expression);
                 return task;
-            });
+            }, &reducer);
         }
+        plan.indexReduction = reducer.finish();
         refuseSettersOfConstraintStates(plan);
         plan.instantSystem = compileInstantSystem(plan);
         if (plan.instantSystem) {
@@ -3872,7 +3907,7 @@ std::size_t nodeProviderOutputSlot(const NodeProviderTask& task, const std::stri
 
 namespace {
 
-double finalizeContribution(const ContributionTask& task, double contribution) {
+KONJUGATE_HOT_PATH double finalizeContribution(const ContributionTask& task, double contribution) {
     if (task.negateOutput) contribution = -contribution;
     if (!std::isfinite(contribution)) {
         throw CodedError("contributionNonFinite", "A contribution task produced a non-finite derivative.",
@@ -3901,7 +3936,7 @@ std::vector<EvaluatedContribution> evaluateContributionTasks(
     return evaluated;
 }
 
-void evaluateContributionTasksInto(
+KONJUGATE_HOT_PATH void evaluateContributionTasksInto(
     const NodeExecutionPlan& node,
     const StateValues& localStates,
     const StateValues& synchronizationSnapshot,
@@ -4239,7 +4274,7 @@ NodeParameterValues resolveParameterValues(const std::vector<ContributionTask>& 
     return resolved;
 }
 
-void resolveParameterValuesInto(const std::vector<ContributionTask>& tasks, const EntityValues& liveParameterValues,
+KONJUGATE_HOT_PATH void resolveParameterValuesInto(const std::vector<ContributionTask>& tasks, const EntityValues& liveParameterValues,
                                 const std::vector<ParameterSchedule>& activeSchedules, double simulationTime, NodeParameterValues& resolved) {
     // Resized, never shrunk below what it has held: each task's vector keeps its capacity from one call to the next.
     if (resolved.size() < tasks.size()) resolved.resize(tasks.size());
@@ -4462,7 +4497,7 @@ std::vector<std::pair<std::size_t, double>> reduceContributions(
     return derivatives;
 }
 
-void reduceContributionsInto(std::vector<EvaluatedContribution>& contributions, std::vector<std::pair<std::size_t, double>>& derivatives) {
+KONJUGATE_HOT_PATH void reduceContributionsInto(std::vector<EvaluatedContribution>& contributions, std::vector<std::pair<std::size_t, double>>& derivatives) {
     const auto bySequence = [](const auto& left, const auto& right) { return left.sequence < right.sequence; };
     // Usually already in order: then the sort, and the buffer a stable sort may allocate, are skipped. The order is the same either way.
     if (!std::is_sorted(contributions.begin(), contributions.end(), bySequence)) {
@@ -4771,7 +4806,7 @@ bool solvesAtSubsteps(const ExecutionPlan& plan, std::size_t index) {
 // The substeps of integrateNodeInto, with the hook between them only where one is given: passing the node's states to it from inside the
 // loop made every other model's loop reload them (they could change behind each call).
 template <bool Hooked>
-void integrateNodeSubsteps(const NodeExecutionPlan& node,
+KONJUGATE_HOT_PATH void integrateNodeSubsteps(const NodeExecutionPlan& node,
                        const StateValues& synchronizationSnapshot,
                        const EntityValues& liveParameterValues,
                        double simulationTime,
@@ -5027,9 +5062,128 @@ struct DefinitionReader {
 
 }
 
-UpdateOutcome applyUpdates(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
+namespace {
+
+// A ring of settling Updates solved at once (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton): its states u, each
+// the part steps outside the ring gave it (`base`) plus the ring's own steps' sum G(u), found by Newton's method on u - base - G(u) = 0 from
+// the values the ring starts from (base + `part`), once, at the update instant, where sweeping would iterate u = base + G(u). The matrix
+// I - dG/du by central differences of the steps reading each state (step cbrt(eps) max(|u|, 1), as the instant system differences a
+// program's part), solved densely up to stiffDenseLimit states and sparsely above (solveConstraintSystem); each correction shortened by
+// halves while it does not reduce the residual. Converged when no state's last correction exceeds one part in 1e12 of max(1, |u|), the
+// sweep's own test; at most 50 iterations, or the ring's sweep limit when smaller. A ring that does not converge, or whose matrix is singular,
+// keeps its last iterate and is said as not settled (ringDidNotSettle), as a swept ring is.
+template <typename Evaluate>
+[[gnu::noinline, gnu::cold]] void solveUpdateRing(const ExecutionPlan& plan, const SettleGroup& group, std::size_t groupIndex, const std::vector<std::size_t>& ringStates,
+                     std::unordered_map<std::size_t, double>& base, std::unordered_map<std::size_t, double>& part, StateValues& states,
+                     std::size_t& epoch, Evaluate& evaluate, UpdateOutcome& outcome, UpdateRingStatistics* statistics) {
+    if (statistics) ++statistics->solves;
+    const auto n = ringStates.size();
+    std::unordered_map<std::size_t, std::size_t> column;
+    for (std::size_t index = 0; index < n; ++index) column[ringStates[index]] = index;
+    // The ring's steps reading each of its states, by their place in the group.
+    std::vector<std::vector<std::size_t>> readers(n);
+    for (std::size_t at = 0; at < group.steps.size(); ++at) {
+        for (const auto read : plan.updateSteps[group.steps[at]].reads) {
+            const auto found = column.find(read);
+            if (found == column.end()) continue;
+            auto& list = readers[found->second];
+            if (list.empty() || list.back() != at) list.push_back(at);
+        }
+    }
+    std::vector<double> values(n);
+    for (std::size_t index = 0; index < n; ++index) values[index] = base[ringStates[index]] + part[ringStates[index]];
+    const auto put = [&](const std::vector<double>& at) { for (std::size_t index = 0; index < n; ++index) states.at(ringStates[index]) = at[index]; };
+    // r = u - base - G(u), every step of the ring evaluated at `at`.
+    const auto residualAt = [&](const std::vector<double>& at, std::vector<double>& residual) {
+        put(at);
+        ++epoch;
+        residual.assign(n, 0.0);
+        for (const auto stepIndex : group.steps) {
+            const auto& step = plan.updateSteps[stepIndex];
+            residual[column.at(step.writes)] -= evaluate(step, states);
+        }
+        for (std::size_t index = 0; index < n; ++index) residual[index] += at[index] - base[ringStates[index]];
+    };
+    const auto size = [&](const std::vector<double>& vector, const std::vector<double>& at) {
+        double largest = 0;
+        for (std::size_t index = 0; index < n; ++index) {
+            const double measured = std::abs(vector[index]) / std::max(1.0, std::abs(at[index]));
+            if (!(measured <= largest)) largest = measured;
+        }
+        return largest;
+    };
+    const auto limit = std::min<std::size_t>(group.limit, 50);
+    std::vector<double> residual;
+    residualAt(values, residual);
+    UnsettledRing unsettled{groupIndex, ringStates.front(), 0, true, false};
+    bool converged = size(residual, values) == 0.0;
+    std::vector<RowDerivative> entries;
+    std::vector<double> plus, trial, trialResidual;
+    for (std::size_t iteration = 0; iteration < limit && !converged; ++iteration) {
+        if (statistics) ++statistics->iterations;
+        // I - dG/du, column by column through the steps reading that state.
+        entries.clear();
+        for (std::size_t row = 0; row < n; ++row) entries.push_back({row, row, 1.0});
+        for (std::size_t j = 0; j < n; ++j) {
+            const double step = std::cbrt(std::numeric_limits<double>::epsilon()) * std::max(std::abs(values[j]), 1.0);
+            plus.assign(readers[j].size(), 0.0);
+            for (const double sign : {1.0, -1.0}) {
+                auto at = values;
+                at[j] += sign * step;
+                put(at);
+                ++epoch;
+                for (std::size_t reader = 0; reader < readers[j].size(); ++reader) {
+                    const auto& updateStep = plan.updateSteps[group.steps[readers[j][reader]]];
+                    plus[reader] += sign * evaluate(updateStep, states);
+                }
+            }
+            for (std::size_t reader = 0; reader < readers[j].size(); ++reader) {
+                const auto& updateStep = plan.updateSteps[group.steps[readers[j][reader]]];
+                entries.push_back({column.at(updateStep.writes), j, -plus[reader] / (2.0 * step)});
+            }
+        }
+        std::vector<double> correction(residual);
+        for (auto& entry : correction) entry = -entry;
+        if (!solveConstraintSystem(n, entries, correction, 1)) {
+            unsettled.singular = true;
+            break;
+        }
+        // Shortened by halves while the residual does not fall (at most ten times).
+        const double before = size(residual, values);
+        double fraction = 1.0;
+        for (std::size_t halving = 0;; ++halving) {
+            trial = values;
+            for (std::size_t index = 0; index < n; ++index) trial[index] += fraction * correction[index];
+            residualAt(trial, trialResidual);
+            const double after = size(trialResidual, trial);
+            if ((std::isfinite(after) && after < before) || halving == 10) break;
+            fraction *= 0.5;
+        }
+        double largest = 0;
+        std::size_t largestAt = 0;
+        for (std::size_t index = 0; index < n; ++index) {
+            const double moved = std::abs(trial[index] - values[index]);
+            if (!(moved / std::max(1.0, std::abs(trial[index])) <= largest)) { largest = moved / std::max(1.0, std::abs(trial[index])); largestAt = index; }
+        }
+        unsettled.stateIndex = ringStates[largestAt];
+        unsettled.change = std::abs(trial[largestAt] - values[largestAt]);
+        values = trial;
+        residual = trialResidual;
+        converged = largest <= 1e-12;
+    }
+    put(values);
+    for (std::size_t index = 0; index < n; ++index) part[ringStates[index]] = values[index] - base[ringStates[index]];
+    if (!converged) {
+        ++outcome.ringsUnsettled;
+        outcome.unsettledRings.push_back(unsettled);
+    }
+}
+
+}
+
+KONJUGATE_HOT_PATH UpdateOutcome applyUpdates(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
                            const std::vector<ParameterSchedule>& activeSchedules, double simulationTime, bool afterStep,
-                           double stepSize, ProviderEvaluator* providerEvaluator) {
+                           double stepSize, ProviderEvaluator* providerEvaluator, UpdateRingStatistics* ringStatistics) {
     UpdateOutcome outcome;
     if (plan.updateSteps.empty()) return outcome;
     // Each relationship's parameters, resolved for the instant, and its definitions, kept while the values read do not
@@ -5162,6 +5316,11 @@ UpdateOutcome applyUpdates(const ExecutionPlan& plan, StateValues& states, const
         for (const auto state : ringStates) {
             base[state] = states.at(state);
             part[state] = prior.at(state) - states.at(state);
+        }
+        if (group.solve) [[unlikely]] {
+            solveUpdateRing(plan, group, groupIndex, ringStates, base, part, states, epoch, evaluate, outcome, ringStatistics);
+            ++epoch;
+            continue;
         }
         bool settled = false;
         UnsettledRing largest{groupIndex, ringStates.front(), 0};

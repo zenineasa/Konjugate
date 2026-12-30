@@ -33,6 +33,7 @@ import { confirmedFindingsOnceCompleted } from '../stabilityFindingGroups.mjs';
 import { resetCrossingsRequirement, resetsRequirement } from '../resets.mjs';
 import { equalityToleranceRequirement } from '../equalityTolerance.mjs';
 import { fittedPartsRequirement } from '../fittedParts.mjs';
+import { solvedSettlingRingsRequirement } from '../ratesAndUpdates.mjs';
 import { maximumFileBytes } from './workspace.mjs';
 import { executionProjectDocument } from '../subsystems.mjs';
 import { arrayParameterIds, arrayTuningVariables, fileFormOfHeld, withArrayLiveLinked, heldRelationshipArrays, relationshipArraysRequirement, withArrayTuningLinked } from '../relationshipArrays.mjs';
@@ -73,7 +74,7 @@ export const actingNote = 'Next: when the request has one natural reading in thi
 // a model requiring another was written by a newer Konjugate, and its numbers would not be what it means.
 // fmiModelExchange is known too: a model needing it has an FMU node, which stage 1 refuses as native code (unsupportedReason), not by the name.
 export const knownRequirements = Object.freeze([settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement, relationshipArraysRequirement, equalityToleranceRequirement, fittedPartsRequirement,
-    fmiModelExchangeRequirement, algebraicStatesRequirement]);
+    fmiModelExchangeRequirement, algebraicStatesRequirement, solvedSettlingRingsRequirement]);
 
 // `native: false` leaves native code to the caller: a project open in the app runs its programs and FMUs there, once the person agrees
 // (stage 3).

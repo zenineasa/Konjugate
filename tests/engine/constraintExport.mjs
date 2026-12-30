@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // Algebraic states, found states and conditions in every export (docs/proposals/algebraicConstraints.md, Code export, FMU export and SSP
-// export; stage 5), checked against the engine and against other tools. The models: the diode clamp (a junction's voltage found at every
+// export; stages 5, 6 and 7), checked against the engine and against other tools. The models: the diode clamp (a junction's voltage found at every
 // instant through the diode's exponential), the acausal RLC circuit (a balance at each junction), the four-bar linkage (a closed loop's
 // positions found from its conditions) and a hub whose balance reads a scheduled parameter (a corner between the global steps).
 //
@@ -43,6 +43,18 @@
 //      back and imported under Runge–Kutta 4, Tsit5 and Rodas4: the chained resets to the bit, the row to the bit but under Rodas4 (its
 //      source reads the time), the programs within 1e-12, the switch within 1e-8 under Runge–Kutta 4 (the importer's event location),
 //      1e-12 under Tsit5 and 1e-4 under Rodas4 (as the diode's, the reset too); FMPy's Euler meets the switch's crossings and the reset.
+//   6. Conditions on Rate states alone, reduced (fixtures/constraintExport/reducedAndRings.mjs; stage 7): the reduced pendulum under every
+//      method and the mass-matrix form, its speeds or its positions starting near, with a reset, pushed by a relationship array, and the
+//      examples cartesianPendulum.kjt and sliderCrank.kjt, the C++ to the bit, the Python as in 1 (the slider crank under Euler within 1e-8:
+//      its forces carry a thousand steps of multiply-adds the Python rounds twice); a start off the hidden constraints refused by both, as by
+//      the engine. Co-Simulation FMUs (runFmu) to the bit at fixed steps, within 1e-9 under Adaptive and Stiff (BDF 1e-5), FMPy (FMI 2.0 and
+//      3.0) within 1e-9. Model Exchange FMUs valid by FMPy, the FMI 3.0 XSD and VDMCheck, added back under Runge–Kutta 4, Tsit5 and Rodas4
+//      within 1e-9 and on the rod within 1e-8, and on it under FMPy's CVODE within 1e-6. SSP: a reduced condition reaching across
+//      components written as their own FMUs refused by name (sspExport.reducedAcrossComponents), written without that option.
+//   7. Updates solved at once (stage 6): a node reading its own Update and a nonlinear ring beside a term reading itself, under Euler,
+//      Runge–Kutta 4, Dormand–Prince and Rodas4, the C++ to the bit, the Python within 1e-12, Co-Simulation FMUs equal to the engine's (Rodas4
+//      within 1e-12); rings stopped after two iterations keeping their last iterate, said once each on standard error; the Model Exchange
+//      FMU valid and added back within 1e-12; a ring holding a program's part and a ring state set from outside refused by name.
 //
 //   node tests/engine/constraintExport.mjs [engine]
 
@@ -66,6 +78,10 @@ import { instancePorts } from '../../src/components.mjs';
 import { createModel, difference, parameter, product, state, sum } from '../../benchmarks/lib/project.mjs';
 import { diodeClamp, fourBar, rlcCircuit } from './fixtures/algebraicModels.mjs';
 import { chainedResets, diodeNodeProgram, junctionRow, overflowingStart, resistorProgram, sourceProgram, switchedDiode } from './fixtures/constraintExport/besideConstraints.mjs';
+import { mixedRings, ownCycle, reducedAtBottom, reducedBesideFixed, reducedPendulum, reducedPendulumWithReset, reducedWithRateParameter, reducedThroughArray, ringShared, ringWithProgram } from './fixtures/constraintExport/reducedAndRings.mjs';
+import { decodeProjectFile } from '../../src/projectFile.mjs';
+import { executionProjectDocument } from '../../src/subsystems.mjs';
+import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
 import { engineContractFlag, root, run as execute } from './fixtures/multiplyAddRounding.mjs';
 import { chainedGains } from '../sspExportCases.mjs';
 import { libraryPreparer } from '../sspFixtures.mjs';
@@ -82,6 +98,8 @@ const work = await mkdtemp(join(tmpdir(), 'konjugateConstraintExport-'));
 const options = { applicationPath: root, resourcesPath: '', packaged: false, fmuDirectory: work, disabledFmuKeys: [] };
 const lines = [];
 let built = 0;
+// The last exported program's standard output and error together.
+let lastStderr = '';
 
 // A hub whose balance reads a parameter following a stored schedule (a corner at 0.73 s, between the global steps of 0.1 s), ten nodes
 // tied to it; `cubic` makes the balance nonlinear.
@@ -177,14 +195,15 @@ async function programRows(document, language) {
         await writeFile(`${base}.py`, source);
         ran = await execute(python, [`${base}.py`, '--target-time', targetTime, '--output', `${base}.csv`]);
     }
+    lastStderr = ran.output;
     if (ran.code !== 0) throw new Error(`The exported ${language} program failed: ${ran.output.slice(0, 4000)}`);
     return (await readFile(`${base}.csv`, 'utf8')).trim().split('\n').slice(1).map((line) => line.split(',').map(Number));
 }
 
-// The largest gap between the engine's rows and `rows`, each state's measured against its largest size in the run (at least 1e-300), and
-// whether every value is the same double; a row the engine has and `rows` lacks is an infinite gap.
-function compareRows(engineRows, rows) {
-    const sizes = engineRows[0].map((_, column) => Math.max(1e-300, ...engineRows.map((row) => Math.abs(row[column]))));
+// The largest gap between the engine's rows and `rows`, each state's measured against its largest size in the run (at least `floor`, 1e-300
+// unless given), and whether every value is the same double; a row the engine has and `rows` lacks is an infinite gap.
+function compareRows(engineRows, rows, floor = 1e-300) {
+    const sizes = engineRows[0].map((_, column) => Math.max(floor, ...engineRows.map((row) => Math.abs(row[column]))));
     let worst = 0;
     let same = true;
     let first = null;
@@ -265,6 +284,49 @@ const viaRunFmu = async (document) => {
     assert.equal(driven.code, 0, `runFmu drives the FMU: ${driven.output}`);
     return { bytes, xml, rows: (await readFile(output, 'utf8')).trim().split('\n').map((line) => line.split(',').map(Number)).filter((row) => Number.isFinite(row[0])) };
 };
+
+// An example's document (examples/<name>.kjt) as it runs, with a run of its own for configured().
+async function exampleOf(name) {
+    const opened = stripEdgeGroups(executionProjectDocument(JSON.parse(await decodeProjectFile(await readFile(join(root, 'examples', `${name}.kjt`))))));
+    opened.runConfigurations = [{ id: 900, name: 'Run', globalTimeStep: 0.01, outputInterval: 0.1 }];
+    opened.activeRunConfigurationId = 900;
+    return () => ({ document: structuredClone(opened) });
+}
+
+// A Model Exchange FMU (FMI 2.0 and 3.0) of `document` and its validity: FMPy's validate_fmu, the FMI 3.0 XSD (xmllint) and VDMCheck.
+async function meValidity(label, document) {
+    const fmus = {};
+    for (const fmiVersion of ['2.0', '3.0']) fmus[fmiVersion] = await generateFmuPackage(document, { modelName: 'M', fmiVersion, modelExchange: true, engineOptions: options });
+    const said = [];
+    if (fmpyInstalled) {
+        for (const fmiVersion of ['2.0', '3.0']) {
+            const [validation] = await fmpyMe(fmus[fmiVersion], [{ kind: 'validate' }]);
+            assert.deepEqual(validation.problems, [], `${label} (FMI ${fmiVersion}): FMPy finds no problem.`);
+        }
+        said.push('FMPy validates both');
+        const xsd = spawnSync(python, ['-E', '-c', 'import fmpy, os; print(os.path.join(os.path.dirname(fmpy.__file__), "schema", "fmi3", "fmi3ModelDescription.xsd"))'], { encoding: 'utf8' }).stdout.trim();
+        if (xsd && existsSync(xsd) && spawnSync('xmllint', ['--version']).status === 0) {
+            built += 1;
+            const path = join(work, `description${built}.xml`);
+            await writeFile(path, unzipSync(new Uint8Array(fmus['3.0']))['modelDescription.xml']);
+            const done = spawnSync('xmllint', ['--noout', '--schema', xsd, path], { encoding: 'utf8' });
+            assert.equal(done.status, 0, `${label}: the FMI 3.0 description validates against the XSD: ${done.stderr}`);
+            said.push('valid against the FMI 3.0 XSD');
+        }
+    }
+    if (process.env.KONJUGATE_VDMCHECK) {
+        for (const fmiVersion of ['2.0', '3.0']) {
+            const major = fmiVersion[0];
+            const folder = readdirSync(process.env.KONJUGATE_VDMCHECK).find((entry) => entry.startsWith(`vdmcheck${major}-`) && !entry.endsWith('.zip'));
+            const script = folder && readdirSync(join(process.env.KONJUGATE_VDMCHECK, folder)).map((entry) => join(process.env.KONJUGATE_VDMCHECK, folder, entry, `VDMCheck${major}.sh`)).find(existsSync);
+            assert.ok(script, `VDMCheck${major}.sh in ${process.env.KONJUGATE_VDMCHECK}.`);
+            const done = spawnSync('bash', [script, await fmuFile(fmus[fmiVersion])], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+            assert.match(done.stdout, /No errors found/, `${label} (FMI ${fmiVersion}): VDMCheck finds no error:\n${done.stdout}\n${done.stderr}`);
+        }
+        said.push('VDMCheck finds no error in either');
+    } else said.push('VDMCheck skipped (KONJUGATE_VDMCHECK not set)');
+    return { fmus, line: said.join(', ') };
+}
 
 try {
     // ---- 1. C++ and Python under every method ----------------------------------------------------------------------------------------
@@ -850,6 +912,200 @@ try {
         }
         const vdmLine = vdmScripts ? `VDMCheck finds no error in ${vdmChecked}` : 'VDMCheck skipped (KONJUGATE_VDMCHECK not set)';
         lines.push(`beside algebraic states, Model Exchange FMU: FMPy validates ${validated}, ${schemaChecked} valid against the FMI 3.0 XSD, ${vdmLine}; ${meRuns} runs added back (Runge–Kutta 4, Tsit5, Rodas4), ${toTheBit} equal to the original to the bit, ${near} within their bounds; ${meFmpy}`);
+    }
+
+    // ---- 6. Conditions on Rate states alone, reduced (stage 7) -----------------------------------------------------------------------
+    {
+        const tolerance = { tolerance: { relative: 1e-8, absolute: 1e-10 } };
+        const settings = (method, extra = {}) => ({ ...tolerance, ...(method === 'nodeByNode' ? { globalTimeStep: 1e-3 } : {}), ...extra });
+        const speeds = { x: Math.SQRT1_2, y: -Math.SQRT1_2, vx: 1, vy: 0 };
+        const cases = [
+            ['reduced pendulum', () => reducedPendulum(), 1, every],
+            ['reduced pendulum, its speeds starting near', () => reducedPendulum({ start: speeds, startsNear: true }), 1, [['dormandPrince54'], ['rodas4']]],
+            ['reduced pendulum, its positions starting near', () => reducedPendulum({ startsNear: 'positions', length: 1.3 }), 1, [['rungeKutta4', { globalTimeStep: 1e-3 }]]],
+            ['reduced pendulum with a reset', () => reducedPendulumWithReset(), 3, [['nodeByNode'], ['dormandPrince54'], ['rodas4']]],
+            ['a reduced pendulum starting near beside a fixed one', reducedBesideFixed, 1, [['dormandPrince54'], ['rungeKutta4', { globalTimeStep: 1e-3 }]]],
+            ['a reduced pendulum at the bottom, x starting near', reducedAtBottom, 1, [['dormandPrince54']]],
+            ['reduced pendulum pushed by a relationship array', reducedThroughArray, 1, [['nodeByNode'], ['rungeKutta4'], ['dormandPrince54'], ['rodas4']]],
+            ['cartesianPendulum.kjt', await exampleOf('cartesianPendulum'), 1, [['nodeByNode'], ['dormandPrince54'], ['rodas4']]],
+            // Under Euler at 1 ms the slider crank's forces carry the multiply-adds the Python cannot round as one a thousand steps on: within
+            // 1e-8 (the C++ built without contraction differs from the engine by the same).
+            ['sliderCrank.kjt', await exampleOf('sliderCrank'), 1, [['nodeByNode'], ['dormandPrince54'], ['rodas4']], 1e-8]
+        ];
+        let programs = 0;
+        const pythonWorst = { explicit: 0, stiff: 0 };
+        for (const [label, make, targetTime, methods, explicitBound = 1e-9] of cases) {
+            for (const [method, extra = {}] of methods) {
+                const document = configured(make, method, targetTime, settings(method, extra));
+                const what = `${label}, ${method}${Object.keys(extra).length ? ` ${JSON.stringify(extra)}` : ''}`;
+                const engineRows = rowsOf(await engineRun(document), document);
+                const cpp = compareRows(engineRows, await programRows(document, 'cpp'));
+                assert.ok(appleSilicon ? cpp.same : cpp.worst <= 1e-12, `${what}: the C++ program gives the engine's samples ${appleSilicon ? 'to the bit' : 'within 1e-12'} (${JSON.stringify(cpp.first)}, ${cpp.worst}).`);
+                const stiff = ['rodas4', 'rodas5p', 'bdf'].includes(method);
+                // A value that stays at rounding's size (the slider crank's offsets) is measured against 1e-3, not its own noise.
+                const py = compareRows(engineRows, await programRows(document, 'python'), 1e-3);
+                const bound = stiff ? 1e-6 : explicitBound;
+                assert.ok(py.worst <= bound, `${what}: the Python program within ${bound} of the engine (${py.worst}, ${JSON.stringify(py.first)}).`);
+                pythonWorst[stiff ? 'stiff' : 'explicit'] = Math.max(pythonWorst[stiff ? 'stiff' : 'explicit'], py.worst);
+                programs += 2;
+            }
+        }
+        // A start off the hidden constraints with nothing marked as starting near: the engine refuses it, and so does each program.
+        const inconsistent = configured(() => reducedPendulum({ start: speeds }), 'dormandPrince54', 1, settings('dormandPrince54'));
+        let refusal = '';
+        await assert.rejects(engineRun(inconsistent), (error) => { refusal = error.message; return true; });
+        for (const language of ['cpp', 'python']) {
+            await assert.rejects(programRows(inconsistent, language), (error) => {
+                assert.match(error.message, /start/i, `The inconsistent start refused by the ${language} program: ${error.message}`);
+                return true;
+            }, `The ${language} program refuses a start off the hidden constraints as the engine does (${refusal}).`);
+        }
+        lines.push(`reduced conditions, C++ and Python: ${programs} runs (the reduced pendulum under every method and the mass-matrix form, starting near by its speeds and by its positions, beside a fixed pendulum and at the bottom, with a reset, pushed by a relationship array; cartesianPendulum.kjt and sliderCrank.kjt), the C++ ${appleSilicon ? 'to the bit' : 'within 1e-12'}, the Python within ${pythonWorst.explicit.toExponential(1)} (explicit) and ${pythonWorst.stiff.toExponential(1)} (stiff); an inconsistent start refused by both as by the engine`);
+
+        // Co-Simulation FMU (runFmu): at fixed steps to the bit; Adaptive and Stiff within 1e-9 (the host sums its time), BDF within 1e-5.
+        let csWorst = 0;
+        let csRuns = 0;
+        const csCases = [
+            ['reduced pendulum', () => reducedPendulum(), 1, [['nodeByNode'], ['rungeKutta4'], ['dormandPrince54'], ['tsit5'], ['rodas4'], ['bdf'], ['rodas4', massMatrix]]],
+            ['reduced pendulum with a reset', () => reducedPendulumWithReset(), 3, [['nodeByNode']]]
+        ];
+        for (const [label, make, targetTime, methods] of csCases) {
+            for (const [method, extra = {}] of methods) {
+                const document = configured(make, method, targetTime, settings(method, extra));
+                const gap = compareRows(rowsOf(await engineRun(document), document), (await viaRunFmu(document)).rows);
+                const fixed = ['nodeByNode', 'rungeKutta4'].includes(method);
+                const bound = method === 'bdf' ? 1e-5 : 1e-9;
+                if (fixed) assert.ok(appleSilicon ? gap.same : gap.worst <= 1e-12, `${label} ${method} as a Co-Simulation FMU: the engine's samples ${appleSilicon ? 'to the bit' : 'within 1e-12'} (${JSON.stringify(gap.first)}, ${gap.worst}).`);
+                else assert.ok(gap.worst <= bound, `${label} ${method}${Object.keys(extra).length ? ' (mass-matrix form)' : ''} as a Co-Simulation FMU: within ${bound} of the engine (${gap.worst}, ${JSON.stringify(gap.first)}).`);
+                if (!fixed && method !== 'bdf') csWorst = Math.max(csWorst, gap.worst);
+                csRuns += 1;
+            }
+        }
+        let csFmpy = 'FMPy not installed: its Co-Simulation run skipped';
+        if (fmpyInstalled) {
+            const document = configured(() => reducedPendulum(), 'nodeByNode', 0.2, settings('nodeByNode', { outputInterval: 1e-3 }));
+            const engineRows = rowsOf(await engineRun(document), document);
+            let gapFmpy = 0;
+            for (const fmiVersion of ['2.0', '3.0']) {
+                const ran = await fmpyCs(await generateFmuPackage(document, { modelName: 'M', fmiVersion, engineOptions: options }), { step: 1e-3, stop: 0.2, changes: [] });
+                const rows = ran.time.map((time, index) => [time, ...['Bob.X position', 'Bob.Y position', 'Bob.X velocity', 'Bob.Y velocity', 'Bob.Tension', 'Angle.Angle', 'Angle.Angular velocity'].map((name) => ran.values[name][index])]);
+                const gap = compareRows(engineRows, rows);
+                assert.ok(gap.worst <= 1e-9, `Reduced pendulum (FMI ${fmiVersion}, FMPy): within 1e-9 of the engine (${gap.worst}, ${JSON.stringify(gap.first)}).`);
+                gapFmpy = Math.max(gapFmpy, gap.worst);
+            }
+            // A parameter the speed level reads, set before the first step: the start projected again, as the engine projects the file with
+            // that value (its rows after the first step; the first is read before the change is set).
+            const rated = (a) => { const { document: made } = reducedWithRateParameter(a); made.runConfigurations[0].method = 'rungeKutta4'; return made; };
+            const ratedRows = rowsOf(await engineRun(rated(2)), rated(2));
+            for (const fmiVersion of ['2.0', '3.0']) {
+                const ran = await fmpyCs(await generateFmuPackage(rated(1), { modelName: 'M', fmiVersion, engineOptions: options }), { step: 0.01, stop: 0.05, changes: [{ time: 0, name: 'a', value: 2 }] });
+                const rows = ran.time.map((time, index) => [time, ...['Slide.X', 'Slide.Y', 'Slide.U', 'Slide.V', 'Slide.Push'].map((name) => ran.values[name][index])]);
+                const gap = compareRows(ratedRows.slice(1), rows.slice(1));
+                assert.ok(appleSilicon ? gap.same : gap.worst <= 1e-12, `A parameter the speed level reads set before the first step (FMI ${fmiVersion}): the engine's run with it (${JSON.stringify(gap.first)}, ${gap.worst}).`);
+            }
+            csFmpy = `FMPy (FMI 2.0 and 3.0) steps the reduced pendulum within ${gapFmpy.toExponential(1)} of the engine, and a parameter its speed level reads set before the first step as the engine runs it`;
+        }
+        lines.push(`reduced conditions, Co-Simulation FMU: ${csRuns} runs (the pendulum under Euler, Runge–Kutta 4, Dormand–Prince, Tsit5, Rodas4, BDF and the mass-matrix form, with a reset under Euler), at fixed steps ${appleSilicon ? 'to the bit' : 'within 1e-12'}, the adaptive and stiff within ${csWorst.toExponential(1)}; ${csFmpy}`);
+
+        // Model Exchange FMU: valid, added back and imported (the FMU projecting at every global step's end), on the constraint throughout.
+        const meDocument = configured(() => reducedPendulum(), 'rungeKutta4', 1, { constraints: { tolerance: 1e-10 } });
+        const checks = await meValidity('reduced pendulum', meDocument);
+        let meWorst = 0;
+        let drift = 0;
+        for (const fmiVersion of ['2.0', '3.0']) {
+            const back = await addedBack(checks.fmus[fmiVersion], 'modelExchange');
+            for (const method of ['rungeKutta4', 'tsit5', 'rodas4']) {
+                const configuration = { targetTime: 1, globalTimeStep: 0.01, outputInterval: 0.1, method, tolerance: { relative: 1e-8, absolute: 1e-8 }, constraints: { tolerance: 1e-10 } };
+                const again = await engineRun(back.document, configuration);
+                const gap = compareAddedBack(await engineRun(meDocument, configuration), again, meDocument, back);
+                assert.ok(gap.worst <= 1e-9, `Reduced pendulum (FMI ${fmiVersion}) ${method}: added back, within 1e-9 of the original (${gap.worst}, ${JSON.stringify(gap.first)}).`);
+                meWorst = Math.max(meWorst, gap.worst);
+                const position = (sample, name) => sample.states.find((entry) => entry.stateId === back.stateOf.get(name)).value;
+                for (const sample of again.samples) drift = Math.max(drift, Math.abs(position(sample, 'Bob.X position') ** 2 + position(sample, 'Bob.Y position') ** 2 - 1));
+            }
+        }
+        assert.ok(drift <= 1e-8, `Reduced pendulum added back: on its rod throughout (|x² + y² - 1| up to ${drift}).`);
+        let cvodeLine = 'FMPy\'s CVODE skipped (KONJUGATE_FMPY_PYTHON not set)';
+        if (cvodePython) {
+            let cvodeDrift = 0;
+            for (const fmiVersion of ['2.0', '3.0']) {
+                const [ran] = await fmpyMe(checks.fmus[fmiVersion], [{ kind: 'simulate', solver: 'CVode', step: 0.01, stop: 1, interval: 0.01, tolerance: 1e-8 }], cvodePython);
+                ran.values['Bob.X position'].forEach((x, index) => { cvodeDrift = Math.max(cvodeDrift, Math.abs(x * x + ran.values['Bob.Y position'][index] ** 2 - 1)); });
+            }
+            assert.ok(cvodeDrift <= 1e-6, `Reduced pendulum under FMPy's CVODE: on its rod (|x² + y² - 1| up to ${cvodeDrift}).`);
+            cvodeLine = `FMPy's CVODE keeps it on its rod within ${cvodeDrift.toExponential(1)}`;
+        }
+        lines.push(`reduced conditions, Model Exchange FMU: ${checks.line}; added back under Runge–Kutta 4, Tsit5 and Rodas4 within ${meWorst.toExponential(1)} of the original, |x² + y² - 1| up to ${drift.toExponential(1)}; ${cvodeLine}`);
+
+        // SSP: a reduced condition whose states lie across components written as their own FMUs refused by name; without that option written.
+        const { document: gains } = chainedGains();
+        const sink = gains.nodes.find((node) => node.id === 1005);
+        sink.states.push({ id: 1007, name: 'Push', symbol: 'f', initialValue: 0, unit: '', kind: 'found' });
+        sink.sourceTerms.push({ id: 1008, state: 'z', expression: 'f', expressionModel: { latex: 'f', output: { stateId: 1006 }, bindings: [{ kind: 'state', stateId: 1007, symbol: 'f' }], mathJson: 'f' }, parameters: [] });
+        sink.conditions = [{ id: 1009, name: 'hold', left: { latex: 'z', mathJson: 'z' }, right: { latex: 't', mathJson: 't' }, bindings: [{ kind: 'state', stateId: 1006, symbol: 'z' }, { kind: 'time', symbol: 't' }], parameters: [] }];
+        gains.requires = [...(gains.requires ?? []), 'algebraicStates'];
+        await assert.rejects(buildSspExport(structuredClone(gains), { fmuDirectory: work, engineOptions: options, name: 'Held', componentFmus: true }), (error) => {
+            assert.ok(error.problems.some((problem) => problem.key === 'sspExport.reducedAcrossComponents' && problem.values.equation === 'Sink\'s hold condition' && problem.values.components.includes('GainB')), JSON.stringify(error.problems));
+            return true;
+        });
+        const { plan } = await buildSspExport(structuredClone(gains), { fmuDirectory: work, engineOptions: options, name: 'Held' });
+        assert.deepEqual(plan.problems, [], 'Without Components as their own FMUs the reduced condition is kept inside one FMU.');
+        lines.push('reduced conditions, SSP: a condition reaching across components written as their own FMUs refused by name, written without that option');
+    }
+
+    // ---- 7. Updates solved at once (stage 6) -----------------------------------------------------------------------------------------
+    {
+        const methods = ['nodeByNode', 'rungeKutta4', 'dormandPrince54', 'rodas4'];
+        let programs = 0;
+        let pythonWorst = 0;
+        let csRuns = 0;
+        for (const [label, make] of [['a node reading its own Update', ownCycle], ['a nonlinear ring beside a term reading itself', mixedRings]]) {
+            for (const method of methods) {
+                const document = configured(make, method, make().document.runConfigurations[0].targetTime);
+                const engineRows = rowsOf(await engineRun(document), document);
+                const cpp = compareRows(engineRows, await programRows(document, 'cpp'));
+                assert.ok(appleSilicon ? cpp.same : cpp.worst <= 1e-12, `${label}, ${method}: the C++ program gives the engine's samples ${appleSilicon ? 'to the bit' : 'within 1e-12'} (${JSON.stringify(cpp.first)}, ${cpp.worst}).`);
+                const py = compareRows(engineRows, await programRows(document, 'python'));
+                assert.ok(py.worst <= 1e-12, `${label}, ${method}: the Python program within 1e-12 of the engine (${py.worst}, ${JSON.stringify(py.first)}).`);
+                pythonWorst = Math.max(pythonWorst, py.worst);
+                programs += 2;
+                if (method === 'dormandPrince54') continue;
+                const gap = compareRows(engineRows, (await viaRunFmu(document)).rows);
+                assert.ok(method === 'rodas4' ? gap.worst <= 1e-12 : appleSilicon ? gap.same : gap.worst <= 1e-12, `${label}, ${method} as a Co-Simulation FMU: the engine's samples (${JSON.stringify(gap.first)}, ${gap.worst}).`);
+                csRuns += 1;
+            }
+        }
+        // Rings stopped short of settling (two Newton iterations): the last iterate kept, as the engine keeps it, and said once for each ring.
+        const short = configured(mixedRings, 'nodeByNode', 1);
+        short.nodes[0].updatesLimit = 2;
+        const shortResult = await engineRun(short);
+        const shortRows = rowsOf(shortResult, short);
+        const shortCpp = compareRows(shortRows, await programRows(short, 'cpp'));
+        assert.ok(appleSilicon ? shortCpp.same : shortCpp.worst <= 1e-12, `A ring stopped after two iterations: the C++ program keeps the engine's last iterate (${JSON.stringify(shortCpp.first)}).`);
+        assert.deepEqual(lastStderr.match(/warning: the ring of Updates .*/g), ['A · P and A · Q', 'A · C'].map((ring) => `warning: the ring of Updates ${ring} solved at once did not settle; its values are those of its last iterate.`), `The C++ program says once for each ring that it did not settle: ${lastStderr}`);
+        const shortPy = compareRows(shortRows, await programRows(short, 'python'));
+        assert.ok(shortPy.worst <= 1e-12, `A ring stopped after two iterations: the Python program keeps the last iterate (${shortPy.worst}).`);
+        assert.deepEqual(lastStderr.match(/warning: the ring of Updates .*/g), ['A · P and A · Q', 'A · C'].map((ring) => `warning: the ring of Updates ${ring} solved at once did not settle; its values are those of its last iterate.`), `The Python program says once for each ring that it did not settle: ${lastStderr}`);
+        // Model Exchange FMU of the nonlinear ring beside its Rate state: valid, added back within 1e-12.
+        const meDocument = configured(mixedRings, 'rungeKutta4', 1);
+        const checks = await meValidity('rings', meDocument);
+        let meWorst = 0;
+        for (const fmiVersion of ['2.0', '3.0']) {
+            const back = await addedBack(checks.fmus[fmiVersion], 'modelExchange');
+            for (const method of ['rungeKutta4', 'tsit5', 'rodas4']) {
+                const configuration = { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.1, method, tolerance: { relative: 1e-8, absolute: 1e-8 } };
+                const gap = compareAddedBack(await engineRun(meDocument, configuration), await engineRun(back.document, configuration), meDocument, back);
+                assert.ok(gap.worst <= 1e-12, `Rings (FMI ${fmiVersion}) ${method}: added back, within 1e-12 of the original (${gap.worst}, ${JSON.stringify(gap.first)}).`);
+                meWorst = Math.max(meWorst, gap.worst);
+            }
+        }
+        // Refused by name: a ring holding a program's part, and a ring state set by a part outside the ring.
+        for (const [make, key] of [[ringWithProgram, 'codeExport.solvedRingProgram'], [ringShared, 'codeExport.solvedRingShared']]) {
+            const document = configured(make, 'nodeByNode', 3);
+            for (const language of ['cpp', 'python']) assert.throws(() => generateStandaloneProgram(structuredClone(document), language), (error) => error.key === key, `${key} (${language}).`);
+            await assert.rejects(generateFmuPackage(structuredClone(document), { modelName: 'M', engineOptions: options }), (error) => error.key === key, `${key} (FMU).`);
+        }
+        lines.push(`Updates solved at once: ${programs} C++ and Python runs (a node reading its own Update and a nonlinear ring beside a term reading itself, under Euler, Runge–Kutta 4, Dormand–Prince and Rodas4), the C++ ${appleSilicon ? 'to the bit' : 'within 1e-12'}, the Python within ${pythonWorst.toExponential(1)}; a ring stopped short kept at its last iterate and said once; ${csRuns} Co-Simulation runs equal to the engine's; Model Exchange: ${checks.line}, added back within ${meWorst.toExponential(1)}; a ring holding a program and a ring state set from outside refused by name`);
     }
 
     console.log(`✓ Constraint export: ${lines.join('; ')}.`);

@@ -12,7 +12,7 @@
 //     Rodas5P and BDF.
 //   - A series RLC told by relationships, the junction algebraic, against the exact solution.
 //   - Fractions summing to one under Runge–Kutta 4: order 4 with the rest algebraic, order 1 with it an Update (held through the stages).
-//   - What the model check finds: an algebraic state with nothing in it, a constraint of index 2, two equations fixing the same thing, an
+//   - What the model check finds: an algebraic state with nothing in it, a constraint of index 5 (index 2 now reduced and run), two equations fixing the same thing, an
 //     equation of time alone, an Update or a reset onto an algebraic state; a constraint with no solution refused at the start by name.
 //   - A run continued from a checkpoint equal to the uninterrupted run to the bit; a session back at a checkpoint with a charge replaced
 //     re-solving there, and refusing to replace an algebraic state; a session's state given back (restoreState) running on to the bit, and
@@ -373,9 +373,29 @@ const exp = (value) => value.toExponential(1);
     await expectIssue('An algebraic state with nothing in it', small('Empty', [['x', 'X', 0, ''], ['w', 'W', 0, '', 'algebraic']], (model, node) => {
         model.sourceTerm(node, 'x', negate('x'), { x: state(node, 'x') });
     }), 'algebraicStateEmpty', ["Node's w"]);
-    await expectIssue('A constraint of index 2', small('Index two', [['x', 'X', 0, ''], ['w', 'W', 0, '', 'algebraic']], (model, node) => {
-        model.sourceTerm(node, 'x', 'w', { w: state(node, 'w') });
-        model.sourceTerm(node, 'w', difference(['Sin', 't'], 'x'), { t: time, x: state(node, 'x') });
+    // Index 2 is reduced since stage 7: the equation is differentiated once and w found from cos t - w = 0.
+    {
+        const document = small('Index two', [['x', 'X', 0, ''], ['w', 'W', 0, '', 'algebraic']], (model, node) => {
+            model.sourceTerm(node, 'x', 'w', { w: state(node, 'w') });
+            model.sourceTerm(node, 'w', difference(['Sin', 't'], 'x'), { t: time, x: state(node, 'x') });
+        });
+        const issues = await issuesOf(document);
+        assert.deepEqual(issues.filter((entry) => entry.severity === 'error').map((entry) => entry.code), [], 'A constraint of index 2 is no longer an error.');
+        const note = issues.find((entry) => entry.code === 'constraintIndexReduced');
+        assert.ok(note && note.severity === 'note' && note.message.includes('index 2'), `A constraint of index 2 is noted as reduced: ${JSON.stringify(issues)}`);
+        const result = await samplesOf(document, { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.5, method: 'rodas5p', tolerance: { relative: 1e-10, absolute: 1e-10 } });
+        const last = result.samples.at(-1);
+        const ids = document.nodes[0].states.map((entry) => entry.id);
+        assert.ok(Math.abs(valueAt(last, ids[0]) - Math.sin(1)) < 1e-8 && Math.abs(valueAt(last, ids[1]) - Math.cos(1)) < 1e-8,
+            `The reduced index-2 model runs: x = ${valueAt(last, ids[0])}, w = ${valueAt(last, ids[1])}.`);
+    }
+    // A chain needing a fourth differentiation goes past the reduction's limit and keeps the finding.
+    await expectIssue('A constraint of index 5', small('Index five', [['a', 'A', 0, ''], ['b', 'B', 1, ''], ['c', 'C', 0, ''], ['d', 'D', -1, ''], ['w', 'W', 0, '', 'algebraic']], (model, node) => {
+        model.sourceTerm(node, 'a', 'b', { b: state(node, 'b') });
+        model.sourceTerm(node, 'b', 'c', { c: state(node, 'c') });
+        model.sourceTerm(node, 'c', 'd', { d: state(node, 'd') });
+        model.sourceTerm(node, 'd', 'w', { w: state(node, 'w') });
+        model.sourceTerm(node, 'w', difference(['Sin', 't'], 'a'), { t: time, a: state(node, 'a') });
     }), 'constraintIndexTooHigh', ["Node's w"]);
     await expectIssue('Two equations fixing the same thing', small('Redundant', [['a', 'A', 0, '', 'algebraic'], ['b', 'B', 0, '', 'algebraic']], (model, node) => {
         model.sourceTerm(node, 'a', difference(1, 'b'), { b: state(node, 'b') });
@@ -407,7 +427,7 @@ const exp = (value) => value.toExponential(1);
         const refused = await run(document, { targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.5, method: 'rodas5p', tolerance: { relative: 1e-8, absolute: 1e-8 } });
         assert.match(refused.error ?? '', /Node's w/, `A constraint without a solution is refused naming its state: ${refused.error}`);
     }
-    lines.push('The model check finds an algebraic state with nothing in it, a constraint of index 2, two equations fixing the same thing, an equation of time alone, an Update and a reset onto an algebraic state, naming the states; each run is refused; a constraint with no solution is refused at its start by name.');
+    lines.push('The model check finds an algebraic state with nothing in it, a constraint of index 5 (index 2 now reduced and run), two equations fixing the same thing, an equation of time alone, an Update and a reset onto an algebraic state, naming the states; each run is refused; a constraint with no solution is refused at its start by name.');
 }
 
 // ---- Checkpoints, sessions and resets --------------------------------------------------------------------------------------------------

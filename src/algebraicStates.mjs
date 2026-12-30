@@ -230,16 +230,44 @@ function partBindings(entry, nodesById, edgesById) {
     return [];
 }
 
-// What each balance's parts read (state ids), for conditionGroups (src/conditions.mjs): a function of a balance's state id.
-export function balanceReads(nodes, edges) {
+// The symbols an equation part's MathJSON uses (strings), or null for a part held as a program or with no MathJSON (all its bindings count).
+function partExpression(entry, nodesById, edgesById) {
+    if (entry.type === 'sourceTerm') {
+        const term = (nodesById.get(entry.nodeId)?.sourceTerms ?? []).find((candidate) => candidate.id === entry.termId);
+        return term?.implementation && term.implementation.kind !== 'equation' ? undefined : term?.expressionModel?.mathJson;
+    }
+    if (entry.type === 'relationship') {
+        const edge = edgesById.get(entry.edgeId);
+        if (entry.programOutput || (edge?.implementation && edge.implementation.kind !== 'equation')) return undefined;
+        const outputs = edge?.equationModel?.outputs;
+        // Its definitions read bindings too: what any of them uses counts.
+        if (Array.isArray(outputs)) return ['List', outputs[entry.outputIndex]?.mathJson ?? null, ...(edge.equationModel.definitions ?? []).map((definition) => definition.mathJson ?? null)];
+        return edge?.equationModel?.mathJson ?? edge?.equationModel?.output?.mathJson;
+    }
+    return undefined;
+}
+function expressionSymbols(expression, symbols = new Set()) {
+    if (typeof expression === 'string') symbols.add(expression);
+    else if (Array.isArray(expression)) expression.slice(1).forEach((item) => expressionSymbols(item, symbols));
+    else if (expression && typeof expression === 'object' && typeof expression.sym === 'string') symbols.add(expression.sym);
+    return symbols;
+}
+
+// What each balance's parts read (state ids), for conditionGroups (src/conditions.mjs): a function of a balance's state id. With `used`, an
+// equation part reads only the bound states its MathJSON uses, as the engine's index reduction differentiates it (a part may bind more).
+export function balanceReads(nodes, edges, { used = false } = {}) {
     const counted = (item) => item && item.enabled !== false && !item.deleted;
     const live = (nodes ?? []).filter(counted);
     const relationships = (edges ?? []).filter((edge) => counted(edge) && edge.sentinel === undefined);
     const reaching = termsReachingStates(live, relationships);
     const nodesById = new Map(live.map((node) => [node.id, node]));
     const edgesById = new Map(relationships.map((edge) => [edge.id, edge]));
-    return (stateId) => [...new Set((reaching.get(Number(stateId)) ?? []).flatMap((entry) => (partBindings(entry, nodesById, edgesById) ?? [])
-        .filter((binding) => binding?.kind === 'state').map((binding) => Number(binding.stateId))))];
+    return (stateId) => [...new Set((reaching.get(Number(stateId)) ?? []).flatMap((entry) => {
+        const expression = used ? partExpression(entry, nodesById, edgesById) : undefined;
+        const symbols = expression === undefined ? null : expressionSymbols(expression);
+        return (partBindings(entry, nodesById, edgesById) ?? [])
+            .filter((binding) => binding?.kind === 'state' && (!symbols || symbols.has(binding.symbol))).map((binding) => Number(binding.stateId));
+    }))];
 }
 
 export function algebraicBlocks(nodes, edges, { relationshipArrays = null, membersTouching = null, outputDependsOn = null } = {}) {

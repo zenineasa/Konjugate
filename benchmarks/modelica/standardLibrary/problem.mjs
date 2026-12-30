@@ -21,6 +21,11 @@
 //                 2 kg m². Modelling difference: the ideal gear is a rigid constraint, which a Modelica tool removes by index reduction;
 //                 here it is removed by hand, the motor's inertia reflected through the gear (2 + 10² · 0.1 = 12 kg m²) and its torque
 //                 multiplied by the ratio. Compared: damper.phi_rel = -φ₂, damper.w_rel = -ω₂, inertia3.phi, inertia3.w.
+//   firstIdealGear
+//                 The same drive train with its ideal gear rigid (examples/idealGearDriveTrain.kjt, the example as it ships;
+//                 docs/proposals/algebraicConstraints.md, Higher index): the motor's inertia a node of its own, the gear's torque found so
+//                 that ω_motor = 10 ω₂ holds at every instant, a condition on Rate states alone that Konjugate differentiates once (index 2).
+//                 Compared with the published result, the exact solution and the graph above whose gear is removed by hand.
 //   oscillator    Modelica.Mechanics.Translational.Examples.Oscillator: two 1 kg masses on 10⁴ N/m springs driven at resonance by
 //                 sin(2π 15.9155 t) N, the second with a 10 N s/m damper. The masses' positions are their centres, the springs act at
 //                 their flanges half a metre away, as in the Modelica model. Undamped resonance makes the first mass's amplitude grow
@@ -34,12 +39,14 @@
 import { join } from 'node:path';
 import { expm, multiplyVector, scaled, solve } from '../../lib/linearAlgebra.mjs';
 import { errorMetrics, observedOrder } from '../../lib/metrics.mjs';
-import { trajectory } from '../../lib/engine.mjs';
+import { loadModel, trajectory } from '../../lib/engine.mjs';
 import { cases, createModel, difference, negate, parameter, product, quotient, state, sum, time } from '../../lib/project.mjs';
 import { createChecks, engineRun, linePlot, methodName, referenceAgreement, referenceData, resultRow, series } from '../../lib/study.mjs';
 
 export const directory = import.meta.dirname;
-export const modelPath = (name) => join(directory, `${name}.kjt`);
+// The drive train with its rigid gear is the example as it ships, not a model of this problem's own.
+const examplePaths = { firstIdealGear: join(directory, '..', '..', '..', 'examples', 'idealGearDriveTrain.kjt') };
+export const modelPath = (name) => examplePaths[name] ?? join(directory, `${name}.kjt`);
 
 export const constants = Object.freeze({
     twoMasses: { capacity: 15, conductance: 10, initial: [373.15, 273.15] },
@@ -207,6 +214,15 @@ function buildOscillator() {
 const builders = { twoMasses: buildTwoMasses, cauerLowPass: buildCauer, cauerLowPassAcausal: buildCauerAcausal, first: buildFirst, oscillator: buildOscillator };
 export const models = Object.fromEntries(Object.entries(builders).map(([name, build]) => [name, () => build().document]));
 
+// The examples compared beside them: their compared states, read from the example, mapped as the model they stand beside.
+async function exampleSignals(name) {
+    const document = await loadModel(modelPath(name));
+    const id = (node, symbol) => document.nodes.find((entry) => entry.name === node).states.find((state) => state.symbol === symbol).id;
+    return { ids: [id('Inertia 2', 'phi'), id('Inertia 2', 'w'), id('Load inertia', 'phi'), id('Load inertia', 'w')], map: ([phi2, w2, phi3, w3]) => [-phi2, -w2, phi3, w3] };
+}
+const compared = [...Object.keys(builders).slice(0, 4), 'firstIdealGear', 'oscillator'];
+const signalsOf = async (name) => (builders[name] ? builders[name]() : exampleSignals(name));
+
 // Exact solutions, in the compared signals.
 function linear(matrix, forcing, start, times, begin = 0) {
     const size = start.length;
@@ -231,6 +247,9 @@ export const exact = {
     cauerLowPassAcausal(times) {
         return exact.cauerLowPass(times);
     },
+    firstIdealGear(times) {
+        return exact.first(times);
+    },
     first(times) {
         const c = constants.first;
         const j = c.gearInertia + c.ratio ** 2 * c.motorInertia;
@@ -251,11 +270,12 @@ export const exact = {
     }
 };
 
-const titles = { twoMasses: 'TwoMasses', cauerLowPass: 'CauerLowPassAnalog', cauerLowPassAcausal: 'CauerLowPassAnalog, algebraic rates', first: 'Rotational First', oscillator: 'Translational Oscillator' };
+const titles = { twoMasses: 'TwoMasses', cauerLowPass: 'CauerLowPassAnalog', cauerLowPassAcausal: 'CauerLowPassAnalog, algebraic rates', first: 'Rotational First', firstIdealGear: 'Rotational First, rigid ideal gear', oscillator: 'Translational Oscillator' };
 const variantOf = (method) => ({
-    explicit: { integration: 'explicit' }, semiImplicit: { integration: 'semiImplicit' }, rungeKutta4: { method: 'rungeKutta4' }, stiff: { method: 'rodas5p', tolerance: { relative: 1e-8, absolute: 1e-10 } }
+    explicit: { integration: 'explicit' }, semiImplicit: { integration: 'semiImplicit' }, rungeKutta4: { method: 'rungeKutta4' }, stiff: { method: 'rodas5p', tolerance: { relative: 1e-8, absolute: 1e-10 } },
+    adaptive: { method: 'dormandPrince54', tolerance: { relative: 1e-9, absolute: 1e-11 } }
 })[method];
-const methodKey = (method) => ({ explicit: 'Explicit', semiImplicit: 'SemiImplicit', rungeKutta4: 'RungeKutta4', stiff: 'Stiff' })[method];
+const methodKey = (method) => ({ explicit: 'Explicit', semiImplicit: 'SemiImplicit', rungeKutta4: 'RungeKutta4', stiff: 'Stiff', adaptive: 'Adaptive' })[method];
 
 export async function evaluate({ engine, config }) {
     const { add, checks } = createChecks(config.thresholds);
@@ -263,11 +283,11 @@ export async function evaluate({ engine, config }) {
     const plots = [];
     const data = referenceData(directory);
     if (!data) throw new Error('modelica/standardLibrary needs its reference.json (generateReference.py).');
-    for (const [name, build] of Object.entries(builders)) {
+    for (const name of compared) {
         const settings = config.examples[name];
         // The acausal filter is the same example: the published result is the filter's.
         const published = data.examples[settings.reference ?? name];
-        const { ids, map } = build();
+        const { ids, map } = await signalsOf(name);
         const exactSamples = exact[name](published.times);
         const publishedAgainstExact = errorMetrics(published.values, exactSamples);
         if (settings.reference) {
@@ -278,9 +298,12 @@ export async function evaluate({ engine, config }) {
             const ownTrace = trajectory(await engine.run(modelPath(name), variantOf('rungeKutta4'), run), ids).map(map);
             const causalTrace = trajectory(await engine.run(modelPath(settings.reference), variantOf('rungeKutta4'), run), original.ids).map(original.map);
             const agreement = errorMetrics(ownTrace, causalTrace);
-            rows.push(resultRow({ caseName: `${titles[name]}: against the hand-inverted graph`, model: name, variant: variantOf('rungeKutta4'), run, errors: agreement, unit: published.signals.join(', '),
-                note: 'the same filter with each node\'s rate found at every instant by Kirchhoff\'s current law, against the graph whose capacitance matrix is inverted by hand' }));
-            add(`${name}AgainstCausal`, agreement.relativeError, `${titles[name]}: the filter with algebraic rates against the hand-inverted graph, largest difference relative to range, Runge–Kutta 4, h = ${run.globalTimeStep} s`);
+            const gear = name === 'firstIdealGear';
+            rows.push(resultRow({ caseName: `${titles[name]}: against the ${gear ? 'graph whose gear is removed by hand' : 'hand-inverted graph'}`, model: name, variant: variantOf('rungeKutta4'), run, errors: agreement, unit: published.signals.join(', '),
+                note: gear ? 'the gear rigid, its torque found at every instant so that the motor turns ten times as fast (index 2, reduced), against the motor\'s inertia reflected through the gear by hand'
+                    : 'the same filter with each node\'s rate found at every instant by Kirchhoff\'s current law, against the graph whose capacitance matrix is inverted by hand' }));
+            add(`${name}AgainstCausal`, agreement.relativeError, gear ? `${titles[name]}: against the graph whose gear is removed by hand, largest difference relative to range, Runge–Kutta 4, h = ${run.globalTimeStep} s`
+                : `${titles[name]}: the filter with algebraic rates against the hand-inverted graph, largest difference relative to range, Runge–Kutta 4, h = ${run.globalTimeStep} s`);
         }
         rows.push({ ...resultRow({ caseName: `${titles[name]}: published result against exact`, model: name, errors: publishedAgainstExact, unit: published.signals.join(', '),
             note: `${published.generationTool}, DASSL, tolerance ${published.tolerance}: the published reference's own error` }), method: 'published (Dymola)' });
@@ -331,7 +354,8 @@ export async function evaluate({ engine, config }) {
         notes: [
             'The published results are accurate to between 1e-5 and 5e-4 of each signal\'s range (DASSL at a tolerance of 1e-6); Runge–Kutta 4 agrees with the exact solutions far more closely than that, so its agreement with the published results is the published results\' own error.',
             'The Cauer filter is driven by a step at 1 s, a condition on time in its equation, which Runge–Kutta 4 locates and steps to (docs/proposals/integrators.md, Event location): it keeps its fourth order on this example, as on the other three.',
-            'Two modelling differences: Konjugate has no index reduction, so the drive train\'s rigid ideal gear is removed by hand by reflecting the motor\'s inertia through it, and the Cauer filter\'s capacitance matrix is inverted by hand in its first graph. Both give the same equations the Modelica tool derives.',
+            'Two modelling differences in the first graphs: the drive train\'s rigid ideal gear is removed by hand by reflecting the motor\'s inertia through it, and the Cauer filter\'s capacitance matrix is inverted by hand. Both give the same equations the Modelica tool derives.',
+            'The drive train\'s second graph (examples/idealGearDriveTrain.kjt) keeps the gear rigid as Modelica does: the motor\'s inertia is a node of its own, and the gear\'s torque is found at every instant so that the motor turns ten times as fast as inertia2, a condition on the two speeds, which change through their rates (index 2). Konjugate differentiates it once and keeps it by projection; being linear, the methods keep it to rounding, and the run agrees with the hand-reduced graph to the integrators\' error.',
             'The Cauer filter\'s second graph needs no inverted matrix: each node\'s rate is an algebraic state, found at every instant so that Kirchhoff\'s current law holds there, and each capacitor between nodes is a two-way relationship (docs/proposals/algebraicConstraints.md). It agrees with the first graph to rounding under Runge–Kutta 4, keeps its fourth order, and runs under Stiff too. Each capacitor\'s voltage cannot be a Rate state of its own here: C1, C2 and C3 form a loop of capacitors (index 2), which the engine refuses by name.'
         ]
     };

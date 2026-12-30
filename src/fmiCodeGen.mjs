@@ -20,14 +20,14 @@ import { arrayMemberName, arrayMembers, memberId } from './relationshipArrays.mj
 import { integrationMethod, methodOf } from './integrationMethods.mjs';
 import {
     buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
-    cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
+    cppAlgebraicLines, cppAlgebraicTaskLines, cppNodeSubstepLines, hasUpdateRings, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
     arrayProgramTableLines, cppFittedStartLines, cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
     cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
     cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines, cppNoinlineDefinition, withAsInterpretedDefinition,
-    cppInstantStepEndLines, cppInstantSubstepLines, emitExpression, cppOperators, instantProgramEmitter
+    cppInstantStepEndLines, cppInstantSubstepLines, emitExpression, cppOperators, cppRuntimePowerOperators, instantProgramEmitter
 } from './codeExport.mjs';
 import { instantSolveCpp, linearSolveCpp, resetsCpp } from './integratorSources.mjs';
-import { cppInstantBlockView, cppInstantLines, cppInstantStepEvents, instantSettingsOf } from './constraintExport.mjs';
+import { cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppInstantLines, cppInstantStepEvents, cppUpdateRingSolver, instantSettingsOf } from './constraintExport.mjs';
 import { toleranceOf } from './integrationMethods.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 import { fittedForExport } from './fittedLowering.mjs';
@@ -330,7 +330,7 @@ export function cppSettleBlocks(model, providerInfo, time = '0.0') {
             `        double state[${plan.node.states.length}] = { ${seed} };`,
             `        const double nodeTimeStep = globalTimeStep / ${plan.substeps}.0;`,
             `        const double algebraicTime = ${time};`,
-            plan.algebraic.map((task) => emitCppAlgebraicTask(task, providerInfo.get(task))).join('\n'),
+            cppAlgebraicTaskLines(plan, providerInfo, { fromInitial: true }),
             commitLines,
             '    }'
         ].join('\n');
@@ -473,11 +473,14 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
     const instantMembers = model.instant ? cppInstantLines(model, instantSettingsOf(model, null, runConfiguration, {
         errorControlled, tolerance: toleranceOf(runConfiguration), massMatrix: Boolean(wholeModelPieces?.massMatrix)
     }), { rejects: errorControlled, emit: (node, texts) => emitExpression(node, texts, cppOperators), doubleLiteral, member: true, programs: instantProgramEmitter(model, providerInfo, 'cpp') }) : [];
+    // Index reduction (stage 7): the projection onto the hidden constraints, as members, at the places the engine projects.
+    const hiddenMembers = model.instant?.reduction ? cppHiddenLines(model, { emit: (node, texts) => emitExpression(node, texts, cppRuntimePowerOperators), member: true }) : [];
     // The block's code, after the integrators' (it reads linearSolve.hpp, which a stiff method pastes already).
     const instantHeaders = model.instant ? [
         stiff ? '' : `${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`,
         `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`,
         `${cppInstantBlockView}\n`,
+        model.instant.reduction ? `${cppHiddenProjection}\n` : '',
         errorControlled ? `${cppInstantStepEvents}\n` : ''
     ].join('') : '';
     // The unknowns at their initial values, and nothing kept, before the start's solve (a host's parameter set before the first step
@@ -651,6 +654,11 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         providerBlocks.join('\n'),
         wholeModel ? wholeModelPieces.headers : '',
         ...(model.instant ? [instantHeaders] : []),
+        // A ring of Updates solved at once (numerics.settleRings "solve"): its Newton solve, on the Newton block's linear algebra.
+        ...(hasUpdateRings(model) ? [
+            ...(model.instant ? [] : [stiff ? '' : `${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`, `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`]),
+            `${cppUpdateRingSolver}\n`
+        ] : []),
         ...(hasResets(model) ? [`${resetsCpp.replace(/^#pragma once\n/m, '')}\n`] : []),
         'namespace {',
         '',
@@ -700,6 +708,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
             '        }',
             '        if (instantChanged_) {',
             '            instantChanged_ = false;',
+            ...(model.instant.reduction ? ['            instantProject(currentTime, state_);'] : []),
             '            instantAccept(konjugate::integrators::InstantSolve::jump, currentTime, state_, true);',
             '        }'
         ] : []),
@@ -735,6 +744,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
             '        for (auto& kept : instantKept) kept = konjugate::integrators::InstantKept{};',
             ...(instantLatched ? ['        instantLatched = nullptr;'] : []),
             ...unknownStarts,
+            ...(model.instant.reduction ? ['        instantProjectStart(startTime_, state_);'] : []),
             '        instantAccept(konjugate::integrators::InstantSolve::start, startTime_, state_, true);'
         ] : []),
         '    }',
@@ -747,6 +757,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
             `    std::vector<double> currentInputs() const { return { ${[...inputVariables.map((variable) => `inputValue_${variable.valueReference}`), ...parameterVariables.map(storageOf)].join(', ')} }; }`
         ] : []),
         ...instantMembers,
+        ...hiddenMembers,
         ...(instantLatched ? [
             '    // The conditions\' latches the parts with conditions read once events are located (the last step\'s), none before the first step.',
             '    const std::vector<double>* instantLatched = nullptr;'

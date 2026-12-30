@@ -43,6 +43,9 @@ const released = {
     fittedParts: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: oneX },
     fmiModelExchange: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: '1.x reads no `requires`: its app drops the list at its next save, and runs an FMU that offers Co-Simulation as Co-Simulation whatever its node says (one offering only Model Exchange it refuses by name).' },
     [algebraicStatesRequirement]: { 'v1.4.15': 'refusedAtOpen', 'v2.3.5': 'refusedAtOpen', sentinel: algebraicStatesSentinelName },
+    // A ring of settling Updates solved at once (numerics.settleRings "solve", docs/proposals/algebraicConstraints.md, Settled Updates solved by
+    // Newton): 2.x keeps the name and its engine refuses the run; 1.x drops it and sweeps the ring, with the numbers sweeping gives.
+    solvedSettlingRings: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: '1.x reads no `requires` and no `numerics.settleRings`: its app drops the list at its next save, and its engine sweeps the ring as it always did, with the numbers sweeping gives (or the ring not settled where sweeping never settles).' },
     equalityTolerance: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: '1.x reads no `requires`: its app drops the list at its next save, and its engine refuses an = or ≠ with a tolerance of its own as an operation it does not know.' }
 };
 

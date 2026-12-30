@@ -118,5 +118,9 @@
     "toolstrip.conditionsPanel.empty": "In that list when the model has no condition. A condition is an equation, left = right, that holds at every instant, owned by a node or a relationship (an element of the model).",
     "toolstrip.conditionsPanel.hint": "Under that list.",
     "toolstrip.conditionsPanel.group": "Heading of one group in that list: the conditions and found states solved together. {index} numbers the group.",
-    "toolstrip.conditionsPanel.finds": "In a group of that list: the found states its conditions find. A found state is a value with no equation of its own: the conditions around it pick it. A balance is a state found so that what reaches it sums to zero. {states} is a list of state names."
+    "toolstrip.conditionsPanel.finds": "In a group of that list: the found states its conditions find. A found state is a value with no equation of its own: the conditions around it pick it. A balance is a state found so that what reaches it sums to zero. {states} is a list of state names.",
+    "canvas.ring.solve": "A button with a run's finding that a ring of values set from each other each step did not settle when worked out again and again (swept): it makes the ring's nodes solve it together by Newton's method instead.",
+    "canvas.ring.solveDone": "The status bar after canvas.ring.solve; {nodes} names the ring's nodes, {count} counts them.",
+    "canvas.ring.solveDoneClosed": "As canvas.ring.solveDone, when the result shown had to be closed first to change the model.",
+    "toolstrip.conditionsPanel.differentiated": "Beside a condition's name in the top bar's Conditions list, when it is kept by differentiating it in time (index reduction); {index} is a whole number."
 }

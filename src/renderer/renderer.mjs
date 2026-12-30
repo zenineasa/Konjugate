@@ -146,7 +146,7 @@ import {
     resetIssue, resetWords, retargetedRelationshipReset, stateResets, relationshipResetAdds, resetAdds, resetValueMode, composedResetValue, readResetValue,
     relationshipResetStateSymbol, relationshipResetKickText
 } from '../resets.mjs';
-import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
+import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, nodeSolvesRings, nodeUpdates, ringCuts, settlingSubsystems, solveRingInDocument, solvesRings, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
 import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOwnParts, parameterForSymbol, readerLatexToStored, relationshipLatexInReaderNames, renameSymbols, shortNames, signedPart, stateInReaderNames, symbolsToAddAsParameters } from '../stateEquations.mjs';
 import { nodeSnapshotExcludedKeys, relationshipSnapshotExcludedKeys, snapshotDefinition, snapshotFields } from '../modelDefinition.mjs';
 import {
@@ -1551,8 +1551,8 @@ const lastProjectTransfers = { open: null, save: null, engine: null };
 window.__debugResults = {
     jobId: () => activeEngineJobId,
     completedTo: () => (activeResult?.lifecycle === 'completed' ? Number(activeResult.availableResultTime) : null),
-    // How the open run was integrated (its method, steps and rejections) and the codes of its stability findings.
-    summary: () => (activeResult ? structuredClone({ integration: activeResult.integration ?? null, resetsAtSubsteps: activeResult.resetsAtSubsteps ?? null, findings: (activeResult.stabilityFindings ?? []).map((finding) => finding.code) }) : null),
+    // How the open run was integrated (its method, steps and rejections), its constraints and solved rings, and the codes of its stability findings.
+    summary: () => (activeResult ? structuredClone({ integration: activeResult.integration ?? null, resetsAtSubsteps: activeResult.resetsAtSubsteps ?? null, solvedRings: activeResult.solvedRings ?? null, constraints: activeResult.constraints ?? null, findings: (activeResult.stabilityFindings ?? []).map((finding) => finding.code) }) : null),
     partsOf: (name) => relationshipPartSeries(activeResult, serializeProjectDocument().edges.find((edge) => edge.name === name)?.id, () => ({})).map(({ partIndex }) => partIndex)
 };
 
@@ -4134,6 +4134,7 @@ function applyNodeModel(node, snapshot) {
     if (snapshot.updates === undefined) delete definition.updates;
     if (!snapshot.shortName) delete definition.shortName;
     if (snapshot.updatesLimit === undefined) delete definition.updatesLimit;
+    if (snapshot.settleRings === undefined) delete definition.settleRings;
     if (!snapshot.resets?.length) delete definition.resets;
     if (!snapshot.conditions?.length) delete definition.conditions;
     definition.appearanceParts = snapshot.appearanceParts?.length ? definition.appearanceParts : null;
@@ -4293,7 +4294,9 @@ function ownParts(definition, state, equations) {
 
 // The line a state reads as, closed: its name, symbol, start value and unit.
 function stateSummaryText(state) {
-    return t(state.kind === 'algebraic' ? 'cards.node.state.summaryAlgebraic' : state.kind === 'found' ? 'cards.node.state.summaryFound' : 'cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
+    // A Rate state marked starts near reads so (stage 7): its start is where the run begins looking, moved onto the conditions when needed.
+    return t(state.kind === 'algebraic' ? 'cards.node.state.summaryAlgebraic' : state.kind === 'found' ? 'cards.node.state.summaryFound'
+        : state.initialValueFixed === false && (state.kind ?? 'rate') === 'rate' ? 'cards.node.state.summaryNear' : 'cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
 }
 const formatNumber = (value) => (Number.isFinite(Number(value)) ? formatExactNumber(Number(value)) : String(value));
 
@@ -4692,7 +4695,7 @@ function renderStateLine(node, state, index, equations, names) {
         only.textContent = ` · ${t('cards.reset.onlyResets')}`;
         summary.appendChild(only);
     }
-    const fields = stateFieldsRow(node, state, index);
+    const fields = stateFieldsRow(node, state, index, equations.kinds.get(Number(state.id))?.kind ?? 'rate');
     fields.hidden = !openStateFields.has(key);
     summary.addEventListener('click', () => {
         if (openStateFields.has(key)) openStateFields.delete(key); else openStateFields.add(key);
@@ -5197,7 +5200,7 @@ function addReset(node, state) {
 
 // The model's conditions and found states as the editor reads them: the canvas's nodes and relationships, and their groups (src/conditions.mjs).
 function conditionContext(equations = stateEquationContext()) {
-    return { equations, groups: conditionGroups(equations.nodes, equations.edges, balanceReads(equations.nodes, equations.edges)), names: shortNames(equations.nodes) };
+    return { equations, groups: conditionGroups(equations.nodes, equations.edges, balanceReads(equations.nodes, equations.edges), { differentiate: true, differentiatedReads: balanceReads(equations.nodes, equations.edges, { used: true }) }), names: shortNames(equations.nodes) };
 }
 
 const conditionOwnerDefinition = (ownerKind, ownerId) => (ownerKind === 'node' ? nodeById(ownerId) : ownRelationshipById(ownerId));
@@ -5323,13 +5326,13 @@ function conditionSides(owner, condition, context) {
 }
 
 // What a condition's row says is wrong with it, or null: a side that cannot be read, or nothing found it can move.
-function conditionIssue(condition, sides, foundIds) {
+function conditionIssue(condition, sides, foundIds, differentiated = false) {
     const left = readConditionSide(sides.stored(condition.left?.latex), sides.candidates);
     const right = readConditionSide(sides.stored(condition.right?.latex), sides.candidates);
     if (!String(condition.left?.latex ?? '').trim() || !String(condition.right?.latex ?? '').trim()) return t('cards.conditions.issue.empty');
     if (!left.valid) return left.problems?.[0]?.message || t('cards.conditions.issue.unreadable');
     if (!right.valid) return right.problems?.[0]?.message || t('cards.conditions.issue.unreadable');
-    if (!conditionStateReads(condition).some((stateId) => foundIds.has(stateId))) return t('cards.conditions.movesNothing');
+    if (!differentiated && !conditionStateReads(condition).some((stateId) => foundIds.has(stateId))) return t('cards.conditions.movesNothing');
     return null;
 }
 
@@ -5361,8 +5364,14 @@ function conditionLine(owner, condition, context) {
     const found = new Set(context.equations.nodes.flatMap((node) => (node.states ?? []).filter(isFoundState).map((state) => Number(state.id))));
     const moved = conditionStateReads(condition).filter((stateId) => found.has(stateId));
     const ownNodeId = owner.kind === 'node' ? owner.node.userData.id : null;
-    $('.conditionMoves', line).textContent = moved.length ? t('cards.conditions.moves', { states: shownNames(moved.map((stateId) => instantStateName(stateId, context.equations, ownNodeId))) }) : '';
-    const issue = conditionIssue(condition, sides, found);
+    // A condition on Rate states alone (a rod's length on positions) is kept by differentiating it in time (index reduction, stage 7): it then
+    // finds the found states it reaches through their rates, and the run puts the states back onto it after every step.
+    const kept = context.groups.flatMap((group) => group.conditions).find((entry) => entry.conditionId === condition.id && entry.differentiated);
+    const reached = kept?.finds ?? [];
+    line.classList.toggle('differentiated', Boolean(kept));
+    $('.conditionMoves', line).textContent = moved.length ? t('cards.conditions.moves', { states: shownNames(moved.map((stateId) => instantStateName(stateId, context.equations, ownNodeId))) })
+        : kept ? t('cards.conditions.differentiated', { times: kept.differentiated, index: kept.differentiated + 1, states: shownNames(reached.map((stateId) => instantStateName(stateId, context.equations, ownNodeId))), count: reached.length }) : '';
+    const issue = kept ? conditionIssue(condition, sides, found, true) : conditionIssue(condition, sides, found);
     $('.conditionIssue', line).textContent = issue ?? '';
     line.classList.toggle('invalid', Boolean(issue));
     if (activeResult) {
@@ -5607,7 +5616,7 @@ function conditionForm(container, owner, context) {
         const ownerNodes = owner.kind === 'node' ? nodes.map((node) => (node.id === definition.id ? { ...node, conditions: [...conditionsOf(node), withCondition] } : node)) : nodes;
         const ownerEdges = owner.kind === 'node' ? context.equations.edges
             : context.equations.edges.map((edge) => (edge.id === definition.id ? { ...edge, conditions: [...conditionsOf(edge), withCondition] } : edge));
-        const groups = conditionGroups(ownerNodes, ownerEdges, balanceReads(ownerNodes, ownerEdges));
+        const groups = conditionGroups(ownerNodes, ownerEdges, balanceReads(ownerNodes, ownerEdges), { differentiate: true, differentiatedReads: balanceReads(ownerNodes, ownerEdges, { used: true }) });
         const group = groups.find((candidate) => candidate.conditions.some((entry) => entry.conditionId === -1));
         if (condition.left.mathJson === null || condition.right.mathJson === null) preview.textContent = t('cards.conditions.form.preview.type');
         else if (!group || !group.found.length) preview.textContent = t('cards.conditions.form.preview.none');
@@ -5760,6 +5769,14 @@ function renderConditionsPanel() {
             row.dataset.ownerId = String(entry.ownerId);
             row.dataset.conditionId = String(entry.conditionId);
             row.textContent = conditionTitle(entry);
+            // Kept by differentiating it in time (index reduction): said beside its name.
+            if (entry.differentiated) {
+                const mark = document.createElement('small');
+                mark.className = 'conditionDifferentiated';
+                mark.textContent = ` · ${t('toolstrip.conditionsPanel.differentiated', { index: entry.differentiated + 1 })}`;
+                mark.title = t('toolstrip.conditionsPanel.differentiatedTitle');
+                row.appendChild(mark);
+            }
             row.addEventListener('click', () => {
                 panel.hidden = true;
                 $('#conditionsButton').setAttribute('aria-expanded', 'false');
@@ -5956,6 +5973,42 @@ function setStateKind(node, stateId, kind) {
     }, t(kind === 'algebraic' ? 'cards.node.undo.madeAlgebraic' : kind === 'found' ? 'cards.node.undo.madeFound' : kind === 'update' ? 'cards.node.undo.madeUpdate' : 'cards.node.undo.madeRate', { state: cardEdit.stateName(state) }));
 }
 
+// The held program a node's ring of Updates goes through, from the last validation (nodeProgramInRing, variant fmu or olderProgram): a
+// program in the older format or a Co-Simulation FMU steps on its own and is held through the step, so such a ring cannot be solved at once
+// (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton). { name, fmu } or null. `definitions`: the nodes asked about.
+function heldProgramInRing(definitions) {
+    const nodeIds = new Set(definitions.map((definition) => Number(definition.id)));
+    const stateIds = new Set(definitions.flatMap((definition) => (definition.states ?? []).map((state) => String(state.id))));
+    for (const issue of currentValidation.issues ?? []) {
+        if (issue.code !== 'nodeProgramInRing') continue;
+        const variant = (issue.arguments ?? []).find((argument) => argument.name === 'variant')?.text;
+        if (variant !== 'fmu' && variant !== 'olderProgram') continue;
+        const programNodeId = Number(issue.location?.entityId);
+        if (!nodeIds.has(programNodeId) && !(issue.arguments ?? []).some((argument) => argument.name === 'states' && stateIds.has(String(argument.entityId)))) continue;
+        return { name: nodeById(programNodeId)?.title ?? '', fmu: variant === 'fmu' };
+    }
+    return null;
+}
+
+// "Solve rings at once", under Settle within the step (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton): shown while
+// the node settles; ticked when the node says it, or a settling subsystem around it does (then changed there); off, saying why, when the
+// node's ring goes through a program that is held through the step.
+function renderNodeSettleRings(definition, updates) {
+    const { solves, setBy } = nodeSolvesRings(definition, liveSubsystems());
+    const held = heldProgramInRing([definition]);
+    $('#editNodeSettleRingsField').hidden = updates !== 'settle';
+    $('#editNodeSettleRings').checked = solves;
+    const unavailable = Boolean(setBy) || (Boolean(held) && !solvesRings(definition));
+    $('#editNodeSettleRings').toggleAttribute('data-unavailable', unavailable);
+    $('#editNodeSettleRings').disabled = Boolean(activeResult) || unavailable;
+    const hint = updates !== 'settle' ? ''
+        : held ? t('cards.node.settleRingsHeld', { node: held.name, fmu: held.fmu ? 'yes' : 'no' })
+            : setBy ? t('cards.node.settleRingsBySubsystem', { subsystem: setBy.name })
+                : solves ? t('cards.node.settleRingsOn') : '';
+    $('#editNodeSettleRingsHint').textContent = hint;
+    $('#editNodeSettleRingsHint').hidden = !hint;
+}
+
 // The node's Updates setting, on its Numerics tab.
 function renderNodeUpdatesSetting(definition, equations) {
     const { updates, setBy, decidedBy, limit } = nodeUpdates(definition, equations.explicit, liveSubsystems());
@@ -5976,6 +6029,7 @@ function renderNodeUpdatesSetting(definition, equations) {
     $('#editNodeUpdatesSetBy').innerHTML = decidedBy ? `${escapeHtml(t('cards.node.updates.setBySubsystem'))} <small>${escapeHtml(decidedBy.name)} ›</small>` : '';
     $('#editNodeUpdatesLimit').value = definition.updatesLimit ?? '';
     $('#editNodeUpdatesLimitField').hidden = updates !== 'settle';
+    renderNodeSettleRings(definition, updates);
     const optedOut = equations.explicit && !decidedBy && around && around.updates !== updates;
     $('#editNodeUpdatesHint').textContent = setBy ? t('cards.node.updates.hintSetBy', { subsystem: setBy.name })
         : decidedBy ? t('cards.node.updates.hintDecidedBy', { subsystem: decidedBy.name })
@@ -6002,8 +6056,11 @@ function renderNodeUpdatesSetting(definition, equations) {
 }
 
 
-// A state's fields, opened from its line: name, symbol, start value and unit, ↑ ↓ to reorder, ◎ to fit its start value, ×.
-function stateFieldsRow(node, state, index) {
+// A state's fields, opened from its line: name, symbol, start value and unit, ↑ ↓ to reorder, ◎ to fit its start value, ×; and, for a Rate
+// state of a model with conditions, whether its start is fixed or "starts near" (docs/proposals/algebraicConstraints.md, Consistent
+// initialisation): conditions holding only values that change through their rates are differentiated in time and also restrict speeds, so a
+// start marked starts near may be moved the least distance that meets them (`initialValueFixed: false`, written only when false).
+function stateFieldsRow(node, state, index, kind = 'rate') {
     const definition = node.userData.definition;
     const row = document.createElement('div');
     row.className = 'editorStateRow';
@@ -6018,6 +6075,7 @@ function stateFieldsRow(node, state, index) {
         <button type="button" class="moveState" data-move="1" title="${escapeHtml(t('cards.node.state.moveDownTitle', { key: altKeyLabel }))}" aria-label="${escapeHtml(t('cards.node.state.moveDownLabel', { symbol: state.symbol }))}" ${index === definition.states.length - 1 ? 'disabled data-unavailable' : ''}>↓</button>
         <button type="button" class="tuneState" aria-pressed="${state.tuning ? 'true' : 'false'}" title="${escapeHtml(t('cards.node.state.fitTitle'))}" aria-label="${escapeHtml(t('cards.node.state.fitLabel', { symbol: state.symbol }))}">◎</button>
         <button type="button" class="removeState" title="${escapeHtml(t('cards.node.state.remove'))}">×</button>
+        ${kind === 'rate' && (state.initialValueFixed === false || modelHasAlgebraicStates()) ? `<label class="editorStateStartsNear" title="${escapeHtml(t('cards.node.state.startsNearTitle'))}"><input type="checkbox" data-starts-near ${state.initialValueFixed === false ? 'checked' : ''} ${activeResult ? 'disabled' : ''}><span>${escapeHtml(t('cards.node.state.startsNear'))}</span></label>` : ''}
         ${state.tuning ? `<div class="editorStateTuning"><span>${escapeHtml(t('cards.node.state.fittedBetween'))}</span><input data-tuning-field="minimum" type="number" value="${escapeHtml(state.tuning.minimum)}" aria-label="${escapeHtml(t('cards.node.state.lowestLabel', { symbol: state.symbol }))}"><span>${escapeHtml(t('cards.node.state.fittedAnd'))}</span><input data-tuning-field="maximum" type="number" value="${escapeHtml(state.tuning.maximum)}" aria-label="${escapeHtml(t('cards.node.state.highestLabel', { symbol: state.symbol }))}"></div>` : ''}
     `;
     $$('.moveState', row).forEach((button) => button.addEventListener('click', () => moveNodeState(node, state.id, Number(button.dataset.move))));
@@ -6033,6 +6091,15 @@ function stateFieldsRow(node, state, index) {
         if (target.tuning) delete target.tuning;
         else target.tuning = normalizedParameterTuning({ value: target.initialValue });
     }, state.tuning ? t('cards.node.undo.startNotFitted', { state: cardEdit.stateName(state) }) : t('cards.node.undo.startFitted', { state: cardEdit.stateName(state) })));
+    // Starts near, or fixed (the default, which the file then says nothing of), as one undoable step.
+    row.querySelector('[data-starts-near]')?.addEventListener('change', (event) => {
+        const near = event.target.checked;
+        changeNodeModel(node, (snapshot) => {
+            const target = snapshot.states.find((candidate) => candidate.id === state.id);
+            if (near) target.initialValueFixed = false;
+            else delete target.initialValueFixed;
+        }, t(near ? 'cards.node.undo.startsNear' : 'cards.node.undo.startFixed', { state: cardEdit.stateName(state) }));
+    });
     $$('[data-tuning-field]', row).forEach((input) => input.addEventListener('change', () => {
         const tuning = { ...state.tuning, [input.dataset.tuningField]: Number(input.value) };
         const error = parameterTuningError(Number(state.initialValue) || 0, tuning);
@@ -10494,6 +10561,36 @@ function showRingButton(ringOf) {
     return button;
 }
 
+// "Solve the ring at once", offered where a swept ring did not settle (ringDidNotSettle; docs/proposals/algebraicConstraints.md, Settled
+// Updates solved by Newton): one undoable step that says numerics.settleRings "solve" on the ring's nodes, or on the subsystem whose settling
+// reaches a node that says nothing itself, and says that the numbers change. With a result shown it closes the result first, as Close and
+// edit does.
+function solveRingButton(stateId) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'issueAction';
+    button.dataset.action = 'solveRing';
+    button.textContent = t('canvas.ring.solve');
+    button.title = t('canvas.ring.solveTitle');
+    button.addEventListener('click', () => solveRingAtOnce(stateId));
+    return button;
+}
+
+async function solveRingAtOnce(stateId) {
+    // Shown with a result, the model cannot be changed: closing the result first asks, as Close and edit does.
+    const closedResult = Boolean(activeResult);
+    if (activeResult) await closeResultPlayback();
+    if (activeResult) return;
+    let solved = null;
+    applyDocumentChange((document_) => {
+        solved = solveRingInDocument(document_, stateId);
+        if (!solved) return null;
+        for (const id of solved.subsystems) syncDefinitions(document_, { preferredSubsystemId: owningInstanceId(id) ?? id, allocateId: allocateModelEntityId });
+        return solved.document;
+    }, () => t(closedResult ? 'canvas.ring.solveDoneClosed' : 'canvas.ring.solveDone', { nodes: shownNames(solved.nodes), count: solved.nodes.length }));
+    if (!solved) $('#statusText').textContent = t('canvas.ring.solveNoRing');
+}
+
 function ringCutsOfIssue(document_, issue) {
     const ring = ringOfIssue(document_, issue);
     return ring ? ringCuts(document_, ring) : [];
@@ -11158,6 +11255,33 @@ function renderExecutionSummary() {
             count: Number(constraints.states), blocks: Number(constraints.blocks) || 0, largest: Number(constraints.largest) || 0, tries
         }));
     }
+    // A state by its node and name, for the lines below.
+    const resultStateName = (stateId) => {
+        const owner = model.nodes.find((node) => !node.deleted && node.states.some((state) => Number(state.id) === Number(stateId)));
+        const state = owner?.states.find((candidate) => Number(candidate.id) === Number(stateId));
+        return state ? `${owner.title} · ${state.label || state.symbol}` : t('results.execution.state', { id: stateId });
+    };
+    // Equations kept by differentiating them in time (docs/proposals/algebraicConstraints.md, Higher index, stage 7): how many, the index, the
+    // constraints that follow from them in time, and how often the states were put back onto them, with the tries that took.
+    const reduced = constraints?.reduced;
+    if (reduced) {
+        const tries = localizedNumber(Number(reduced.projections) > 0 ? Number(reduced.iterations) / Number(reduced.projections) : 0, { maximumFractionDigits: 1 });
+        methodLines.push(t('results.execution.reduced', { equations: Number(reduced.equations) || 0, index: Number(reduced.index) || 0, hidden: Number(reduced.hidden) || 0, projections: Number(reduced.projections) || 0, tries }));
+    }
+    // Starts near (Consistent initialisation): which states the start moved onto the constraints, and by how much.
+    const adjusted = constraints?.startAdjusted ?? [];
+    if (adjusted.length) {
+        const unitOf = (stateId) => shownUnit(model.nodes.flatMap((node) => node.states).find((state) => Number(state.id) === Number(stateId))?.unit ?? '');
+        const moves = adjusted.map((entry) => t('results.execution.startMovedBy', { state: resultStateName(entry.stateId),
+            by: `${localizedNumber(Number(entry.by), { maximumSignificantDigits: 4, signDisplay: 'always' })}${unitOf(entry.stateId) ? ` ${unitOf(entry.stateId)}` : ''}` }));
+        methodLines.push(t('results.execution.startAdjusted', { count: adjusted.length, moves: shownNames(moves) }));
+    }
+    // Rings of settling Updates solved at once (Settled Updates solved by Newton, stage 6): how many, how often, and the tries a solve took.
+    const solvedRings = activeResult.solvedRings;
+    if (Number(solvedRings?.rings) > 0) {
+        const tries = localizedNumber(Number(solvedRings.solves) > 0 ? Number(solvedRings.iterations) / Number(solvedRings.solves) : 0, { maximumFractionDigits: 1 });
+        methodLines.push(t('results.execution.solvedRings', { rings: Number(solvedRings.rings), solves: Number(solvedRings.solves) || 0, tries }));
+    }
     const omittedArrays = activeResult.omittedArrayParts ?? [];
     if (omittedArrays.length) {
         methodLines.push(t('results.execution.arrayPartsOmitted', {
@@ -11290,7 +11414,11 @@ function renderStabilityFindings() {
         button.addEventListener('click', () => navigateToStabilityFinding(finding));
         list.appendChild(finding.code === 'duringRunVerletCouplingGrowth' ? withRungeKutta4Action(button)
             : withSemiImplicitAction(button, finding.code === 'duringRunUndampedOscillation' ? finding.nodeId : null));
-        if (finding.code === 'ringDidNotSettle') list.appendChild(showRingButton((document_) => updateRings(document_).find((ring) => ring.states.includes(Number(finding.stateId))) ?? null));
+        if (finding.code === 'ringDidNotSettle') {
+            list.appendChild(showRingButton((document_) => updateRings(document_).find((ring) => ring.states.includes(Number(finding.stateId))) ?? null));
+            // A swept ring that did not settle may be solved at once; one solved at once already (variant solved or singular) is not offered it.
+            if (!(finding.arguments ?? []).some((argument) => argument.name === 'variant')) list.appendChild(solveRingButton(finding.stateId));
+        }
         if (finding.code === 'adaptiveStepsLimitedByStiffness') list.appendChild(useStiffButton());
     });
 
@@ -11506,7 +11634,8 @@ function updateLiveResultControls() {
     renderExecutionSummary();
     renderStabilityFindings();
     noteProgramWarnings();
-    $$('.issueAction').forEach(labelSemiImplicitAction);
+    // Only the semi-implicit actions say they close the result: every other action keeps its own words.
+    $$('.issueAction[data-action="useSemiImplicit"]').forEach(labelSemiImplicitAction);
 }
 
 // What the last run found about its programs that validation cannot see (src/programWarnings.mjs): kept, and listed with the
@@ -16160,7 +16289,7 @@ function serializeModelParts() {
         metadata: { units: model.metadata.units },
         // What the model needs of the Konjugate that opens it (docs/projectSchema.md), with an FMU's start values (src/nodeProgram.mjs).
         // With rootPortSignals while one of its in ports carries a test signal (docs/proposals/rootPorts.md, stage 6).
-        ...((requires) => (requires.length ? { requires } : {}))(rootPortRequires(documentRequires(model.requires, visibleNodes, fmuPortsFor, [...model.relationships.filter((edge) => !edge.deleted && visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)), ...arrayRepresentatives()]), serializedComponentBlock(visibleNodeIds).component)),
+        ...((requires) => (requires.length ? { requires } : {}))(rootPortRequires(documentRequires(model.requires, visibleNodes, fmuPortsFor, [...model.relationships.filter((edge) => !edge.deleted && visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)), ...arrayRepresentatives()], liveSubsystems()), serializedComponentBlock(visibleNodeIds).component)),
         runConfigurations: structuredClone(model.runConfigurations),
         activeRunConfigurationId: model.activeRunConfigurationId,
         ...serializedSharedParameters(visibleNodeIds),
@@ -24466,9 +24595,20 @@ $('#editNodeUpdates').addEventListener('change', (event) => {
         const target = nodes.find((candidate) => candidate.id === selectedNode.userData.id);
         if (choice === 'settle' || (choice === 'oncePerStep' && around)) target.updates = choice;
         else delete target.updates;
+        // Solving rings at once means nothing for Updates worked out once per step: the file stops saying it.
+        if (nodeUpdates(target, true, liveSubsystems()).updates !== 'settle') delete target.settleRings;
     }, choice === 'settle' ? t('cards.node.undo.updatesSettle', { node: title })
         : choice === 'asSubsystem' && around ? t('cards.node.undo.updatesFollow', { node: title, subsystem: around.name })
             : t('cards.node.undo.updatesOnce', { node: title }));
+});
+// Solving its rings at once, or sweeping them again (the default, which the file then says nothing of), as one undoable step.
+$('#editNodeSettleRings').addEventListener('change', (event) => {
+    if (!selectedNode) return;
+    const solve = event.target.checked;
+    changeNodeModel(selectedNode, (snapshot) => {
+        if (solve) snapshot.settleRings = 'solve';
+        else delete snapshot.settleRings;
+    }, (after) => t(solve ? 'cards.node.undo.settleRingsSolve' : 'cards.node.undo.settleRingsSweep', { node: after.title }));
 });
 $('#editNodeUpdatesSetBy').addEventListener('click', (event) => {
     const id = Number(event.currentTarget.dataset.subsystem);
@@ -32218,7 +32358,7 @@ function reconcileModel(current, next) {
             createSubsystemObject(definition);
             return;
         }
-        ['definitionId', 'parameterValues', 'definitionKey', 'extraFields', 'updates', 'updatesLimit'].forEach((key) => delete existing[key]);
+        ['definitionId', 'parameterValues', 'definitionKey', 'extraFields', 'updates', 'updatesLimit', 'numerics'].forEach((key) => delete existing[key]);
         Object.assign(existing, { ...definition, position: existing.position });
         existing.deleted = false;
         const object = subsystemObjects.get(definition.id);
@@ -33135,6 +33275,15 @@ function renderSubsystemUpdatesSetting(subsystem, locked) {
         $(selector).disabled = locked || linked;
     });
     $('#subsystemEditorUpdatesLimitField').hidden = !settles;
+    // Solving its nodes' rings at once (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton), while it settles them.
+    const held = settles ? heldProgramInRing(model.nodes.filter((definition) => !definition.deleted && settlingSubsystems(definition, liveSubsystems()).some((around) => around.id === subsystem.id))) : null;
+    $('#subsystemEditorSettleRingsField').hidden = !settles;
+    $('#subsystemEditorSettleRings').checked = solvesRings(subsystem);
+    $('#subsystemEditorSettleRings').toggleAttribute('data-unavailable', linked);
+    $('#subsystemEditorSettleRings').disabled = locked || linked;
+    const ringsHint = !settles ? '' : held ? t('cards.subsystem.settleRingsHeld', { node: held.name, fmu: held.fmu ? 'yes' : 'no' }) : solvesRings(subsystem) ? t('cards.subsystem.settleRingsOn') : '';
+    $('#subsystemEditorSettleRingsHint').textContent = ringsHint;
+    $('#subsystemEditorSettleRingsHint').hidden = !ringsHint;
     // The nearest that says decides (docs/proposals/updateTiming.md, change 2): a node, or a subsystem inside, saying
     // otherwise is as it says.
     const around = updatesDecidedBy({ subsystemId: subsystem.parentSubsystemId }, liveSubsystems());
@@ -33159,20 +33308,28 @@ function isInsideLinkedComponent(subsystem) {
     return false;
 }
 
-// Sets a subsystem's Updates setting in one undoable step, every other instance of its component following.
-function setSubsystemUpdates(id, change) {
+// Sets a subsystem's Updates setting in one undoable step, every other instance of its component following. `describe`, when given, says
+// the step (else it is said from the Updates setting after it).
+function setSubsystemUpdates(id, change, describe = null) {
     applyDocumentChange((document_) => {
         const record = (document_.subsystems ?? []).find((subsystem) => subsystem.id === id);
         if (!record) return null;
         change(record);
         syncDefinitions(document_, { preferredSubsystemId: owningInstanceId(id) ?? id, allocateId: allocateModelEntityId });
         return document_;
-    }, (after) => {
+    }, describe ?? ((after) => {
         const record = after.subsystems.find((subsystem) => subsystem.id === id);
         return record?.updates === 'settle' ? t('cards.subsystem.undo.updatesSettle', { subsystem: record.name })
             : record?.updates === 'oncePerStep' ? t('cards.subsystem.undo.updatesOnce', { subsystem: record.name })
                 : t('cards.subsystem.undo.updatesAsNode', { subsystem: record?.name ?? t('cards.subsystem.subsystem') });
-    });
+    }));
+}
+
+// A subsystem record without numerics.settleRings, and without numerics when nothing else is left in it.
+function dropSettleRings(record) {
+    if (!record.numerics) return;
+    delete record.numerics.settleRings;
+    if (!Object.keys(record.numerics).length) delete record.numerics;
 }
 
 // The card's component section: how many instances share the definition, its ports and its exposed parameters.
@@ -33491,9 +33648,18 @@ $('#subsystemEditorUpdates').addEventListener('change', (event) => {
     const choice = event.target.value;
     setSubsystemUpdates(id, (record) => {
         if (choice === 'settle') record.updates = 'settle';
-        else if (choice === 'oncePerStep') { record.updates = 'oncePerStep'; delete record.updatesLimit; }
-        else { delete record.updates; delete record.updatesLimit; }
+        else if (choice === 'oncePerStep') { record.updates = 'oncePerStep'; delete record.updatesLimit; dropSettleRings(record); }
+        else { delete record.updates; delete record.updatesLimit; dropSettleRings(record); }
     });
+});
+$('#subsystemEditorSettleRings').addEventListener('change', (event) => {
+    const id = currentSubsystemCardId();
+    if (id === null) return;
+    const solve = event.target.checked;
+    setSubsystemUpdates(id, (record) => {
+        if (solve) record.numerics = { ...(record.numerics ?? {}), settleRings: 'solve' };
+        else dropSettleRings(record);
+    }, (after) => t(solve ? 'cards.subsystem.undo.settleRingsSolve' : 'cards.subsystem.undo.settleRingsSweep', { subsystem: after.subsystems.find((subsystem) => subsystem.id === id)?.name ?? t('cards.subsystem.subsystem') }));
 });
 $('#subsystemEditorUpdatesLimit').addEventListener('change', (event) => {
     const id = currentSubsystemCardId();

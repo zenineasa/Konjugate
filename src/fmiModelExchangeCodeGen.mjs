@@ -33,9 +33,9 @@ import {
     cppProgramInstantLines, cppProgramStartLines, cppScheduleLines, cppStageLambdas, cppSwitchingLines, cppWholeModelUpdateLines,
     cppWholeResetLines, doubleLiteral, emitExpression, exactJacobianOf, hasResets, hasWholeCrossings, hasWholeResets, integratedFlags,
     jacobianLayoutOf, latchConditions, programEntries, programRuntimeCpp, refuseFmuNodes, shareProgramInstances, stageReadsOf, switchingCount,
-    symbolTexts, updateStateIndexes, withAsInterpretedDefinition, pythonStringContents, cppInstantJumpLines, instantProgramEmitter
+    symbolTexts, updateStateIndexes, withAsInterpretedDefinition, pythonStringContents, cppInstantJumpLines, instantProgramEmitter, cppRuntimePowerOperators, hasUpdateRings
 } from './codeExport.mjs';
-import { cppChainSolveLines, cppInstantBlockView, cppInstantLines, instantSettingsOf, instantSymbolTexts } from './constraintExport.mjs';
+import { cppChainSolveLines, cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppInstantLines, cppUpdateRingSolver, instantSettingsOf, instantSymbolTexts } from './constraintExport.mjs';
 import { toleranceOf } from './integrationMethods.mjs';
 import {
     allSymbolOwners, arrayColumnMembers, assignInterfaceValueReferences, assignValueReferences, cppSettleBlocks, linkedSharedParameters,
@@ -313,6 +313,11 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
     shareProgramInstances(model, providerInfo);
     const instantMembers = model.instant ? cppInstantLines(model, instantSettingsOf(model, null, runConfiguration, { errorControlled: false, tolerance: toleranceOf(runConfiguration) }),
         { rejects: true, retryAsJump: true, rejection, emit: (node, texts) => emitExpression(node, texts, cppOperators), doubleLiteral, member: true, programs: instantProgramEmitter(model, providerInfo, 'cpp') }) : [];
+    // Index reduction (stage 7): the host integrates the states, so the FMU moves them back onto the hidden constraints only where it may
+    // change them, in its event updates: at each global step's end (a time event every global step, as the engine projects after each
+    // global step whatever the method), after a jump, and at the start, moving only the states marked starts near (docs/codeExport.md).
+    const reduced = Boolean(model.instant?.reduction);
+    const hiddenMembers = reduced ? cppHiddenLines(model, { emit: (node, texts) => emitExpression(node, texts, cppRuntimePowerOperators), member: true }) : [];
 
     // Time events: a global step's end where anything happens there (an Update set, a program's clock or Update value), and a schedule's
     // corners. A model with neither has no time event.
@@ -322,7 +327,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
     // A clock's ticks counted from the run's start: a start off the clock's grid ticks every period from it.
     const programStepEnd = cppProgramInstantLines(model, providerInfo, '(startTime_ + static_cast<double>(step_ + 1) * globalTimeStep)', false, 'state_',
         '(static_cast<double>(step_ + 1) * globalTimeStep)').filter(Boolean);
-    const stepEvents = updateLines.length > 0 || programStepEnd.length > 0;
+    const stepEvents = updateLines.length > 0 || programStepEnd.length > 0 || reduced;
     const scheduleCorners = model.schedules.length > 0;
 
     const patternSetup = (model.patternArrays ?? []).length ? patternArraySetupLines(model, functions, 'cpp', '        ', {
@@ -562,6 +567,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
             ...(crossings ? ['            resyncCrossings(time_, state_);'] : [])
         ] : []),
         '        } else {',
+        ...(reduced ? ['            const std::vector<double> beforeProjection = state_;'] : []),
         '            // The state event at this instant first, as the engine applies an event\'s resets within the step, before its Updates.',
         located ? '            const bool jumped = jumped_ || heldCornerAt(time_);' : '',
         ...flipLines,
@@ -570,6 +576,13 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         ...(instantLocated ? [
             '            if (jumped) resolveConstraintsAfterJump(time_, state_);',
             '            else if (landed) findAlgebraicStatesAtEvent(time_, state_);'
+        ] : reduced ? [
+            // After a jump (an input set in Event Mode), onto the hidden constraints first and the algebraic states found there (the
+            // engine's resolveConstraintsAfterJump).
+            '            if (jumped_ || heldCornerAt(time_)) {',
+            '                instantProject(time_, state_);',
+            '                instantKeepAt(konjugate::integrators::InstantSolve::jump, time_, state_, true);',
+            '            }'
         ] : []),
         resets ? `            if (applyWholeResets(time_, state_${crossings ? ', !jumped' : ''})) changed = true;` : '',
         // Read once: a host asking for the update again at this instant finds no crossing left to fire.
@@ -581,6 +594,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
             '            while (time_ >= nextStepTime() - rounding(time_)) {',
             '                const double currentTime = startTime_ + static_cast<double>(step_) * globalTimeStep;',
             '                {',
+            ...(reduced ? ['                    instantProject(startTime_ + static_cast<double>(step_ + 1) * globalTimeStep, state_);'] : []),
             ...(model.instant ? ['                    instantKeepAt(konjugate::integrators::InstantSolve::stage, startTime_ + static_cast<double>(step_ + 1) * globalTimeStep, state_, true);'] : []),
             '                    [[maybe_unused]] const std::vector<double> snapshot = state_;',
             ...indented(updateLines, 8),
@@ -602,6 +616,12 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
                 '                resetsThisGlobalStep = 0;',
                 '                if (applyWholeResets(instant, state_)) changed = true;'
             ] : []),
+            '            }'
+        ] : []),
+        // A projection moved the continuous states: the host is told they changed.
+        ...(reduced ? [
+            `            for (const std::size_t state : { ${continuous.join(', ')} }) {`,
+            '                if (std::memcmp(&state_[state], &beforeProjection[state], sizeof(double)) != 0) changed = true;',
             '            }'
         ] : []),
         '        }',
@@ -829,7 +849,12 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         located ? `${stepScratchCpp.replace(/^#pragma once\n/m, '')}\n${eventsCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')}\n` : '',
         resets ? `${resetsCpp.replace(/^#pragma once\n/m, '')}\n` : '',
         // The Newton block (instantSolve.hpp, on linearSolve.hpp) and the block as it solves it.
-        ...(model.instant ? [`${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`, `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`, `${cppInstantBlockView}\n`] : []),
+        ...(model.instant ? [`${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`, `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`, `${cppInstantBlockView}\n`, ...(model.instant.reduction ? [`${cppHiddenProjection}\n`] : [])] : []),
+        // A ring of Updates solved at once (numerics.settleRings "solve"): its Newton solve, on the Newton block's linear algebra.
+        ...(hasUpdateRings(model) ? [
+            ...(model.instant ? [] : [`${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`, `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`]),
+            `${cppUpdateRingSolver}\n`
+        ] : []),
         'namespace {',
         '',
         cppScheduleLines(model),
@@ -1040,11 +1065,13 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
             ...(instantLatchedMember ? ['        instantLatched = nullptr;'] : []),
             '        for (auto& kept : instantKept) kept = konjugate::integrators::InstantKept{};',
             ...model.instant.unknowns.map((index) => `        state_[${index}] = ${doubleLiteral([...model.stateRecord.values()].find((entry) => entry.globalIndex === index).state.initialValue ?? 0)};`),
+            ...(reduced ? ['        instantProjectStart(startTime_, state_);'] : []),
             '        instantKeepAt(konjugate::integrators::InstantSolve::start, startTime_, state_, true);'
         ] : []),
         '    }',
         '',
         ...instantMembers,
+        ...hiddenMembers,
         ...(model.instant ? ['    std::vector<double> instantValues_;', '    bool instantFresh_ = false;'] : []),
         ...(instantLatchedMember ? ['    const std::vector<double>* instantLatched = nullptr;'] : []),
         ...(instantLocated ? [

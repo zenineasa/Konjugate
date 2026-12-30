@@ -19,12 +19,14 @@ import * as vanDerPol from './oscillators/vanDerPol/problem.mjs';
 import * as robertson from './chemistry/robertson/problem.mjs';
 import * as lorenz from './chaos/lorenz/problem.mjs';
 import * as doublePendulum from './mechanical/doublePendulum/problem.mjs';
+import * as andrewsSqueezer from './mechanical/andrewsSqueezer/problem.mjs';
 import * as bouncingBall from './mechanical/bouncingBall/problem.mjs';
 import * as bouncingBallRestitution from './mechanical/bouncingBallRestitution/problem.mjs';
 import * as eventCounter from './verification/eventCounter/problem.mjs';
 import * as switchedCircuits from './electrical/switchedCircuits/problem.mjs';
 import * as heatExchanger from './thermal/heatExchanger/problem.mjs';
 import * as pipeNetwork from './fluid/pipeNetwork/problem.mjs';
+import * as pumpSuction from './fluid/pumpSuction/problem.mjs';
 import * as dcMotor from './multiDomain/dcMotor/problem.mjs';
 import * as dataCentre from './showcase/dataCentre/problem.mjs';
 import * as standardLibrary from './modelica/standardLibrary/problem.mjs';
@@ -46,12 +48,14 @@ export const problems = [
     { id: 'chemistry/robertson', directory: robertson.directory, models: robertson.models, evaluate: robertson.evaluate },
     { id: 'chaos/lorenz', directory: lorenz.directory, models: lorenz.models, evaluate: lorenz.evaluate },
     { id: 'mechanical/doublePendulum', directory: doublePendulum.directory, models: doublePendulum.models, evaluate: doublePendulum.evaluate },
+    { id: 'mechanical/andrewsSqueezer', directory: andrewsSqueezer.directory, models: andrewsSqueezer.models, evaluate: andrewsSqueezer.evaluate },
     { id: 'mechanical/bouncingBall', directory: bouncingBall.directory, models: bouncingBall.models, evaluate: bouncingBall.evaluate },
     { id: 'mechanical/bouncingBallRestitution', directory: bouncingBallRestitution.directory, models: bouncingBallRestitution.models, evaluate: bouncingBallRestitution.evaluate },
     { id: 'verification/eventCounter', directory: eventCounter.directory, models: eventCounter.models, evaluate: eventCounter.evaluate },
     { id: 'electrical/switchedCircuits', directory: switchedCircuits.directory, models: switchedCircuits.models, evaluate: switchedCircuits.evaluate },
     { id: 'thermal/heatExchanger', directory: heatExchanger.directory, models: heatExchanger.models, evaluate: heatExchanger.evaluate },
     { id: 'fluid/pipeNetwork', directory: pipeNetwork.directory, models: pipeNetwork.models, evaluate: pipeNetwork.evaluate },
+    { id: 'fluid/pumpSuction', directory: pumpSuction.directory, models: pumpSuction.models, evaluate: pumpSuction.evaluate },
     { id: 'multiDomain/dcMotor', directory: dcMotor.directory, models: dcMotor.models, evaluate: dcMotor.evaluate },
     { id: 'showcase/dataCentre', directory: dataCentre.directory, models: dataCentre.models, evaluate: dataCentre.evaluate },
     { id: 'modelica/standardLibrary', directory: standardLibrary.directory, models: standardLibrary.models, evaluate: standardLibrary.evaluate },

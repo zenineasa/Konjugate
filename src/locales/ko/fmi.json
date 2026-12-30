@@ -349,5 +349,6 @@
     "sspExport.problem.konjugatePart": "Konjugate가 빌드하는 FMU: {problem}",
     "sspExport.problem.needs2": "SSP 1.0은 {names}을(를) 담을 수 없습니다.",
     "sspExport.problem.scheduledBinding": "{name}은(는) 시뮬레이션 동안 바뀌는 파라미터 {parameter}로 설정되지만, SSP는 값을 하나만 줄 수 있습니다. 대신 상태에서 설정하십시오.",
-    "sspExport.problem.twoTransforms": "{name}은(는) 두 변환을 연달아 거쳐 설정되는데, SSP 연결은 이를 담을 수 없습니다."
+    "sspExport.problem.twoTransforms": "{name}은(는) 두 변환을 연달아 거쳐 설정되는데, SSP 연결은 이를 담을 수 없습니다.",
+    "sspExport.reducedAcrossComponents": "{equation}은(는) 변화율을 통해 변하는 값만 구속하므로, 실행은 그것이 읽는 상태들을 함께 움직여 그 위에 유지하지만, 그 상태들은 {components}에 걸쳐 있습니다. 각각이 개별 FMU가 되며, 어떤 FMU도 다른 FMU의 상태를 움직일 수 없습니다. “컴포넌트를 개별 FMU로” 없이 내보내거나 “Konjugate 프로젝트 포함”과 함께 내보내면 하나의 FMU 안에 유지됩니다."
 }

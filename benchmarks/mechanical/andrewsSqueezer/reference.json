@@ -1,0 +1,12 @@
+{
+ "description": "Andrews' squeezing mechanism, the IVP Test Set's problem \"andrews\" (index 3 formulation, 27 components): its consistent start at t = 0 and its reference solution at t = 0.03, the seven angles beta, Theta, gamma, Phi, delta, Omega, epsilon (rad) and their rates (rad/s). The test set measures the angles (y1 to y7).",
+ "provenance": {
+  "source": "Test Set for IVP Solvers (F. Mazzia, C. Magherini, University of Bari), problem andrews, src/problems/andrews.f (revision 1.2, 2006/10/02), subroutines init and solut",
+  "url": "https://archimede.uniba.it/~testset/src/problems/andrews.f",
+  "method": "PSIDE at relative and absolute tolerance 1e-14, Cray C90 double precision, as the source states",
+  "references": "E. Hairer and G. Wanner, Solving Ordinary Differential Equations II, VII.7 (Andrews' squeezing mechanism)"
+ },
+ "time": 0.03,
+ "angles": [15.81077119629904, -15.75637105984298, 0.04082224013073101, -0.5347301163226948, 0.5244099658805304, 0.5347301163226948, 1.048080741042263],
+ "rates": [1139.920302151208, -1424.379294994111, 11.03291221937134, 19.29337464421385, 0.5735699284790808, -19.29337464421385, 0.3231791658026955]
+}

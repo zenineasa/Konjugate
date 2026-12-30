@@ -33,6 +33,7 @@ import { bindingTransformsRequirement, fmiModelExchangeRequirement, fmuAttachmen
 import { resetCrossingsRequirement, resetsRequirement } from '../src/resets.mjs';
 import { equalityToleranceRequirement } from '../src/equalityTolerance.mjs';
 import { fittedPartsRequirement } from '../src/fittedParts.mjs';
+import { solvedSettlingRingsRequirement } from '../src/ratesAndUpdates.mjs';
 import { pluginReferencesIn } from '../src/pluginReferences.mjs';
 import * as releasedProjectFile from './fixtures/olderVersions/v1.4.15/readers/projectFile.mjs';
 import { hydrateProjectDocument as openInV1 } from './fixtures/olderVersions/v1.4.15/readers/projectDocument.mjs';
@@ -192,7 +193,7 @@ test('this version names a requires entry it does not know when it opens a proje
     assert.deepEqual([...knownProjectRequirements].sort(), [
         fmuStartValuesRequirement, fmuAttachmentsRequirement, bindingTransformsRequirement, settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement,
         rootPortSignalsRequirement, relationshipArraysRequirement, chunkedModelRequirement, equalityToleranceRequirement, fittedPartsRequirement,
-        fmiModelExchangeRequirement, algebraicStatesRequirement
+        fmiModelExchangeRequirement, algebraicStatesRequirement, solvedSettlingRingsRequirement
     ].sort());
     assert.equal(unknownProjectRequirement({ requires: ['resets', relationshipArraysRequirement, chunkedModelRequirement] }), null);
     assert.equal(unknownProjectRequirement({}), null);

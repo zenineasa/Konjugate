@@ -439,9 +439,10 @@ const std::set<std::string>& knownRequirements() {
     // checked against it too (projectContainer.cpp). equalityTolerance, an = or ≠ with a tolerance of its own (docs/proposals/equalityTolerance.md).
     // fittedParts, a part read as the equations fitted to it rather than its program (docs/proposals/fittedParts.md). fmiModelExchange,
     // an FMU integrated by Konjugate rather than by itself (docs/proposals/modelExchange.md). algebraicStates, a state found at every instant so
-    // that the sum of its parts is zero (docs/proposals/algebraicConstraints.md).
+    // that the sum of its parts is zero (docs/proposals/algebraicConstraints.md). solvedSettlingRings, a ring of settling Updates solved at
+    // once by Newton rather than swept (numerics.settleRings "solve", algebraicConstraints.md, Settled Updates solved by Newton).
     static const std::set<std::string> known{"settlingNodePrograms", "resets", "resetCrossings", "relationshipArrays", "chunkedModel", "equalityTolerance", "fittedParts",
-        "fmiModelExchange", "algebraicStates"};
+        "fmiModelExchange", "algebraicStates", "solvedSettlingRings"};
     return known;
 }
 

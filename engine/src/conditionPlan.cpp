@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "conditionPlan.hpp"
+#include "indexReduction.hpp"
 
 #include "instantSystem.hpp"
 #include "messageArguments.hpp"
@@ -146,7 +147,7 @@ boost::property_tree::ptree conditionResidualTree(const boost::property_tree::pt
 }
 
 void planConditions(ExecutionPlan& plan, const std::vector<PendingCondition>& conditions, const std::unordered_set<EntityId>& found,
-                    const ConditionTaskBuilder& build) {
+                    const ConditionTaskBuilder& build, IndexReducer* reducer) {
     const auto stateCount = plan.initialStates.size();
     // Each plan state's node (plan.nodes) and its state id.
     std::vector<std::size_t> nodeOfState(stateCount, none);
@@ -266,6 +267,7 @@ void planConditions(ExecutionPlan& plan, const std::vector<PendingCondition>& co
         equations.push_back(std::move(equation));
     }
     const auto firstCondition = equations.size();
+    std::unordered_map<std::size_t, std::vector<CompiledExpression>> reduced;
     for (std::size_t index = 0; index < conditions.size(); ++index) {
         const auto& condition = conditions[index];
         std::set<std::string> symbols;
@@ -286,6 +288,21 @@ void planConditions(ExecutionPlan& plan, const std::vector<PendingCondition>& co
         equation.condition = true;
         equation.index = index;
         equation.candidates = reach(reads);
+        // A condition on Rate states alone (a pendulum's rod on its positions): differentiated in time until it reaches a found state
+        // (indexReduction.hpp), its candidates those of the most-differentiated form.
+        if (equation.candidates.empty() && reducer && !reads.empty()) {
+            const auto& probeNode = plan.nodes[nodeOfState[reads.front()]];
+            const auto probe = build(condition, probeNode, probeNode.stateIds.front());
+            if (probe.implementation == ContributionImplementation::equation) {
+                const auto global = reducer->globalOf(probeNode, probe);
+                if (!reducer->readsInstant(global)) {
+                    if (auto levels = reducer->differentiate(global, conditionLabel(condition))) {
+                        equation.candidates = reach(reducer->statesRead(levels->back()));
+                        reduced[index] = std::move(*levels);
+                    }
+                }
+            }
+        }
         equations.push_back(std::move(equation));
     }
     const auto labelOf = [&](const Equation& equation) { return conditionLabel(conditions[equation.index]); };
@@ -452,6 +469,10 @@ void planConditions(ExecutionPlan& plan, const std::vector<PendingCondition>& co
         const auto home = unknowns[unknown];
         const auto& homeNode = plan.nodes[nodeOfState[home]];
         auto task = build(condition, homeNode, idOfState[home]);
+        if (const auto levels = reduced.find(equations[index].index); levels != reduced.end()) {
+            reducer->keep(levels->second, conditionLabel(condition), home);
+            task = reducer->homeTask(levels->second.back(), plan, nodeOfState[home], idOfState[home], condition.id);
+        }
         auto& tasks = plan.residualTasks[homeNode.nodeId];
         task.sequence = tasks.size();
         tasks.push_back(std::move(task));

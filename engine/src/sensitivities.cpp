@@ -457,9 +457,10 @@ std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& 
             }
         }
     }
-    // Updates are differentiated as the update phase works them out, but for a ring, swept to its fixed point.
+    // Updates are differentiated as the update phase works them out, but for a ring swept to its fixed point; a ring solved at once by Newton
+    // (numerics.settleRings "solve") by the implicit function theorem (afterUpdates).
     for (const auto& group : plan.settleGroups) {
-        if (group.ring) return GradientLimitation{"updateRing", "Updates settle in a ring, which is not differentiated yet", {}};
+        if (group.ring && !group.solve) return GradientLimitation{"updateRing", "Updates settle in a ring, which is not differentiated yet", {}};
     }
     // A version 2 node program's Updates beside settling ones are set from the values the settling started from again at the instant
     // (Simulation::updateStates), which the sensitivities do not follow.
@@ -1256,6 +1257,62 @@ void SensitivityTracker::stageValuesMoved(double time, const StateValues& states
     activeSchedules_ = schedules ? schedules : activeSchedules_;
 }
 
+void SensitivityTracker::projected(double time, const StateValues& states, const std::vector<ProjectionLevel>& levels,
+                                   const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules) {
+    if (parameters_.empty() || !plan_.indexReduction) return;
+    const auto& reduction = *plan_.indexReduction;
+    const auto count = parameters_.size();
+    const auto values = reductionParameterValues(reduction, liveParameterValues, activeSchedules, time);
+    std::vector<std::size_t> tunedOf(reduction.parameters.size());
+    for (std::size_t slot = 0; slot < reduction.parameters.size(); ++slot) tunedOf[slot] = tunedIndexOf(reduction.parameters[slot], parameters_);
+    for (const auto& level : levels) {
+        const auto rows = level.constraints.size();
+        const auto moved = level.moves.size();
+        std::vector<std::size_t> columnOf(states.size(), none);
+        for (std::size_t column = 0; column < moved; ++column) columnOf[level.moves[column]] = column;
+        // J S + G_p (rows x count), and J over the moved states (rows x moved).
+        std::vector<double> rhs(rows * count, 0.0);
+        std::vector<double> jacobian(rows * moved, 0.0);
+        for (std::size_t row = 0; row < rows; ++row) {
+            const auto& hidden = reduction.hidden[level.constraints[row]];
+            for (const auto& [state, derivative] : hidden.byState) {
+                const double value = evaluateGlobal(reduction, derivative, states, values, time);
+                if (columnOf[state] != none) jacobian[row * moved + columnOf[state]] = value;
+                for (std::size_t parameter = 0; parameter < count; ++parameter) rhs[row * count + parameter] += value * sensitivities_[state * count + parameter];
+            }
+            for (const auto& [slot, derivative] : hidden.byParameter) {
+                const auto tuned = tunedOf[slot];
+                if (tuned == none) continue;
+                rhs[row * count + tuned] += evaluateGlobal(reduction, derivative, states, values, time);
+            }
+        }
+        std::vector<RowDerivative> matrix;
+        for (std::size_t a = 0; a < rows; ++a) {
+            for (std::size_t b = 0; b < rows; ++b) {
+                double sum = 0;
+                for (std::size_t column = 0; column < moved; ++column) sum += jacobian[a * moved + column] * level.weights[column] * jacobian[b * moved + column];
+                if (sum != 0) matrix.push_back({a, b, sum});
+            }
+        }
+        // A constraint no moved state reaches (at the start, one only fixed states read) moves nothing, as the projection left it out.
+        for (std::size_t row = 0; row < rows; ++row) {
+            bool reached = false;
+            for (std::size_t column = 0; column < moved && !reached; ++column) reached = jacobian[row * moved + column] != 0.0;
+            if (!reached) matrix.push_back({row, row, 1.0});
+        }
+        if (!solveConstraintSystem(rows, matrix, rhs, count)) throw std::runtime_error("A projection's sensitivity could not be worked out.");
+        for (std::size_t column = 0; column < moved; ++column) {
+            const auto state = level.moves[column];
+            for (std::size_t parameter = 0; parameter < count; ++parameter) {
+                double sum = 0;
+                for (std::size_t row = 0; row < rows; ++row) sum += jacobian[row * moved + column] * rhs[row * count + parameter];
+                sensitivities_[state * count + parameter] -= level.weights[column] * sum;
+            }
+        }
+    }
+    for (const auto value : sensitivities_) if (!std::isfinite(value)) throw std::runtime_error("A sensitivity's derivative is not a finite number.");
+}
+
 bool SensitivityTracker::moves(std::size_t state) const {
     const auto count = parameters_.size();
     for (std::size_t parameter = 0; parameter < count; ++parameter) if (sensitivities_.at(state * count + parameter) != 0.0) return true;
@@ -1557,8 +1614,10 @@ void SensitivityTracker::compileUpdateTerms() {
 }
 
 void SensitivityTracker::updateStepTangent(std::size_t stepIndex, const StateValues& read, const std::vector<double>& moved, double time,
-                                           const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules, double* out) {
-    const auto count = parameters_.size();
+                                           const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules, double* out,
+                                           std::size_t columns) {
+    const bool byParameters = columns == static_cast<std::size_t>(-1);
+    const auto count = byParameters ? parameters_.size() : columns;
     const auto& step = plan_.updateSteps[stepIndex];
     const auto& terms = updateTerms_[stepIndex];
     if (terms.skipped) return;
@@ -1568,7 +1627,7 @@ void SensitivityTracker::updateStepTangent(std::size_t stepIndex, const StateVal
     const auto movedOfState = [&](std::size_t state) { return std::vector<double>(moved.begin() + static_cast<std::ptrdiff_t>(state * count), moved.begin() + static_cast<std::ptrdiff_t>((state + 1) * count)); };
     const auto unitOf = [&](std::size_t tuned) {
         std::vector<double> unit(count, 0.0);
-        if (tuned != none) unit[tuned] = 1.0;
+        if (byParameters && tuned != none) unit[tuned] = 1.0;
         return unit;
     };
     const auto along = [&](const std::vector<UpdateSymbolTerm>& derivatives, std::vector<double>& into) {
@@ -1651,10 +1710,48 @@ void SensitivityTracker::afterUpdates(const StateValues& before, const StateValu
         }
     }
     if (plan_.settleGroups.empty()) return;
-    // Settling, group by group in dependency order, each from the latest: no group is a ring (sensitivitiesUnsupported), so every value a
-    // step reads is already settled, as it stands after the phase.
+    // Settling, group by group in dependency order, each from the latest: no group is a swept ring (sensitivitiesUnsupported), so every value
+    // a step reads is already settled, as it stands after the phase. A ring solved by Newton, u = base + G(u), by the implicit function
+    // theorem: (I - G_u) S_u = S_base + G_rest, G_rest the ring's steps' tangent with the ring's own states held, G_u their derivatives by the
+    // ring's states, both at the values the ring was solved to.
     for (const auto index : plan_.settleStateIndexes) std::fill_n(sensitivities_.begin() + static_cast<std::ptrdiff_t>(index * count), count, 0.0);
     for (const auto& group : plan_.settleGroups) {
+        if (group.ring && group.solve) {
+            std::vector<std::size_t> ringStates;
+            for (const auto stepIndex : group.steps) ringStates.push_back(plan_.updateSteps[stepIndex].writes);
+            std::sort(ringStates.begin(), ringStates.end());
+            ringStates.erase(std::unique(ringStates.begin(), ringStates.end()), ringStates.end());
+            const auto n = ringStates.size();
+            std::unordered_map<std::size_t, std::size_t> column;
+            for (std::size_t at = 0; at < n; ++at) column[ringStates[at]] = at;
+            // The right-hand side, n x count: what steps before the ring gave its states, plus the ring's steps with its states held.
+            std::vector<double> held = sensitivities_;
+            std::vector<double> rhs(n * count, 0.0);
+            for (std::size_t at = 0; at < n; ++at) {
+                for (std::size_t parameter = 0; parameter < count; ++parameter) rhs[at * count + parameter] = sensitivities_[ringStates[at] * count + parameter];
+                std::fill_n(held.begin() + static_cast<std::ptrdiff_t>(ringStates[at] * count), count, 0.0);
+            }
+            // The ring's own derivatives: each state's unit column.
+            std::vector<double> units(plan_.initialStates.size() * n, 0.0);
+            for (std::size_t at = 0; at < n; ++at) units[ringStates[at] * n + at] = 1.0;
+            std::vector<RowDerivative> entries;
+            for (std::size_t row = 0; row < n; ++row) entries.push_back({row, row, 1.0});
+            std::vector<double> partials(n);
+            for (const auto stepIndex : group.steps) {
+                const auto row = column.at(plan_.updateSteps[stepIndex].writes);
+                std::fill(added.begin(), added.end(), 0.0);
+                updateStepTangent(stepIndex, after, held, time, liveParameterValues, activeSchedules, added.data());
+                for (std::size_t parameter = 0; parameter < count; ++parameter) rhs[row * count + parameter] += added[parameter];
+                std::fill(partials.begin(), partials.end(), 0.0);
+                updateStepTangent(stepIndex, after, units, time, liveParameterValues, activeSchedules, partials.data(), n);
+                for (std::size_t at = 0; at < n; ++at) if (partials[at] != 0.0) entries.push_back({row, at, -partials[at]});
+            }
+            if (!solveConstraintSystem(n, entries, rhs, count)) throw std::runtime_error("A ring of Updates solved at once has a singular matrix where it was solved.");
+            for (std::size_t at = 0; at < n; ++at) {
+                for (std::size_t parameter = 0; parameter < count; ++parameter) sensitivities_[ringStates[at] * count + parameter] = rhs[at * count + parameter];
+            }
+            continue;
+        }
         if (group.ring) throw std::runtime_error("A ring of Updates is not differentiated.");
         const auto index = group.steps.front();
         std::fill(added.begin(), added.end(), 0.0);

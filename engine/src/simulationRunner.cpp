@@ -20,6 +20,7 @@
 #include "fittedParts.hpp"
 #include "jacobianAssembly.hpp"
 #include "instantSystem.hpp"
+#include "indexReduction.hpp"
 #include "modelValidator.hpp"
 #include "stabilityAnalysis.hpp"
 #include "konjugate/integrators/dormandPrince54.hpp"
@@ -297,9 +298,14 @@ struct SensitivityStepEvents {
             inner.fire(time);
         }
     }
+    // Whether what the next step reads changed: only when the accepted step was projected onto hidden constraints (index reduction), as a
+    // run without sensitivities says it; a program's memory changing is not said here, as it never was.
     bool accepted(double time, double step, const std::vector<double>& states) {
-        onAccepted(time, step, states);
-        return false;
+        if constexpr (std::is_same_v<decltype(onAccepted(time, step, states)), bool>) return onAccepted(time, step, states);
+        else {
+            onAccepted(time, step, states);
+            return false;
+        }
     }
     void acceptedRosenbrock(double time, double step, double endStage, const std::vector<double>& states,
                             const std::vector<const std::vector<double>*>& k) {
@@ -1748,6 +1754,20 @@ private:
     // advance() for the programs of the nodes taking part in the stages, after a step an adaptive or stiff method accepted, at `time`
     // with its size, reading the states it reached; whether any program's memory changed.
     bool advanceProgramsAfter(double time, double step, const Values& accepted) {
+        // Index reduction (stage 7): the Rate states the step reached moved back onto the hidden constraints first, in the method's own
+        // vector (whose next step then starts from them, its first stage evaluated again), and the algebraic states found from them.
+        lastStepProjected = projectAtAcceptedSteps && projectHidden(time, const_cast<Values&>(accepted));
+        if (lastStepProjected) {
+            const bool changed = advanceProgramsWithin(time, step, accepted);
+            return changed || true;
+        }
+        return advanceProgramsWithin(time, step, accepted);
+    }
+    // Index reduction (indexReduction.hpp): `values` projected onto the hidden constraints, the sensitivities following; whether it moved.
+    // Out of line and cold, so a run without reduction keeps its code as it was; its members are at the class's end.
+    [[gnu::noinline, gnu::cold]] bool projectHidden(double time, Values& values, const std::vector<unsigned char>* allowed = nullptr);
+    void startOntoHiddenConstraints(double time);
+    bool advanceProgramsWithin(double time, double step, const Values& accepted) {
         if (!providerRuntime) {
             acceptedStageValues(accepted, time);
             return false;
@@ -2103,6 +2123,9 @@ private:
     // first reading), so the relatch that follows a round finds nothing more to change.
     void resolveConstraintsAfterJump(double time, Values& values, bool record = true) {
         if (!executionPlan.instantSystem || !executionPlan.instantSystem->implicit) return;
+        // After reduction (stage 7), a jump of a constrained Rate state (a pendulum's speed) is followed by projection onto the hidden
+        // constraints, as an impact is; a state restored as it was kept is on them already, and is not moved.
+        projectHidden(time, values);
         if (!switching || !executionPlan.instantSystem->latchedResidualNodes) {
             acceptStageValues(values, time, InstantSolve::jump);
             return;
@@ -2521,7 +2544,30 @@ public:
             dropSensitivities(error.what());
         }
     }
+    // Stages 6 and 7 (docs/proposals/algebraicConstraints.md), kept after everything a run without them reads, so its layout is as it was.
+    // Rings of settling Updates solved at once by Newton (numerics.settleRings "solve"): solves and iterations, for the result's summary.
+    UpdateRingStatistics updateRingStatistics;
+    // Index reduction: what the projections did, whether the method projects at its accepted steps and whether the last one moved
+    // anything, the levels it moved (for the sensitivities), and what the start moved onto the hidden constraints (each state and how far).
+    ProjectionStatistics projectionStatistics;
+    bool projectAtAcceptedSteps = false;
+    bool lastStepProjected = false;
+    std::vector<ProjectionLevel> projectionApplied;
+    std::vector<std::pair<std::size_t, double>> startAdjusted;
 };
+
+bool Simulation::projectHidden(double time, Values& values, const std::vector<unsigned char>* allowed) {
+    if (!executionPlan.indexReduction || !executionPlan.instantSystem) return false;
+    if (!runControl.activeSchedules.empty()) refuseVaryingReducedParameters(*executionPlan.indexReduction, runControl.activeSchedules, time);
+    const bool moved = projectOntoHiddenConstraints(executionPlan, values, runControl.parameterValues, runControl.activeSchedules, time,
+        executionPlan.instantSystem->settings, &projectionStatistics, allowed, sensitivityTracker ? &projectionApplied : nullptr);
+    if (moved && sensitivityTracker) {
+        trackSensitivities([&](SensitivityTracker& tracker) {
+            tracker.projected(time, values, projectionApplied, runControl.parameterValues, runControl.activeSchedules);
+        });
+    }
+    return moved;
+}
 
 Simulation::Simulation(const boost::property_tree::ptree& document, const boost::property_tree::ptree& configuration,
                        const std::filesystem::path& outputPath, std::istream* controlStream, std::ostream* eventStream,
@@ -2895,6 +2941,11 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     // Algebraic states keep their values and Jacobian at every step a whole-model method accepts (acceptedStageValues), which the next
     // step's solves start from; through the hook programs advance by, with or without programs.
     if (integration.method != IntegrationMethod::nodeByNode && executionPlan.instantSystem && executionPlan.instantSystem->implicit) programsAdvanceAtSteps = true;
+    // Index reduction (stage 7): Dormand–Prince 5(4), Tsit5 and the Rosenbrock methods project at every step they accept (their next step
+    // starts from the vector they hand the hook); BDF's table and the mass-matrix form's algebraic states are not moved there, so those
+    // project at each global step's end, as Runge–Kutta 4 at its internal steps and Euler at its global steps do.
+    projectAtAcceptedSteps = executionPlan.indexReduction && !massMatrixForm && (isExplicitPair(integration.method) ||
+        integration.method == IntegrationMethod::rodas4 || integration.method == IntegrationMethod::rodas5p);
     // A fresh run's programs start at its start: their clocks' first tick, then their values into Update states. A run continued from a
     // checkpoint has both in the checkpoint already (it was taken after the step's ticks and Updates), so nothing is repeated.
     if (!configuration.get_child_optional("startCheckpoint")) {
@@ -2965,6 +3016,11 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     }
     // A run continued from a checkpoint keeps the ring's values it holds, which are the uninterrupted run's, solving nothing: its first
     // solves then start where the uninterrupted run's did.
+    // Index reduction (stage 7): a fresh start on the hidden constraints, moving only the states marked starts near.
+    if (executionPlan.indexReduction && !configuration.get_child_optional("startCheckpoint")) {
+        startOntoHiddenConstraints(startTime);
+        stepExecutor->restore(states);
+    }
     if (executionPlan.instantSystem && !instantStarted) {
         const bool fresh = !configuration.get_child_optional("startCheckpoint");
         // Kept with the conditions' latches the checkpoint holds, as the uninterrupted run kept them; a fresh start reads its conditions as
@@ -3491,6 +3547,13 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
     sensitivityTracker->setResidualTime([this](double time) { return residualTime(time); });
     // The Updates as the run settled them before its first step.
     try {
+        // Index reduction (stage 7): the states marked starts near move with a parameter as the start's projection would move them.
+        if (executionPlan.indexReduction && !executionPlan.startsNear.empty() && executionPlan.instantSystem) {
+            std::vector<unsigned char> allowed(states.size(), 0);
+            for (const auto state : executionPlan.startsNear) if (state < allowed.size()) allowed[state] = 1;
+            sensitivityTracker->projected(currentTime, states, projectionLevels(executionPlan, states, executionPlan.instantSystem->settings, &allowed),
+                runControl.parameterValues, runControl.activeSchedules);
+        }
         sensitivityTracker->stageValuesMoved(currentTime, states, runControl.parameterValues, runControl.activeSchedules);
         sensitivityTracker->afterUpdates(states, states, currentTime, false, runControl.parameterValues, runControl.activeSchedules);
         sensitivityTracker->stageValuesMoved(currentTime, states, runControl.parameterValues, runControl.activeSchedules);
@@ -3796,6 +3859,23 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
              << ",\"refreshed\":" << system.statistics.refreshed + atSubsteps.refreshed
              << ",\"atGlobalSteps\":" << (integration.method == IntegrationMethod::nodeByNode ? "true" : "false")
              << ",\"form\":\"" << (massMatrixForm ? "massMatrix" : "stateSpace") << '"';
+        // Index reduction (stage 7): what was differentiated, how often, and what the projections did; the states the start moved.
+        if (executionPlan.indexReduction) {
+            const auto& reduction = *executionPlan.indexReduction;
+            json << ",\"reduced\":{\"equations\":" << reduction.equationLabels.size() << ",\"index\":" << reduction.index
+                 << ",\"hidden\":" << reduction.hidden.size() << ",\"projections\":" << projectionStatistics.projections
+                 << ",\"iterations\":" << projectionStatistics.iterations << ",\"stateIds\":[";
+            for (std::size_t index = 0; index < reduction.equationStates.size(); ++index) json << (index ? "," : "") << executionPlan.stateIds.at(reduction.equationStates[index]);
+            json << "]}";
+            if (!startAdjusted.empty()) {
+                json << ",\"startAdjusted\":[";
+                for (std::size_t index = 0; index < startAdjusted.size(); ++index) {
+                    json << (index ? "," : "") << "{\"stateId\":" << executionPlan.stateIds.at(startAdjusted[index].first) << ",\"by\":"
+                         << startAdjusted[index].second << '}';
+                }
+                json << ']';
+            }
+        }
         // Euler, node by node: the solves of blocks within one node at its substeps (docs/proposals/algebraicConstraints.md, Per method).
         if (atSubsteps.solves) json << ",\"atSubsteps\":" << atSubsteps.solves;
         json << ",\"list\":[";
@@ -3839,6 +3919,15 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
             json << "],\"unknowns\":" << block.entries.size() << ",\"tears\":" << block.tears.size() << '}';
         }
         json << "]}";
+    }
+    // Rings of settling Updates solved at once by Newton (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton): how many,
+    // the solves and their tries, for the run's summary (results.execution.solvedRings). Only with such a ring.
+    {
+        std::size_t solvedRings = 0;
+        for (const auto& group : executionPlan.settleGroups) solvedRings += group.solve ? 1 : 0;
+        if (solvedRings) {
+            json << ",\"solvedRings\":{\"rings\":" << solvedRings << ",\"solves\":" << updateRingStatistics.solves << ",\"iterations\":" << updateRingStatistics.iterations << '}';
+        }
     }
     // Each FMU's own derivatives against its finite differences at the run's start (stage 4): the entry furthest past its bound, and whether
     // the run differenced it instead.
@@ -4217,6 +4306,9 @@ void Simulation::startPrograms(double time) {
 // the states as the update phase reads them (Rate states at the step's end, Update states at its start); between them, once the Updates
 // have settled, the memory of the programs that settle.
 void Simulation::afterGlobalStep(double time, double stepSize) {
+    // Index reduction (stage 7): the Rate states the step reached on the hidden constraints. A method projecting at its accepted steps has
+    // left them there; BDF, whose table its accepted steps cannot move, and Euler, node by node, are projected here once a global step.
+    if (executionPlan.indexReduction) [[unlikely]] projectHidden(time, states);
     // The nodes with events' outputs worked out at the stages, at the step's end from the states it reached, before anything reads them.
     if (hasInstantValues(executionPlan)) {
         acceptStageValues(states, time, InstantSolve::stage);
@@ -4849,6 +4941,53 @@ void Simulation::floorAlgebraicTolerances(const boost::property_tree::ptree& doc
 // How the instant system's Newton solves stop (docs/proposals/algebraicConstraints.md, Newton blocks): under Adaptive and Stiff at the
 // run's tolerances, two orders under the step's; under Euler and Runge–Kutta 4 at relative 1e-10 and each state's own absolute
 // tolerance; a run configuration's `constraints: { tolerance, iterationLimit }` instead, when it says them.
+// Index reduction (docs/proposals/algebraicConstraints.md, Consistent initialisation, stage 7): hidden constraints restrict Rate states too
+// (a pendulum's speed along its rod), so a fresh start that does not meet them moves the states marked starts near (initialValueFixed:
+// false) the least distance that does, saying how far (constraintStartAdjusted, the result's startAdjusted); fixed values that cannot
+// meet them are refused (constraintStartInconsistent), never quietly moved.
+void Simulation::startOntoHiddenConstraints(double time) {
+    if (!executionPlan.indexReduction || !executionPlan.instantSystem) return;
+    const auto& settings = executionPlan.instantSystem->settings;
+    const double threshold = instantThreshold(settings);
+    const auto violation = [&] {
+        return hiddenConstraintViolation(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, settings);
+    };
+    if (violation() <= threshold) return;
+    const auto before = states;
+    bool met = false;
+    if (!executionPlan.startsNear.empty()) {
+        std::vector<unsigned char> allowed(states.size(), 0);
+        for (const auto state : executionPlan.startsNear) if (state < allowed.size()) allowed[state] = 1;
+        try {
+            projectHidden(time, states, &allowed);
+            met = violation() <= threshold;
+        } catch (const CodedError&) {
+            met = false;
+        }
+    }
+    const auto& reduction = *executionPlan.indexReduction;
+    std::vector<std::string> labels;
+    for (const auto& label : reduction.equationLabels) if (std::find(labels.begin(), labels.end(), label) == labels.end()) labels.push_back(label);
+    std::string names;
+    for (std::size_t index = 0; index < labels.size() && index < 3; ++index) {
+        names += (index ? (index + 1 == std::min<std::size_t>(labels.size(), 3) ? " and " : ", ") : "") + labels[index];
+    }
+    if (!met) {
+        states = before;
+        std::vector<std::size_t> read;
+        for (const auto& moves : reduction.levelMoves) read.insert(read.end(), moves.begin(), moves.end());
+        std::sort(read.begin(), read.end());
+        read.erase(std::unique(read.begin(), read.end()), read.end());
+        throw CodedError("constraintStartInconsistent", "The start values of " + stateListText(executionPlan, read) + " do not meet " + names +
+            " and what follows from it in time (its rate and, for a position, its speed), and " +
+            (executionPlan.startsNear.empty() ? std::string("none of them is marked starts near, so none may be moved")
+                                              : std::string("the states marked starts near cannot be moved to meet them")) +
+            ". Change the start values, or mark the states that may move as starts near.",
+            stateListArguments(executionPlan, read).text("equations", names).flag("startsNear", !executionPlan.startsNear.empty()));
+    }
+    for (std::size_t state = 0; state < states.size(); ++state) if (states[state] != before[state]) startAdjusted.emplace_back(state, states[state] - before[state]);
+}
+
 void Simulation::configureInstantSystem(const boost::property_tree::ptree& document, const boost::property_tree::ptree& configuration) {
     if (!executionPlan.instantSystem) return;
     auto& settings = executionPlan.instantSystem->settings;
@@ -6145,6 +6284,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 });
                 // Nodes with events complete their integrator step (the only programs advanced at steps a followed run has).
                 if (programsAdvanceAtSteps) advanceProgramsAfter(time, step, accepted);
+                return programsAdvanceAtSteps && lastStepProjected;
             };
             const auto fired = [&](double time, const std::vector<std::size_t>& flipping, const std::vector<double>& before) {
                 trackSensitivities([&](SensitivityTracker& tracker) { tracker.eventFired(time, flipping, before); });
@@ -6438,6 +6578,10 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 }
                 else integrators::rungeKutta4GlobalStep(start, internal, 1, reached, wholeModel.integrated, evaluateStep);
                 const double end = step + 1 == std::max<std::size_t>(1, steps) ? elapsed : currentTime + static_cast<double>(step + 1) * internal;
+                if (executionPlan.indexReduction) {
+                    trackSensitivities([&](SensitivityTracker& tracker) { tracker.endWholeModelStep(end, reached); });
+                    projectHidden(end, reached);
+                }
                 advancePlanPrograms(executionPlan, acceptedStageValues(reached, end), runControl.parameterValues, runControl.activeSchedules, end, internal, false,
                     providerRuntime.get(), stageNodeMask);
             }
@@ -6609,7 +6753,8 @@ void Simulation::updateStates(double time, bool afterStep, double stepSize) {
         }
     }
     const auto before = sensitivityTracker ? states : Values{};
-    const auto outcome = applyUpdates(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, afterStep, stepSize, providerRuntime.get());
+    const auto outcome = applyUpdates(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, afterStep, stepSize, providerRuntime.get(),
+        &updateRingStatistics);
     // The Updates' sensitivities, set as the phase set them (sensitivities.hpp).
     trackSensitivities([&](SensitivityTracker& tracker) {
         tracker.afterUpdates(before, states, time, afterStep, runControl.parameterValues, runControl.activeSchedules);
@@ -6658,20 +6803,35 @@ void Simulation::updateStates(double time, bool afterStep, double stepSize) {
         // Its arguments as its sentence: the states it names (at most six) and how many, the sweeps, the largest change and where, the steps.
         MessageArguments arguments;
         for (std::size_t index = 0; index < shown; ++index) arguments.entity("states", "state", std::to_string(ringStates[index]), label(ringStates[index]));
-        arguments.number("statesCount", static_cast<double>(ringStates.size())).number("sweeps", static_cast<double>(group.limit))
+        // A ring solved at once by Newton says so (variant "solved", or "singular" when its matrix could not be factorised): its tries are
+        // Newton's, at most 50 or its limit.
+        const auto tries = ring.solved ? std::min<std::size_t>(group.limit, 50) : group.limit;
+        arguments.number("statesCount", static_cast<double>(ringStates.size())).number("sweeps", static_cast<double>(tries))
             .number("change", kept.largestChange).entity("changedState", "state", std::to_string(kept.largestState), label(kept.largestState))
             .number("steps", static_cast<double>(kept.times));
+        if (ring.solved) arguments.variant(ring.singular ? "singular" : "solved");
         for (std::size_t index = 0; index < shown; ++index) {
             if (index) names += index + 1 == shown && shown == ringStates.size() ? " and " : ", ";
             names += label(ringStates[index]);
         }
         if (shown < ringStates.size()) names += " and " + std::to_string(ringStates.size() - shown) + " more";
         std::ostringstream message;
-        message << "A ring of values settled within the step (" << names << ") was still changing after " << group.limit
-                << (group.limit == 1 ? " sweep" : " sweeps") << ", by up to " << kept.largestChange << " in " << label(kept.largestState)
-                << ", in " << kept.times << (kept.times == 1 ? " step" : " steps") << " of the run. The run carried on with the last "
-                << "sweep's values. The ring may have no settled value; if it settles slowly, give its nodes more sweeps, or let them "
-                << "update once per step, so the ring goes round once a step.";
+        if (ring.solved && ring.singular) {
+            message << "A ring of values solved at once within the step (" << names << ") could not be solved: its equations do not decide "
+                    << "its values there, in " << kept.times << (kept.times == 1 ? " step" : " steps") << " of the run. The run carried on "
+                    << "with the values it had. Check that each value in the ring depends on the others, or let its nodes sweep the ring instead.";
+        } else if (ring.solved) {
+            message << "A ring of values solved at once within the step (" << names << ") was still changing after " << tries
+                    << (tries == 1 ? " try" : " tries") << ", by up to " << kept.largestChange << " in " << label(kept.largestState)
+                    << ", in " << kept.times << (kept.times == 1 ? " step" : " steps") << " of the run. The run carried on with the last "
+                    << "try's values. The ring may have no settled value here.";
+        } else {
+            message << "A ring of values settled within the step (" << names << ") was still changing after " << group.limit
+                    << (group.limit == 1 ? " sweep" : " sweeps") << ", by up to " << kept.largestChange << " in " << label(kept.largestState)
+                    << ", in " << kept.times << (kept.times == 1 ? " step" : " steps") << " of the run. The run carried on with the last "
+                    << "sweep's values. The ring may have no settled value; if it settles slowly, give its nodes more sweeps, or let them "
+                    << "update once per step, so the ring goes round once a step.";
+        }
         stabilityFindings.at(kept.finding).message = message.str();
         stabilityFindings.at(kept.finding).arguments = std::move(arguments);
     }

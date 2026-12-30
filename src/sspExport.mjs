@@ -51,7 +51,8 @@ import { ssp1Problems, writeSsd, writeSsv, writeSsb, sspNamespaces } from './ssp
 import { packagePath, writeSspArchive } from './sspPackage.mjs';
 import { resolveUnitConversion } from './sspImport.mjs';
 import { withIncludedProject } from './sspIncludedProject.mjs';
-import { algebraicBlocks } from './algebraicStates.mjs';
+import { algebraicBlocks, balanceReads } from './algebraicStates.mjs';
+import { conditionsOf, isFoundState, isInstantState } from './conditions.mjs';
 
 export const sspExportVersions = Object.freeze(['2.0', '1.0']);
 // The annotation type of Konjugate's own data in an SSD: the run's step and output interval, an FMU node's substeps.
@@ -521,6 +522,69 @@ function connectorType(unit, ctx, type = 'Real') { // i18n-ignore: names and a d
     const name = ctx.sspVersion === '1.0' ? 'Real' : (type === 'Real' ? 'Float64' : type);
     if (unit) ctx.unitsUsed.set(unit, true);
     return floatTypes.has(name) || name === 'Real' ? { name, ...(unit ? { unit } : {}) } : { name };
+}
+
+// The symbols a MathJSON expression names (its leaves that are not numbers).
+function mathJsonNames(expression, into = new Set()) {
+    if (Array.isArray(expression)) expression.slice(1).forEach((argument) => mathJsonNames(argument, into));
+    else if (typeof expression === 'string' && !['True', 'False'].includes(expression) && !Number.isFinite(Number(expression))) into.add(expression);
+    return into;
+}
+
+// The equations index reduction differentiates (docs/proposals/algebraicConstraints.md, Higher index: refuse first, then reduce), as code
+// export finds them (src/constraintExport.mjs): a condition reading no found or algebraic state, and an algebraic state's balance whose parts
+// read none; each with the nodes of every state it and its derivatives read (each Rate state read, then what its rate reads, three times at
+// most, to the first found or algebraic state), and its label.
+function reducedEquations(nodes, edges) {
+    const live = (nodes ?? []).filter((node) => node && node.enabled !== false && !node.deleted);
+    const stateOwner = new Map();
+    const instant = new Set();
+    const label = new Map();
+    for (const node of live) {
+        for (const state of node.states ?? []) {
+            stateOwner.set(Number(state.id), node.id);
+            label.set(Number(state.id), `${node.name}'s ${state.symbol ?? state.name}`);
+            if (isInstantState(state)) instant.add(Number(state.id));
+        }
+    }
+    if (!instant.size) return [];
+    const reads = balanceReads(live, edges ?? [], { used: true });
+    // Every state the levels read, from the states the equation reads.
+    const reached = (start) => {
+        const all = new Set(start);
+        let frontier = start.filter((stateId) => !instant.has(stateId));
+        for (let order = 0; order < 3 && frontier.length; order += 1) {
+            const next = [];
+            for (const stateId of frontier) {
+                for (const read of reads(stateId)) {
+                    if (all.has(read)) continue;
+                    all.add(read);
+                    if (!instant.has(read)) next.push(read);
+                }
+            }
+            frontier = next;
+        }
+        return [...all];
+    };
+    const found = [];
+    const add = (start, text) => {
+        if (!start.length || start.some((stateId) => instant.has(stateId))) return;
+        found.push({ label: text, nodeIds: [...new Set(reached(start).map((stateId) => stateOwner.get(stateId)).filter((nodeId) => nodeId !== undefined))] });
+    };
+    for (const owner of [...live, ...(edges ?? []).filter((edge) => edge && edge.enabled !== false && !edge.deleted)]) {
+        for (const condition of conditionsOf(owner)) {
+            const used = new Set([...mathJsonNames(condition.left?.mathJson), ...mathJsonNames(condition.right?.mathJson)]);
+            const start = (condition.bindings ?? []).filter((binding) => binding?.kind === 'state' && used.has(binding.symbol)).map((binding) => Number(binding.stateId));
+            add([...new Set(start)], `${owner.name}'s ${condition.name ? `${condition.name} ` : ''}condition`);
+        }
+    }
+    for (const node of live) {
+        for (const state of node.states ?? []) {
+            if (!isInstantState(state) || isFoundState(state)) continue;
+            add(reads(state.id), label.get(Number(state.id)));
+        }
+    }
+    return found;
 }
 
 function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = false, extraPorts = [], origin = [0, 0] }) {
@@ -1047,6 +1111,14 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
             return node && state ? `${node.name}.${state.name ?? state.symbol}` : String(stateId);
         });
         ctx.problems.push({ key: 'sspExport.constraintAcrossComponents', values: { block: names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} …`, components: pieces.join(', ') } });
+    }
+    // Index reduction (stage 7): an equation on Rate states alone, differentiated until it reaches a found state, keeps every state it and its
+    // derivatives read on its hidden constraints, which the run projects them onto together; across components that would be a projection
+    // between FMUs, which no FMU can make: refused by name, the equation and the components.
+    for (const reduced of reducedEquations(work.nodes ?? [], work.edges ?? [])) {
+        const pieces = [...new Set(reduced.nodeIds.map((nodeId) => nodesById.get(nodeId)).filter(Boolean).map(pieceOf))];
+        if (pieces.length < 2) continue;
+        ctx.problems.push({ key: 'sspExport.reducedAcrossComponents', values: { equation: reduced.label, components: pieces.join(', ') } });
     }
     for (const instance of structuralInstances) {
         const definition = definitionOf(instance);

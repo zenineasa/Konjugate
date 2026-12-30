@@ -9,6 +9,11 @@ than read from the JavaScript, so a mistake in either shows up as a disagreement
   electrical/rlcCircuits   scipy.linalg.expm, and the energy dissipated from the energy balance (exact, to rounding)
   mechanical/pendulum      scipy.special.ellipj (exact, to rounding), and solve_ivp DOP853 at rtol = atol = 1e-12 (numerical)
   population/lotkaVolterra solve_ivp DOP853 at rtol = atol = 1e-12 (numerical: there is no closed form)
+  fluid/pumpSuction        the incompressible pump suction line (examples/pumpSuctionIncompressible.kjt) in its index-1 form: the flows
+                           equal the demand, the pressures from the momentum equations, the tank and the NPSH readouts by solve_ivp
+                           Radau at rtol = 1e-12 between the demand's corners
+
+Run one problem's only by naming it: python3 benchmarks/reference/generateReferences.py fluid/pumpSuction
 
 A numerical reference is a high-accuracy solution by another method, not absolute truth; its own error is recorded with it where it can
 be measured (the drift of a conserved quantity).
@@ -198,8 +203,95 @@ def lotka_volterra():
     })
 
 
+def pump_suction():
+    """The incompressible pump suction line, index-1 form.
+
+    Three inertial pipes in series from a tank (its surface pressure a capacitance of 1e-4 m^3/Pa) to a pump drawing
+    Q_pump(t) = Q_mean pi min(1, t / t_ramp) max(0, sin(2 pi f t)). Pipe i: I_i Q_i' = P_up - P_down + S_i - F_i(Q_i), F_i the Darcy-Weisbach
+    loss with Churchill's friction factor as the example writes it. Continuity at both junctions and at the pump, differentiated once,
+    is Q1' = Q2' = Q3' = Q_pump'(t): from the consistent start (all at rest) the flows are Q_pump(t) itself, and the momentum equations give
+    the three pressures from the accelerations, a linear system at every instant. The tank's pressure (P_tank' = -Q1 / C) and the NPSH
+    readouts that follow the pump's pressure, h' = ((P_pump - P_vapour) k - h) / 0.05, P_avg' = P_pump - P_avg,
+    h_design' = (h - 1 - h_design) / 0.05, are integrated by Radau between the demand's corners.
+    """
+    mean_flow, frequency, ramp_time = 0.00003753866734722222, 1.65, 1.0
+    tank_capacitance = 1e-4
+    static = [3678.75, 0.0, 0.0]
+    inertance = [138689.54412240844, 9763743.906217555, 10569028.346925791]
+    loss = [8304776811.3082285, 106799996672.38704, 8271106581094.391]
+    reynolds = [2426142.4251813316, 2426142.4251813316, 9199707.693173142]
+    roughness = [0.0002613567073170732, 0.0002613567073170732, 0.0009910404624277457]
+    vapour, head_per_pascal = 23304.27965090906, 0.00006795786612300373
+    start_pressure = 99973.98075094123
+
+    def friction(i, q):
+        re = reynolds[i] * abs(q) + 0.000001
+        a = (2.457 * math.log(1 / ((7 / re) ** 0.9 + roughness[i]))) ** 16
+        b = (37530 / re) ** 16
+        return loss[i] * 8 * ((8 / re) ** 12 + (a + b) ** -1.5) ** (1 / 12) * q * q
+
+    def demand(t, inside_half_wave):
+        """The demand and its rate; on a half-wave's corner, the side the segment integrates."""
+        phase = 2 * math.pi * frequency * t
+        ramp, ramp_rate = (t / ramp_time, 1 / ramp_time) if t < ramp_time else (1.0, 0.0)
+        wave, wave_rate = (max(0.0, math.sin(phase)), 2 * math.pi * frequency * math.cos(phase)) if inside_half_wave else (0.0, 0.0)
+        return mean_flow * math.pi * ramp * wave, mean_flow * math.pi * (ramp_rate * wave + ramp * wave_rate)
+
+    def pressures(t, tank, inside_half_wave):
+        q, rate = demand(t, inside_half_wave)
+        manifold = tank + static[0] - friction(0, q) - inertance[0] * rate
+        branch = manifold + static[1] - friction(1, q) - inertance[1] * rate
+        pump = branch + static[2] - friction(2, q) - inertance[2] * rate
+        return q, manifold, branch, pump
+
+    sample_times = times(20, 0.02)
+    corners = sorted({ramp_time, *[k / (2 * frequency) for k in range(1, int(40 * frequency) + 1) if k / (2 * frequency) < 20]})
+    edges = [0.0, *corners, 20.0]
+    y = np.array([start_pressure, (start_pressure - vapour) * head_per_pascal, start_pressure, (start_pressure - vapour) * head_per_pascal - 1], dtype=float)
+    atol = [1e-8, 1e-12, 1e-8, 1e-12]
+    rows = {}
+    evaluations = 0
+    for begin, end in zip(edges[:-1], edges[1:]):
+        inside_half_wave = math.sin(2 * math.pi * frequency * (begin + end) / 2) > 0
+
+        def rhs(t, state):
+            q, _manifold, _branch, pump = pressures(t, state[0], inside_half_wave)
+            return [-q / tank_capacitance, ((pump - vapour) * head_per_pascal - state[1]) / 0.05, pump - state[2], (state[1] - 1 - state[3]) / 0.05]
+
+        inside = [t for t in sample_times if begin <= t < end] + [end]
+        solution = solve_ivp(rhs, (begin, end), y, method="Radau", t_eval=inside, rtol=RTOL, atol=atol)
+        evaluations += int(solution.nfev)
+        if not solution.success or abs(solution.t[-1] - end) > 1e-12:
+            raise RuntimeError(f"Radau stopped in [{begin}, {end}]: {solution.message}")
+        for index, t in enumerate(solution.t):
+            if abs(t / 0.02 - round(t / 0.02)) > 1e-9:
+                continue
+            state = solution.y[:, index]
+            q, manifold, branch, pump = pressures(t, state[0], inside_half_wave)
+            # A sample on a corner (t = 10 s, where a half-wave ends) takes the value just before it, as the run's sample there does.
+            rows.setdefault(round(t / 0.02), [q, q, q, manifold, branch, pump, float(state[0]), float(state[1]), float(state[2]), float(state[3])])
+        y = solution.y[:, -1]
+    states = [rows[index] for index in range(len(sample_times))]
+    write("fluid/pumpSuction", {
+        "description": "The incompressible pump suction line: the three pipes' flows (m^3/s), the manifold, branch and pump pressures (Pa), the tank's pressure (Pa), npshHead (m), pressureAveraged (Pa) and npshDesign (m).",
+        "provenance": provenance("the index-1 form (continuity differentiated once): the flows equal the demand, the pressures from the momentum equations, "
+                                 "the tank and the readouts by solve_ivp Radau between the demand's corners", rtol=RTOL, atol=atol, evaluations=evaluations),
+        "cases": {
+            "radau": {"columns": ["q1", "q2", "q3", "manifoldPressure", "branchPressure", "pumpPressure", "tankPressure", "npshHead", "pressureAveraged", "npshDesign"], "times": sample_times, "states": states},
+        },
+    })
+
+
+PROBLEMS = {
+    "thermal/rcNetwork": thermal,
+    "electrical/rlcCircuits": rlc,
+    "mechanical/pendulum": pendulum,
+    "population/lotkaVolterra": lotka_volterra,
+    "fluid/pumpSuction": pump_suction,
+}
+
 if __name__ == "__main__":
-    thermal()
-    rlc()
-    pendulum()
-    lotka_volterra()
+    import sys
+
+    for name in sys.argv[1:] or PROBLEMS:
+        PROBLEMS[name]()

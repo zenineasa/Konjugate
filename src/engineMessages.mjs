@@ -53,7 +53,12 @@ const special = {
     'engine.failure.constraintStartFailed': { digits: 6 },
     'engine.failure.constraintDidNotConverge': { digits: 6 },
     'engine.failure.constraintConditionsDidNotSettle': { digits: 6 },
-    'engine.failure.algebraicPartNonFinite': { digits: 6 }
+    'engine.failure.algebraicPartNonFinite': { digits: 6 },
+    // Index reduction (docs/proposals/algebraicConstraints.md, stage 7): the equations as the engine joined them (their count only for the
+    // plural), the states a start could not meet by node and symbol (the engine names them as entities), a projection's time to six digits as the engine writes it.
+    'engine.issue.constraintIndexReduced': { lists: { equations: 'joined' } },
+    'engine.failure.constraintStartInconsistent': { shapes: { states: stateSymbolShapes } },
+    'engine.failure.constraintProjectionFailed': { digits: 6 }
 };
 // For every run failure: a program's owner taken apart, its inputs listed as they are, numbers to ten significant digits, as the
 // engine writes a run's.

@@ -237,6 +237,8 @@ export const assistantCoverage = Object.freeze([
     { id: 'stateKind', fields: ['nodes[].states[].kind'], label: 'makes', operations: ['addState', 'updateState'], context: 'nodes[].states[].kind', rule: 'ratesAndUpdates' },
     { id: 'displaySymbol', paths: ['nodes[].states[].displaySymbol'], label: 'leaves', why: 'how a symbol is typeset; equations use the symbol', topic: 'displaySymbol' },
     { id: 'stateTolerance', paths: ['nodes[].states[].numerics'], label: 'makes', operations: ['updateState'], context: 'nodes[].states[].absoluteTolerance', rule: 'running' },
+    { id: 'stateStartsNear', paths: ['nodes[].states[].initialValueFixed'], label: 'leaves', why: 'whether a Rate state\'s start value may be moved onto the constraints (starts near), ticked beside the start value in the editor and kept as it is' },
+    { id: 'settleRings', paths: ['nodes[].numerics.settleRings', 'subsystems[].numerics', 'subsystems[].numerics.settleRings'], label: 'leaves', why: 'whether a settling node or subsystem solves its rings of Updates at once, ticked on its Numerics tab and kept as it is, with the requirement it brings' },
     { id: 'nodeUpdates', fields: ['nodes[].updates', 'nodes[].updatesLimit'], label: 'makes', operations: ['updateNode'], context: 'nodes[].updates', rule: 'ratesAndUpdates' },
     {
         id: 'sourceTerms', fields: ['nodes[].sourceTerms', 'nodes[].sourceTerms[].id', 'nodes[].sourceTerms[].state', 'nodes[].sourceTerms[].expression', 'nodes[].sourceTerms[].setsValue'],

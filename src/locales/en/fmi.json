@@ -316,6 +316,7 @@
     "ssp.notOneRoot": "{file} does not have one root element, as an XML file must.",
     "sspExport.problem.fmuMissing": "{name}: its FMU is not in this computer's FMU library; add it again with Add › FMU….",
     "sspExport.constraintAcrossComponents": "The values found at every instant {block} are solved together across {components}: each would be its own FMU, leaving that loop to the tool running the system. Export without Components as their own FMUs, or include the Konjugate project, to keep it inside one FMU.",
+    "sspExport.reducedAcrossComponents": "{equation} holds only values that change through their rates, so the run keeps the states it reads on it by moving them together, but they lie across {components}: each would be its own FMU, and no FMU can move another''s states. Export without Components as their own FMUs, or include the Konjugate project, to keep it inside one FMU.",
     "sspExport.problem.scheduledBinding": "{name} is set by {parameter}, which changes over the run; an SSP can only give it one value. Set it from a state instead.",
     "sspExport.problem.twoTransforms": "{name} is set through two conversions in a row, which an SSP connection cannot carry.",
     "sspExport.problem.konjugatePart": "The FMU Konjugate builds: {problem}",

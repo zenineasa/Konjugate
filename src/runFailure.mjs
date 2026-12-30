@@ -34,10 +34,12 @@ function fmuRefusalOf(text, runFailure) {
     return { modelName, fatal: how !== 'refused', call, what, time, reason };
 }
 
-// The ids of the nodes a run failure's values name, as the document has them.
+// The ids of the nodes a run failure's values name, as the document has them: a node named, or the node of a state named (the states a
+// constraint's start or projection could not meet, docs/proposals/algebraicConstraints.md).
 function namedNodeIds(runFailure, nodes) {
     const named = (runFailure?.arguments ?? []).filter((argument) => argument.entityKind === 'node').map((argument) => String(argument.entityId));
-    return nodes.filter((node) => named.includes(String(node.id))).map((node) => node.id);
+    const states = new Set((runFailure?.arguments ?? []).filter((argument) => argument.entityKind === 'state').map((argument) => String(argument.entityId)));
+    return nodes.filter((node) => named.includes(String(node.id)) || (node.states ?? []).some((state) => states.has(String(state.id)))).map((node) => node.id);
 }
 
 // What an FMI call was for, as a person would say it; what names the variable or step, from the engine's message.

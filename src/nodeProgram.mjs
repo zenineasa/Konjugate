@@ -9,7 +9,7 @@ import { equalityToleranceRequirement, modelHasOwnTolerances } from './equalityT
 import { fittedPartsRequirement, modelUsesFittedParts } from './fittedParts.mjs';
 import { distinctPartName } from './boxPorts.mjs';
 import { currentLanguage, englishText, formatDate, formatList, joinList, t } from './i18n.mjs';
-import { programSettlesUpdates } from './ratesAndUpdates.mjs';
+import { modelSolvesRings, programSettlesUpdates, solvedSettlingRingsRequirement } from './ratesAndUpdates.mjs';
 
 export const nodeProgramKeyPattern = /^[a-z][A-Za-z0-9]*$/;
 
@@ -270,11 +270,13 @@ export const settlingNodeProgramsRequirement = 'settlingNodePrograms';
 // binding it left out is not known here without the FMU's ports. `settlingNodePrograms` while a node's program settles an Update;
 // `resets` while a node or one of `edges` has a reset (docs/proposals/resetAtEvent.md), and `resetCrossings` while one's condition holds a crossing;
 // `equalityTolerance` while an = or ≠ has a tolerance of its own (docs/proposals/equalityTolerance.md); `fittedParts` while a part is in
-// use as its fitted version (docs/proposals/fittedParts.md); `fmiModelExchange` while a node runs its FMU in Model Exchange.
-export function documentRequires(previous, nodes, portsFor = () => null, edges = []) {
+// use as its fitted version (docs/proposals/fittedParts.md); `fmiModelExchange` while a node runs its FMU in Model Exchange; `solvedSettlingRings`
+// while a node or one of `subsystems` solves its rings of settling Updates at once (docs/proposals/algebraicConstraints.md, Settled Updates
+// solved by Newton), a subsystem alone saying it enough.
+export function documentRequires(previous, nodes, portsFor = () => null, edges = [], subsystems = []) {
     const others = (previous ?? []).filter((entry) => entry !== fmuStartValuesRequirement && entry !== fmuAttachmentsRequirement && entry !== bindingTransformsRequirement && entry !== settlingNodeProgramsRequirement
         && entry !== resetsRequirement && entry !== resetCrossingsRequirement && entry !== equalityToleranceRequirement && entry !== fittedPartsRequirement
-        && entry !== fmiModelExchangeRequirement);
+        && entry !== fmiModelExchangeRequirement && entry !== solvedSettlingRingsRequirement);
     const settling = (nodes ?? []).some((node) => !node?.deleted && programSettlesUpdates(node));
     const fmuNodes = (nodes ?? []).filter((node) => node?.implementation?.kind === 'fmi');
     const needed = fmuNodes.some((node) => fmuUsesStartValues(node.implementation, portsFor(node.implementation)))
@@ -285,7 +287,8 @@ export function documentRequires(previous, nodes, portsFor = () => null, edges =
         ...(modelHasResets(nodes, edges) ? [resetsRequirement, ...(modelHasResetCrossings(nodes, edges) ? [resetCrossingsRequirement] : [])] : []),
         ...(modelHasOwnTolerances(nodes, edges) ? [equalityToleranceRequirement] : []),
         ...(modelUsesFittedParts(nodes, edges) ? [fittedPartsRequirement] : []),
-        ...(fmuNodes.some((node) => !node.deleted && fmuRunsModelExchange(node.implementation)) ? [fmiModelExchangeRequirement] : [])];
+        ...(fmuNodes.some((node) => !node.deleted && fmuRunsModelExchange(node.implementation)) ? [fmiModelExchangeRequirement] : []),
+        ...(modelSolvesRings(nodes, subsystems) ? [solvedSettlingRingsRequirement] : [])];
 }
 
 // ---- The node an FMU becomes (docs/proposals/fmuImportWorkflow.md, stage 3) -----------------------------------------------

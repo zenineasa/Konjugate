@@ -193,7 +193,14 @@ export function relationshipConditionFromFields(edge, nodes, condition, { name =
 // `short` the unknowns no equation is left for (too few conditions), `extra` the equations no unknown is left for (too many). A balance's
 // reads come from `reaching(stateId)`: the bindings of the parts reaching it (src/algebraicStates.mjs gives them), as [stateId].
 // `nodes` and `edges` are a document's or the canvas's own; disabled ones, and relationships to a disabled node, are left out.
-export function conditionGroups(nodes, edges, balanceReads = () => []) {
+// With `differentiate` (the editor's view since index reduction, docs/proposals/algebraicConstraints.md, Higher index: refuse first, then
+// reduce): an equation reading no unknown, only Rate states (a rod's length on positions, a balance of inertial pipes' flows), is read as the
+// engine keeps it, differentiated in time until it reaches unknowns through the Rate states' parts (`balanceReads` of a Rate state gives what
+// its parts read), at most three times; its entry then says `differentiated` (how many times; the index is one more), and it finds the
+// unknowns it reaches (`finds`). The Rate states' parts are followed through `differentiatedReads` (by default `balanceReads`): the editor gives
+// what their MathJSON uses, as the engine differentiates it, where a part may bind more than it reads. Code export leaves it out, refusing
+// such an equation as unmatched.
+export function conditionGroups(nodes, edges, balanceReads = () => [], { differentiate = false, differentiatedReads = balanceReads } = {}) {
     const counted = (item) => item && item.enabled !== false && !item.deleted;
     const live = (nodes ?? []).filter(counted);
     const liveIds = new Set(live.map((node) => node.id));
@@ -206,10 +213,28 @@ export function conditionGroups(nodes, edges, balanceReads = () => []) {
             if (isFoundState(state)) found.add(Number(state.id));
         }
     }
+    const rates = new Set();
+    for (const node of live) for (const state of node.states ?? []) if (!isInstantState(state) && state.kind !== 'update') rates.add(Number(state.id));
+    // What an equation reading `reads` (every state it reads) finds when differentiated: { differentiated, reads } or null.
+    const reached = (reads) => {
+        if (!differentiate || !reads.length || reads.some((id) => ownerOf.has(id)) || !reads.some((id) => rates.has(id))) return null;
+        let level = new Set(reads);
+        for (let times = 1; times <= 3; times += 1) {
+            const next = new Set(level);
+            for (const id of level) if (rates.has(id)) differentiatedReads(id).map(Number).forEach((read) => next.add(read));
+            const unknowns = [...next].filter((id) => ownerOf.has(id));
+            if (unknowns.length) return { differentiated: times, reads: unknowns };
+            if (next.size === level.size) return null;
+            level = next;
+        }
+        return null;
+    };
     const equations = [];
     for (const stateId of [...ownerOf.keys()].sort((a, b) => a - b)) {
         if (found.has(stateId)) continue;
-        equations.push({ key: `b${stateId}`, balance: stateId, reads: [...new Set(balanceReads(stateId).map(Number).filter((id) => ownerOf.has(id)))] });
+        const all = [...new Set(balanceReads(stateId).map(Number))];
+        const kept = reached(all);
+        equations.push({ key: `b${stateId}`, balance: stateId, reads: kept ? kept.reads : all.filter((id) => ownerOf.has(id)), ...(kept ? { differentiated: kept.differentiated } : {}) });
     }
     const ownedConditions = [];
     for (const node of live) for (const condition of conditionsOf(node)) ownedConditions.push({ ownerKind: 'node', ownerId: node.id, condition, ends: [node.id] });
@@ -219,7 +244,9 @@ export function conditionGroups(nodes, edges, balanceReads = () => []) {
         for (const condition of conditionsOf(edge)) ownedConditions.push({ ownerKind: 'relationship', ownerId: edge.id, condition, ends });
     }
     for (const owned of ownedConditions) {
-        equations.push({ key: `c${owned.condition.id}`, owned, reads: conditionStateReads(owned.condition).filter((id) => ownerOf.has(id)) });
+        const all = conditionStateReads(owned.condition);
+        const kept = reached(all);
+        equations.push({ key: `c${owned.condition.id}`, owned, reads: kept ? kept.reads : all.filter((id) => ownerOf.has(id)), ...(kept ? { differentiated: kept.differentiated } : {}) });
     }
     // A maximum matching (augmenting paths), balances first and each preferring its own state.
     const unknownOf = new Map();
@@ -270,7 +297,7 @@ export function conditionGroups(nodes, edges, balanceReads = () => []) {
         if (!matchOf.has(equation.key)) group.extra += 1;
         if (!equation.owned) continue;
         const { ownerKind, ownerId, condition } = equation.owned;
-        group.conditions.push({ ownerKind, ownerId, conditionId: condition.id });
+        group.conditions.push({ ownerKind, ownerId, conditionId: condition.id, ...(equation.differentiated ? { differentiated: equation.differentiated, finds: equation.reads } : {}) });
         if (ownerKind === 'relationship') group.edgeIds.add(ownerId); else group.nodeIds.add(ownerId);
     }
     return [...groups.values()]

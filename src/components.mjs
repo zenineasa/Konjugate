@@ -39,8 +39,9 @@ const clone = (value) => structuredClone(value);
 // Fields of a nested subsystem record that belong to the document it is written in, not to the project it is expanded
 // into: they are left out when expanding and put back from the definition when writing back.
 const nestedStructuralKeys = ['definitionId', 'parameterValues', 'link'];
-// An instance's settling of its nodes' Updates (docs/proposals/ratesAndUpdates.md), kept in its component's `component` block.
-const componentUpdateKeys = ['updates', 'updatesLimit'];
+// An instance's settling of its nodes' Updates (docs/proposals/ratesAndUpdates.md), kept in its component's `component` block, with its
+// numerics (`settleRings`, its rings solved at once: docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton).
+const componentUpdateKeys = ['updates', 'updatesLimit', 'numerics'];
 
 export const componentDocumentFormat = 'konjugate';
 

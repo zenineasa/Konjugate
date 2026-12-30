@@ -1,8 +1,17 @@
 {
     "title": "Pendulum at large amplitude",
-    "summary": "A pendulum released from rest at 2 rad, one node: trajectory error against the exact elliptic-function solution and energy over a long run, explicit against semi-implicit Euler and Verlet.",
+    "summary": "A pendulum released from rest at 2 rad, one node: trajectory error against the exact elliptic-function solution and energy over a long run, explicit against semi-implicit Euler and Verlet; and the same pendulum in Cartesian coordinates with its rod a condition (index 3, reduced by Konjugate) under Adaptive, Stiff, BDF and Runge–Kutta 4, against the exact solution and OpenModelica's own index reduction, its rod held and its force exact.",
     "accuracy": { "globalTimeStep": 0.0009765625, "targetTime": 16, "outputInterval": 0.0625 },
     "longRun": { "globalTimeStep": 0.0009765625, "targetTime": 128, "outputInterval": 0.25 },
+    "cartesian": {
+        "run": { "globalTimeStep": 0.015625, "targetTime": 16, "outputInterval": 0.0625 },
+        "variants": [
+            { "method": "dormandPrince54", "tolerance": { "relative": 1e-10, "absolute": 1e-12 } },
+            { "method": "rodas5p", "tolerance": { "relative": 1e-10, "absolute": 1e-12 } },
+            { "method": "bdf", "tolerance": { "relative": 1e-10, "absolute": 1e-12 } },
+            { "method": "rungeKutta4", "globalTimeStep": 0.0009765625 }
+        ]
+    },
     "timing": [
         { "label": "131,072 steps, semi-implicit", "model": "pendulum", "variant": { "integration": "semiImplicit" }, "run": { "globalTimeStep": 0.0009765625, "targetTime": 128, "outputInterval": 0.25 } },
         { "label": "131,072 steps, Verlet", "model": "pendulum", "variant": { "integration": "verlet" }, "run": { "globalTimeStep": 0.0009765625, "targetTime": 128, "outputInterval": 0.25 } }
@@ -15,6 +24,24 @@
         "energyDriftVerlet": { "max": 0.0000016 },
         "energyDriftSemiImplicit": { "max": 0.0016 },
         "referenceAgreementElliptic": { "max": 1e-10 },
-        "referenceAgreementSolveIvp": { "max": 1e-9 }
+        "referenceAgreementSolveIvp": { "max": 1e-9 },
+        "cartesianRelativeErrorAdaptive": { "max": 6e-09 },
+        "cartesianRodAdaptive": { "max": 5e-12 },
+        "cartesianAlongAdaptive": { "max": 1e-11 },
+        "cartesianForceAdaptive": { "max": 6e-08 },
+        "cartesianRelativeErrorStiff": { "max": 7e-09 },
+        "cartesianRodStiff": { "max": 5e-12 },
+        "cartesianAlongStiff": { "max": 1e-11 },
+        "cartesianForceStiff": { "max": 6e-08 },
+        "cartesianRelativeErrorBdf": { "max": 6e-09 },
+        "cartesianRodBdf": { "max": 5e-12 },
+        "cartesianAlongBdf": { "max": 1e-11 },
+        "cartesianForceBdf": { "max": 6e-08 },
+        "cartesianRelativeErrorRungeKutta4": { "max": 6e-09 },
+        "cartesianRodRungeKutta4": { "max": 1e-09 },
+        "cartesianAlongRungeKutta4": { "max": 4e-10 },
+        "cartesianForceRungeKutta4": { "max": 6e-08 },
+        "openModelicaCartesianExact": { "max": 2e-09 },
+        "openModelicaCartesianAdaptive": { "max": 3e-08 }
     }
 }

@@ -156,6 +156,7 @@ add_library(konjugateCore STATIC
     src/jacobianAssembly.cpp
     src/instantSystem.cpp
     src/conditionPlan.cpp
+    src/indexReduction.cpp
     src/causalInference.cpp
     src/causalInferenceReport.cpp
     src/finiteDifferenceGradient.cpp

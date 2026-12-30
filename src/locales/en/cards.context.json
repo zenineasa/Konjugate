@@ -738,5 +738,18 @@
     "cards.conditions.form.preview.none": "In the form, when the condition would move no found state. A found state is a value with no equation of its own: the conditions around it pick it. A balance is a state found so that what reaches it sums to zero.",
     "cards.conditions.form.preview.balanced": "In the form, before Add: the counts once it is added. {nodes} is a list of node names; {found} and {conditions} are counts. A found state is a value with no equation of its own: the conditions around it pick it. A balance is a state found so that what reaches it sums to zero. ✓ is kept.",
     "cards.conditions.form.preview.tooFew": "Like cards.conditions.form.preview.balanced, with too few conditions.",
-    "cards.conditions.form.preview.tooMany": "Like cards.conditions.form.preview.balanced, with too many conditions."
+    "cards.conditions.form.preview.tooMany": "Like cards.conditions.form.preview.balanced, with too many conditions.",
+    "cards.node.settleRings": "A checkbox on a node's Numerics tab, under the Updates setting \"Settle within the step\" (cards.node.settleWithinTheStep): a ring of Updates (values set from each other each step) is then solved together by Newton's method instead of being worked out again and again (swept) until it settles.",
+    "cards.node.settleRingsOn": "Under cards.node.settleRings while it is ticked.",
+    "cards.node.settleRingsBySubsystem": "Under cards.node.settleRings when the node's subsystem (a group of nodes) has it ticked. {subsystem} is its name.",
+    "cards.node.settleRingsHeld": "Under cards.node.settleRings, which is then off: the ring passes through a part that cannot be solved together with it. {node} is a node's name; {fmu} is yes for an FMU (a model in the FMI standard's file format), no for a program in the older format. Model Exchange is the FMI standard's term; Previous step is a component's name (library).",
+    "cards.subsystem.settleRings": "As cards.node.settleRings, on a subsystem's card, for every node inside whose Updates it settles.",
+    "cards.subsystem.settleRingsHeld": "As cards.node.settleRingsHeld, on a subsystem's card.",
+    "cards.subsystem.undo.settleRingsSolve": "What Undo and the status bar call ticking cards.subsystem.settleRings.",
+    "cards.node.undo.settleRingsSolve": "What Undo and the status bar call ticking cards.node.settleRings.",
+    "cards.node.undo.startsNear": "What Undo and the status bar call ticking cards.node.state.startsNear for a state; {state} is its name.",
+    "cards.node.state.summaryNear": "A folded Rate state marked starts near (cards.node.state.startsNear); {start} is a number with its unit.",
+    "cards.node.state.startsNear": "A checkbox among a Rate state's fields when the model has conditions (equations that hold at every instant): the run may then move the state's start value the least distance needed to meet them, instead of stopping. \"Starts near\" is the setting's short name, used in other messages too.",
+    "cards.node.state.startsNearTitle": "The tooltip of cards.node.state.startsNear.",
+    "cards.conditions.differentiated": "Under a condition (an equation, left = right, holding at every instant) that reads only values changing through their rates: it is differentiated in time (index reduction). {times} is how many times, {index} one more; {states} names the found states (values solved for at every instant) it then determines."
 }

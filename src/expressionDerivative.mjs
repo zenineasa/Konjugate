@@ -204,3 +204,59 @@ export function differentiateNode(expression, symbol) {
             throw new Error(`An expression could not be differentiated: ${expression.op}.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     }
 }
+
+// ---- Index reduction's composition (engine/src/indexReduction.cpp, stage 7): the same few shapes and the same folding, so a reduced
+// equation and its hidden constraints are the engine's trees operation for operation. Nothing here changes its arguments: a tree may be
+// shared (a Rate state's equation is used by every derivative reading it), where the engine's are copies.
+
+// The composed derivatives folded where that is exact (simplified in indexReduction.cpp): u^0 = 1 and u^1 = u, a product's literals
+// multiplied into one leading constant (left to right, from 1; 0 when any is 0; dropped when 1), a sum's zero terms removed, a negated zero
+// zero; the arguments first.
+export function simplifiedNode(expression) {
+    if (!expression.args) return expression;
+    const args = expression.args.map(simplifiedNode);
+    switch (expression.op) {
+        case 'Power':
+            if (isLiteral(args[1]) && literalValue(args[1]) === 0) return literal(1);
+            if (isLiteral(args[1]) && literalValue(args[1]) === 1) return args[0];
+            return node('Power', args);
+        case 'Multiply': {
+            const kept = [];
+            let constant = 1;
+            for (const argument of args) {
+                if (isLiteral(argument)) constant *= literalValue(argument);
+                else kept.push(argument);
+            }
+            if (constant === 0) return literal(0);
+            if (constant !== 1) kept.unshift(literal(constant));
+            if (!kept.length) return literal(constant);
+            if (kept.length === 1) return kept[0];
+            return node('Multiply', kept);
+        }
+        case 'Add': {
+            const kept = args.filter((argument) => !(isLiteral(argument) && literalValue(argument) === 0));
+            if (!kept.length) return literal(0);
+            if (kept.length === 1) return kept[0];
+            return node('Add', kept);
+        }
+        case 'Negate':
+            if (isLiteral(args[0]) && literalValue(args[0]) === 0) return literal(0);
+            return node('Negate', args);
+        default:
+            return node(expression.op, args);
+    }
+}
+
+// A sum grown term by term (plus in indexReduction.cpp): into one Add, the first term alone.
+export function plusNode(sum, term) {
+    if (!sum) return term;
+    if (sum.op === 'Add') return node('Add', [...sum.args, term]);
+    return node('Add', [sum, term]);
+}
+
+// A partial derivative times a Rate state's equation (product in indexReduction.cpp): a factor that is the literal 1 left out.
+export function productNode(factor, derivative) {
+    if (isOne(factor)) return derivative;
+    if (isOne(derivative)) return factor;
+    return node('Multiply', [factor, derivative]);
+}

@@ -582,6 +582,7 @@ struct VerletStructureError : CodedError {
 struct NodeResets;
 // The instant system of a plan whose stage values form a ring (instantSystem.hpp).
 struct InstantSystem;
+struct IndexReduction;
 
 struct NodeExecutionPlan {
     EntityId nodeId = 0;
@@ -620,6 +621,9 @@ struct NodeExecutionPlan {
     // settled within the step -- worked out in dependency order, rings swept until nothing changes or `settleLimit`
     // sweeps. A document that gives no state a kind settles every node, as values settled at the same instant before.
     bool settles = false;
+    // `numerics.settleRings: "solve"` (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton), said by the node or by the
+    // nearest settling subsystem around it that says: a ring of its settling Updates is solved at once by Newton instead of swept.
+    bool settleRingsSolve = false;
     std::size_t settleLimit = 1000;
     std::optional<NodeProviderTask> nodeProvider;
     std::size_t estimatedOperationsPerSubstep = 0;
@@ -878,10 +882,13 @@ struct UpdateStep {
 
 // Steps that settle together: one step in no cycle, worked out once; or the steps of a ring (a strongly connected set),
 // swept together -- every sweep reading only the previous sweep's values -- until nothing changes or `limit` sweeps.
+// A ring one of whose nodes asks to solve its rings at once (`solve`, docs/proposals/algebraicConstraints.md, Settled Updates solved by
+// Newton) is a Newton block on u - F(u) = 0 over its states instead, once a step at the update instant as a swept ring is.
 struct SettleGroup {
     std::vector<std::size_t> steps;
     bool ring = false;
     std::size_t limit = 1000;
+    bool solve = false;
 };
 
 struct RelationshipArrayInfo {
@@ -973,6 +980,11 @@ struct ExecutionPlan {
     // condition's residual is kept on (a found state the matching gives it), the condition's name in words ("Coupler rod's length condition"),
     // so a message about that residual names the condition. Empty for every model without conditions.
     std::unordered_map<std::size_t, std::string> conditionLabels;
+    // Index reduction (engine/include/indexReduction.hpp, stage 7): the hidden constraints the Rate states are projected onto, when an
+    // equation reaching no unknown was differentiated until it did. Null for every model without one, which then runs as it did.
+    std::shared_ptr<const IndexReduction> indexReduction;
+    // The Rate states marked starts near (initialValueFixed: false), as plan indexes: the start may move them onto the hidden constraints.
+    std::vector<std::size_t> startsNear;
 };
 
 struct EvaluatedContribution {
@@ -1299,16 +1311,27 @@ void shareMeasuredTime(const std::vector<std::uint64_t>& weights, const std::vec
 // sweep, and only if an equation needed it), and how many rings stopped at their limit without settling.
 // A ring of settling Updates that reached its limit still changing: which of `settleGroups` it is, the state that changed
 // most in its last sweep, and by how much.
+// For a ring solved by Newton (SettleGroup::solve) that did not converge within its limit: the state whose last correction was largest,
+// and that correction (`solved` true; `singular` when its matrix could not be factorised).
 struct UnsettledRing {
     std::size_t group = 0;
     std::size_t stateIndex = 0;
     double change = 0;
+    bool solved = false;
+    bool singular = false;
 };
 
 struct UpdateOutcome {
     std::size_t definitionsWorked = 0;
     std::size_t ringsUnsettled = 0;
     std::vector<UnsettledRing> unsettledRings;
+};
+
+// What the rings solved by Newton did over a run: solves and Newton iterations (each one evaluation of the ring and of its Jacobian's
+// columns), summed by applyUpdates when it is given them.
+struct UpdateRingStatistics {
+    std::uint64_t solves = 0;
+    std::uint64_t iterations = 0;
 };
 
 // The update phase (docs/proposals/ratesAndUpdates.md). `states` holds every Rate state as the step left it and every
@@ -1322,7 +1345,7 @@ struct UpdateOutcome {
 // stepSize and providerEvaluator are only passed on to programs.
 UpdateOutcome applyUpdates(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
                            const std::vector<ParameterSchedule>& activeSchedules, double simulationTime, bool afterStep,
-                           double stepSize = 0, ProviderEvaluator* providerEvaluator = nullptr);
+                           double stepSize = 0, ProviderEvaluator* providerEvaluator = nullptr, UpdateRingStatistics* ringStatistics = nullptr);
 
 // Settles the settling nodes' Updates at simulationTime, from `states` as they stand (applyUpdates, not after a step).
 // Returns how many relationship definitions were worked out.

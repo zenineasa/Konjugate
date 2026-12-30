@@ -181,6 +181,11 @@
     "canvas.ring.noLink": "No link of this ring can take a Previous step on its own: each is a two-way relationship, in a group, a program, in a component, or reads more than this at its source end. Place one from the Component library by hand.",
     "canvas.ring.show": "Show on canvas",
     "canvas.ring.showTitle": "Select the ring's nodes, and draw its relationships as selected.",
+    "canvas.ring.solve": "Solve the ring at once",
+    "canvas.ring.solveTitle": "Find the ring's values together each step, by Newton's method, where sweeping round and round may never settle. The run's numbers change.",
+    "canvas.ring.solveDone": "{nodes} now {count, plural, one {solves its ring} other {solve their ring}} at once each step: the next run's numbers change.",
+    "canvas.ring.solveDoneClosed": "The result was closed, and {nodes} now {count, plural, one {solves its ring} other {solve their ring}} at once each step: the next run's numbers change.",
+    "canvas.ring.solveNoRing": "That ring is no longer in the model: nothing was changed.",
     "canvas.ring.shown": "The ring: {nodes, plural, one {# node} other {# nodes}} selected and {relationships, plural, one {# relationship} other {# relationships}} drawn as selected",
     "canvas.ring.theLink": "the link",
     "canvas.ring.whichLink": "Which link should read the step before?",
@@ -364,5 +369,7 @@
     "toolstrip.conditionsPanel.empty": "No conditions yet. A condition is an equation that holds at every instant, such as a rod's length: add one on a node or relationship.",
     "toolstrip.conditionsPanel.hint": "Grouped by what is solved together, so a count that does not match shows on its group. Click a row to open its owner's card.",
     "toolstrip.conditionsPanel.group": "Solved together · {index}",
-    "toolstrip.conditionsPanel.finds": "finds {states}"
+    "toolstrip.conditionsPanel.finds": "finds {states}",
+    "toolstrip.conditionsPanel.differentiated": "differentiated in time (index {index})",
+    "toolstrip.conditionsPanel.differentiatedTitle": "It holds only values that change through their rates, so it is kept by differentiating it in time; the run puts the states back onto it after every step."
 }

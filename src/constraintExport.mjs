@@ -9,7 +9,8 @@
 // each block with engine/include/konjugate/integrators/instantSolve.hpp (or its Python port), so it finds the values the engine finds.
 // No DOM and no strings shown to people.
 
-import { differentiateNode } from './expressionDerivative.mjs';
+import { differentiateNode, plusNode, productNode, simplifiedNode } from './expressionDerivative.mjs';
+import { LocalizedError } from './i18n.mjs';
 
 const none = -1;
 // codeExport.mjs's compileExpressionNode, given by the caller (which imports this module).
@@ -102,7 +103,7 @@ const partReads = (part, stateRecord) => part.boundStateIds.map((stateId) => sta
 // A condition matched to a balance's state is followed through the balance matched to it until a found state. Each is appended, as a part,
 // to its home node's parts (`build` makes it, given the home node's plan and the found state's id). The structure was checked when the model
 // was (the engine refuses what cannot be homed), so a model that reaches here homes every condition.
-function homeConditions({ nodePlans, stateRecord, unknowns, foundIndexes, conditions, build }) {
+function homeConditions({ nodePlans, stateRecord, unknowns, foundIndexes, conditions, build, reducer = null }) {
     const unknownOf = new Map(unknowns.map((index, position) => [index, position]));
     const reach = (reads) => sortedUnique(reads.filter((index) => unknownOf.has(index)).map((index) => unknownOf.get(index)));
     const balanceReads = new Map();
@@ -123,6 +124,10 @@ function homeConditions({ nodePlans, stateRecord, unknowns, foundIndexes, condit
         equations.push({ condition: false, index: state, candidates: [...(reached.includes(own) ? [own] : []), ...reached.filter((unknown) => unknown !== own)] });
     }
     const firstCondition = equations.length;
+    // A condition on Rate states alone (a pendulum's rod on its positions): differentiated in time until it reaches a found state (index
+    // reduction, as planConditions does with its reducer), its candidates those of its most-differentiated form.
+    const reduced = new Map();
+    const labelOf = (entry) => `${entry.owner.name}'s ${entry.condition.name ? `${entry.condition.name} ` : ''}condition`;
     conditions.forEach((condition, index) => {
         const used = new Set([...symbolsOfMathJson(condition.condition.left?.mathJson), ...symbolsOfMathJson(condition.condition.right?.mathJson)]);
         const reads = [];
@@ -131,7 +136,22 @@ function homeConditions({ nodePlans, stateRecord, unknowns, foundIndexes, condit
             const record = stateRecord.get(binding.stateId);
             if (record) reads.push(record.globalIndex);
         }
-        equations.push({ condition: true, index, candidates: reach(reads) });
+        let candidates = reach(reads);
+        if (!candidates.length && reducer && reads.length) {
+            const probePlan = nodePlans[reducer.nodeOfState[reads[0]]];
+            const probe = build(condition, probePlan, probePlan.node.states[0].id);
+            if (!probe.implementation) {
+                const global = reducer.globalOf(probe);
+                if (!reducer.readsInstant(global)) {
+                    const levels = reducer.differentiate(global, labelOf(condition));
+                    if (levels) {
+                        candidates = reach(reducer.statesRead(levels.at(-1)));
+                        reduced.set(index, levels);
+                    }
+                }
+            }
+        }
+        equations.push({ condition: true, index, candidates });
     });
     const matchOfEquation = maximumMatching(equations.map((equation) => equation.candidates), unknowns.length);
     for (let index = firstCondition; index < equations.length; ++index) {
@@ -145,7 +165,244 @@ function homeConditions({ nodePlans, stateRecord, unknowns, foundIndexes, condit
         const home = unknowns[unknown];
         const record = [...stateRecord.values()].find((entry) => entry.globalIndex === home);
         const plan = nodePlans.find((candidate) => candidate.node.id === record.node.id);
-        plan.residualParts.push(build(conditions[equations[index].index], plan, record.state.id));
+        const entry = conditions[equations[index].index];
+        const levels = reduced.get(equations[index].index);
+        let part = build(entry, plan, record.state.id);
+        if (levels) {
+            reducer.keep(levels, labelOf(entry), home);
+            part = reducer.homePart(levels.at(-1), plan, record.state.id, labelOf(entry));
+        }
+        plan.residualParts.push(part);
+    }
+}
+
+// ---- Index reduction (docs/proposals/algebraicConstraints.md, Higher index: refuse first, then reduce; stage 7), as engine/src/indexReduction.cpp
+// reduces: an equation of the instant system reaching no unknown -- a balance whose parts read Rate states only, or a condition on positions
+// alone -- differentiated in time until it does, from the export's own parts, in the engine's global symbols and their order (each state its
+// place in the state vector, then the time, then the parameters in the order first met), so the reduced residual and the hidden
+// constraints are the engine's trees operation for operation. A model with no such equation never reaches it.
+
+const stateKey = (index) => `g${index}`;
+const timeKey = 'gt';
+const parameterKey = (slot) => `gp${slot}`;
+// A global symbol's place in the engine's order (indexReduction.hpp): states, the time, then parameters.
+function globalOrder(key, stateCount) {
+    if (key === timeKey) return stateCount;
+    if (key.startsWith('gp')) return stateCount + 1 + Number(key.slice(2));
+    return Number(key.slice(1));
+}
+function collectKeys(expression, into = new Set()) {
+    if ('symbol' in expression) into.add(expression.symbol);
+    for (const argument of expression.args ?? []) collectKeys(argument, into);
+    return into;
+}
+function renamed(expression, map) {
+    if ('symbol' in expression) return { symbol: map.get(expression.symbol) ?? expression.symbol };
+    if (!expression.args) return expression;
+    return { op: expression.op, args: expression.args.map((argument) => renamed(argument, map)) };
+}
+// A literal as MathJSON that compileExpressionNode reads back as the same double (String's exponent without its plus sign).
+const literalText = (value) => String(value).replace('e+', 'e');
+export function mathJsonOfNode(expression) {
+    if ('literal' in expression) return literalText(expression.literal);
+    if ('boolean' in expression) return expression.boolean ? 'True' : 'False';
+    if ('symbol' in expression) return expression.symbol;
+    return [expression.op, ...expression.args.map(mathJsonOfNode)];
+}
+
+// The reducer over a model's plans (IndexReducer): `unknowns` the algebraic and found states' places, `updateIndexes` the Update states'.
+export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, unknowns, updateIndexes, compileExpression }) {
+    const stateCount = globalStateCount;
+    const recordOf = new Array(stateCount);
+    for (const record of stateRecord.values()) recordOf[record.globalIndex] = record;
+    const nodeOfState = new Array(stateCount).fill(none);
+    nodePlans.forEach((plan, index) => { for (const state of plan.node.states) nodeOfState[stateRecord.get(state.id).globalIndex] = index; });
+    const algebraic = new Set(unknowns);
+    const held = new Set();
+    for (const plan of nodePlans) {
+        for (const output of plan.nodeProvider?.outputs ?? []) {
+            if (!plan.nodeProvider.program || output.setsValue) held.add(stateRecord.get(plan.node.states[output.localIndex].id).globalIndex);
+        }
+    }
+    const update = new Set(updateIndexes);
+    const parameters = [];
+    const parameterSlot = new Map();
+    // Each global symbol's code: a state its place, the time, a parameter as its part holds it.
+    const info = new Map();
+    const rates = new Map();
+    let reduction = null;
+    const slotOf = (symbol) => {
+        const id = symbol.parameter?.id ?? symbol.text;
+        if (!parameterSlot.has(id)) {
+            parameterSlot.set(id, parameters.length);
+            parameters.push(symbol);
+            info.set(parameterKey(parameters.length - 1), symbol);
+        }
+        return parameterSlot.get(id);
+    };
+    const stateLabel = (index) => `${recordOf[index].node.name}'s ${recordOf[index].state.symbol ?? recordOf[index].state.name}`;
+    // A part (a term, a residual part, a condition's part) in global symbols, negated when it says (globalOf).
+    const globalOf = (part) => {
+        const map = new Map();
+        for (const [key, symbol] of part.symbols) {
+            if (symbol.time !== undefined) map.set(key, timeKey);
+            else if (symbol.parameter) map.set(key, parameterKey(slotOf(symbol)));
+            else if (symbol.globalIndex !== undefined) {
+                map.set(key, stateKey(symbol.globalIndex));
+                if (!info.has(stateKey(symbol.globalIndex))) info.set(stateKey(symbol.globalIndex), { text: `snapshot[${symbol.globalIndex}]`, globalIndex: symbol.globalIndex, comment: symbol.comment, unit: symbol.unit });
+            }
+        }
+        if (!info.has(timeKey)) info.set(timeKey, { time: 'algebraic', comment: 'simulation time', unit: 's' }); // i18n-ignore: a comment in the exported code
+        const expression = renamed(compileExpression(part.mathJson), map);
+        return part.negate ? { op: 'Negate', args: [expression] } : expression;
+    };
+    const sortedKeys = (expression) => [...collectKeys(expression)].sort((left, right) => globalOrder(left, stateCount) - globalOrder(right, stateCount));
+    const statesRead = (expression) => sortedKeys(expression).map((key) => globalOrder(key, stateCount)).filter((index) => index < stateCount);
+    const readsInstant = (expression) => statesRead(expression).some((index) => algebraic.has(index) || held.has(index));
+    const refuse = (variant, values) => { throw new LocalizedError(`engine.issue.constraintNotDifferentiable.${variant}`, values); };
+    // A Rate state's equation (rateOf): the sum of the terms into it, node by node, in each node's order; null for zero.
+    const rateOf = (index) => {
+        if (rates.has(index)) return rates.get(index);
+        let rate = { expression: null };
+        rates.set(index, rate);
+        if (update.has(index)) return rate;
+        for (const plan of nodePlans) {
+            const provider = plan.nodeProvider;
+            for (const output of provider?.outputs ?? []) {
+                if (output.setsValue || output.residual || stateRecord.get(plan.node.states[output.localIndex].id).globalIndex !== index) continue;
+                rate = { refusal: 'program', owner: plan.node.name };
+                rates.set(index, rate);
+                return rate;
+            }
+            for (const task of plan.contributions) {
+                if (stateRecord.get(task.outputStateId).globalIndex !== index) continue;
+                if (task.implementation) {
+                    rate = { refusal: 'program', owner: task.programOwner?.text?.replace(/^node /, '') ?? plan.node.name };
+                    rates.set(index, rate);
+                    return rate;
+                }
+                if (task.patternLoop) throw new LocalizedError('codeExport.reducedArray', { state: stateLabel(index) });
+                rate.expression = plusNode(rate.expression, globalOf(task));
+            }
+        }
+        return rate;
+    };
+    // Differentiated until it reads an unknown, at most three times (differentiate): its levels, or null.
+    const differentiate = (equation, label) => {
+        const levels = [equation];
+        for (let order = 1; order <= 3; order += 1) {
+            const last = levels.at(-1);
+            let total = null;
+            for (const key of sortedKeys(last)) {
+                const index = globalOrder(key, stateCount);
+                if (index > stateCount) {
+                    if (info.get(key)?.schedule !== undefined) refuse('schedule', { equation: label });
+                    continue;
+                }
+                let partial;
+                try {
+                    partial = differentiateNode(last, key);
+                } catch {
+                    refuse('expression', { equation: label });
+                }
+                if (!partial) continue;
+                if (index === stateCount) {
+                    total = plusNode(total, partial);
+                    continue;
+                }
+                if (algebraic.has(index)) return null;
+                const rate = rateOf(index);
+                if (rate.refusal) refuse(rate.refusal, { equation: label, state: stateLabel(index), owner: rate.owner });
+                if (!rate.expression) continue;
+                total = plusNode(total, productNode(partial, rate.expression));
+            }
+            levels.push(total ? simplifiedNode(total) : { literal: 0 });
+            if (readsInstant(levels.at(-1))) return levels;
+        }
+        return null;
+    };
+    // A reduced equation's hidden levels kept (keep): each with its derivative by every state it reads, in their order.
+    const keep = (levels, label, state) => {
+        reduction ??= { hidden: [], equationLabels: [], equationStates: [], equationDifferentiations: [], index: 0 };
+        const equation = reduction.equationLabels.length;
+        reduction.equationLabels.push(label);
+        reduction.equationStates.push(state);
+        reduction.equationDifferentiations.push(levels.length - 1);
+        reduction.index = Math.max(reduction.index, levels.length);
+        for (let level = 0; level + 1 < levels.length; level += 1) {
+            const value = levels[level];
+            const byState = [];
+            for (const key of sortedKeys(value)) {
+                const index = globalOrder(key, stateCount);
+                if (index >= stateCount) continue;
+                const derivative = differentiateNode(value, key);
+                if (derivative) byState.push([index, simplifiedNode(derivative)]);
+            }
+            reduction.hidden.push({ value, byState, level, equation });
+        }
+    };
+    // The reduced equation as a part of its home node, kept on `outputStateId` (homeTask): its symbols the global ones it reads.
+    const homePart = (expression, plan, outputStateId, label) => {
+        const symbols = new Map(sortedKeys(expression).map((key) => [key, info.get(key)]));
+        return {
+            entityLabel: `${label}, reduced`, entity: null, outputStateId, outputLocalIndex: plan.localIndexByStateId.get(outputStateId), negate: false, symbols, // i18n-ignore: names the part in the exported code's comments
+            mathJson: mathJsonOfNode(expression), implementation: null, boundStateIds: statesRead(expression).map((index) => recordOf[index].state.id), algebraic: false,
+            stateBindings: [], outputUnit: '', programOwner: null, plan, editorTarget: null, arrayId: null, reduced: true
+        };
+    };
+    // The levels and the states each moves (finish): a level's constraints, and the Rate states it reads that no lower level reads.
+    const finish = () => {
+        if (!reduction) return null;
+        const levelCount = Math.max(0, ...reduction.hidden.map((hidden) => hidden.level + 1));
+        reduction.levelConstraints = Array.from({ length: levelCount }, () => []);
+        reduction.levelMoves = Array.from({ length: levelCount }, () => []);
+        reduction.hidden.forEach((hidden, index) => reduction.levelConstraints[hidden.level].push(index));
+        const lower = new Set();
+        for (let level = 0; level < levelCount; level += 1) {
+            const read = new Set();
+            for (const index of reduction.levelConstraints[level]) {
+                for (const [state] of reduction.hidden[index].byState) if (!algebraic.has(state) && !update.has(state) && !held.has(state)) read.add(state);
+            }
+            const sorted = [...read].sort((left, right) => left - right);
+            reduction.levelMoves[level] = sorted.filter((state) => !lower.has(state));
+            if (!reduction.levelMoves[level].length) reduction.levelMoves[level] = sorted;
+            for (const state of sorted) lower.add(state);
+        }
+        reduction.info = info;
+        reduction.stateCount = stateCount;
+        reduction.stateLabel = stateLabel;
+        return reduction;
+    };
+    return { globalOf, readsInstant, statesRead, differentiate, keep, homePart, finish, stateLabel, nodeOfState };
+}
+
+// The balances reaching no unknown reduced (reduceBalances), before the conditions are homed: each balance's parts replaced by the reduced
+// residual, kept on its state, at the end of its node's parts.
+function reduceBalances({ nodePlans, stateRecord, unknowns, foundIndexes, reducer }) {
+    for (const state of unknowns) {
+        if (foundIndexes.has(state)) continue;
+        const homeIndex = reducer.nodeOfState[state];
+        if (homeIndex === none) continue;
+        const plan = nodePlans[homeIndex];
+        const isHere = (part) => stateRecord.get(part.outputStateId).globalIndex === state;
+        let programPart = false;
+        let any = false;
+        let sum = null;
+        for (const part of plan.residualParts ?? []) {
+            if (!isHere(part)) continue;
+            any = true;
+            if (part.implementation) { programPart = true; continue; }
+            sum = plusNode(sum, reducer.globalOf(part));
+        }
+        if (!any || !sum || reducer.readsInstant(sum)) continue;
+        const label = reducer.stateLabel(state);
+        if (programPart) throw new LocalizedError('engine.issue.constraintNotDifferentiable.programPart', { equation: label });
+        if (!reducer.statesRead(sum).length) continue;
+        const levels = reducer.differentiate(sum, label);
+        if (!levels) continue;
+        reducer.keep(levels, label, state);
+        const stateId = [...stateRecord.values()].find((record) => record.globalIndex === state).state.id;
+        plan.residualParts = [...plan.residualParts.filter((part) => !isHere(part)), reducer.homePart(levels.at(-1), plan, stateId, label)];
     }
 }
 
@@ -170,12 +427,16 @@ function symbolsOfMathJson(expression, into = new Set()) {
 // derivatives (per entry of its matrix in order: row, column, the derivative's expression, the part's symbols, whether negated), timeTerms
 // (per row, the derivatives by the time: the reduced Jacobian's time column), outsideTerms (the derivatives by states outside the block,
 // for the reduced Jacobian: row, state, expression, symbols, negate), exactTime }.
-export function compileInstantSystem({ nodePlans, stateRecord, globalStateCount, unknownIds, foundIds, conditions, buildCondition, compileExpression }) {
+export function compileInstantSystem({ nodePlans, stateRecord, globalStateCount, unknownIds, foundIds, conditions, buildCondition, compileExpression, updateIndexes = [] }) {
     compileNode = compileExpression;
     const unknowns = sortedUnique([...unknownIds].map((stateId) => stateRecord.get(stateId)?.globalIndex).filter((index) => index !== undefined));
     if (!unknowns.length) return null;
     const foundIndexes = new Set([...foundIds].map((stateId) => stateRecord.get(stateId)?.globalIndex).filter((index) => index !== undefined));
-    if (foundIndexes.size || conditions.length) homeConditions({ nodePlans, stateRecord, unknowns, foundIndexes, conditions, build: buildCondition });
+    // Index reduction (stage 7): the balances reaching no unknown reduced, then the conditions as they are homed.
+    const reducer = createIndexReducer({ nodePlans, stateRecord, globalStateCount, unknowns, updateIndexes, compileExpression });
+    reduceBalances({ nodePlans, stateRecord, unknowns, foundIndexes, reducer });
+    if (foundIndexes.size || conditions.length) homeConditions({ nodePlans, stateRecord, unknowns, foundIndexes, conditions, build: buildCondition, reducer });
+    const reduction = reducer.finish();
     const entryOfState = new Array(globalStateCount).fill(none);
     unknowns.forEach((index, entry) => { entryOfState[index] = entry; });
     const count = unknowns.length;
@@ -249,7 +510,7 @@ export function compileInstantSystem({ nodePlans, stateRecord, globalStateCount,
         }
         if (local && owner !== none && !relationshipUpdates) nodeLocalBlocks[owner].push(blockIndex);
     });
-    return { unknowns, blocks, nodeLocalBlocks, nodeIndexOfState };
+    return { unknowns, blocks, nodeLocalBlocks, nodeIndexOfState, reduction };
 }
 
 // A part as the solves read it once events are located: its latched form (each comparison of a condition reading its latch, `latched`, set
@@ -940,3 +1201,629 @@ export function pythonInstantLines(model, settings, { rejects, emit, doubleLiter
         ''
     ];
 }
+
+// ---- Index reduction's projection written into a program (engine/src/indexReduction.cpp, stage 7) ----
+
+// Written once, after the Newton block (instantSolve.hpp), into a C++ program whose model was reduced: projectOntoHiddenConstraints,
+// levelCorrection and hiddenConstraintViolation as the engine works them out, the same statements in the same order, over a view of the
+// model's hidden constraints (HiddenView: the constraints at each level, the states each level moves, each constraint's states it is
+// differentiated by, its value and its derivatives as the program's own functions).
+export const cppHiddenProjection = `// Index reduction (docs/proposals/algebraicConstraints.md, Higher index: refuse first, then reduce): the hidden constraints the Rate states
+// are projected onto, level by level, each moving its states the least distance weighted by the instant system's scale rule
+// (engine/src/indexReduction.cpp, projectOntoHiddenConstraints).
+struct HiddenProjectionFailed : std::runtime_error { using std::runtime_error::runtime_error; };
+
+// std::pow called at run time, as the engine's evaluation calls it: a literal exponent 2 kept from the compiler, which would multiply instead
+// and round differently where the library's pow is not correctly rounded.
+inline double hiddenPow(double base, double exponent) {
+    volatile double kept = exponent;
+    return std::pow(base, kept);
+}
+
+template <typename Value, typename Derivative>
+struct HiddenView {
+    const std::vector<std::vector<std::size_t>>& levelConstraints;
+    const std::vector<std::vector<std::size_t>>& levelMoves;
+    const std::vector<std::vector<std::size_t>>& byState;
+    const char* const* levelNames;
+    std::size_t stateCount;
+    Value& value;
+    Derivative& derivative;
+};
+
+// One level's minimum-norm correction at \`states\`: dx = -W J^T (J W J^T)^-1 G over \`moves\` (W the weights squared). False when J W J^T is
+// singular. \`size\` receives the largest |dx| / scale.
+template <typename Hidden>
+bool hiddenLevelCorrection(Hidden& hidden, std::size_t level, const std::vector<std::size_t>& moves, const std::vector<double>& states, double time,
+                           const konjugate::integrators::InstantSettings& settings, std::vector<double>& correction, std::vector<double>& weights,
+                           double& size, bool absoluteOnly) {
+    constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+    const auto& constraints = hidden.levelConstraints[level];
+    const auto rows = constraints.size();
+    std::vector<std::size_t> columnOf(hidden.stateCount, none);
+    for (std::size_t column = 0; column < moves.size(); ++column) columnOf[moves[column]] = column;
+    weights.resize(moves.size());
+    std::vector<double> scales(moves.size());
+    for (std::size_t column = 0; column < moves.size(); ++column) {
+        scales[column] = konjugate::integrators::instantScale(settings, moves[column], states[moves[column]]);
+        const double weight = absoluteOnly ? konjugate::integrators::instantScale(settings, moves[column], 0.0) : scales[column];
+        weights[column] = weight * weight;
+    }
+    std::vector<double> jacobian(rows * moves.size(), 0.0);
+    std::vector<double> residual(rows);
+    for (std::size_t row = 0; row < rows; ++row) {
+        const auto constraint = constraints[row];
+        residual[row] = hidden.value(constraint, states, time);
+        const auto& byState = hidden.byState[constraint];
+        for (std::size_t at = 0; at < byState.size(); ++at) {
+            const auto column = columnOf[byState[at]];
+            if (column == none) continue;
+            jacobian[row * moves.size() + column] = hidden.derivative(constraint, at, states, time);
+        }
+    }
+    std::vector<konjugate::integrators::RowDerivative> matrix;
+    for (std::size_t a = 0; a < rows; ++a) {
+        for (std::size_t b = 0; b < rows; ++b) {
+            double sum = 0;
+            for (std::size_t column = 0; column < moves.size(); ++column) {
+                sum += jacobian[a * moves.size() + column] * weights[column] * jacobian[b * moves.size() + column];
+            }
+            if (sum != 0) matrix.push_back({a, b, sum});
+        }
+    }
+    // At the start, a constraint no state marked starts near reaches is left out; the start's check refuses it when it does not hold.
+    if (absoluteOnly) {
+        for (std::size_t row = 0; row < rows; ++row) {
+            bool reached = false;
+            for (std::size_t column = 0; column < moves.size() && !reached; ++column) reached = jacobian[row * moves.size() + column] != 0.0;
+            if (!reached) matrix.push_back({row, row, 1.0});
+        }
+    }
+    auto multipliers = residual;
+    if (!konjugate::integrators::solveInstantSystem(rows, matrix, multipliers, 1)) return false;
+    correction.assign(moves.size(), 0.0);
+    size = 0;
+    for (std::size_t column = 0; column < moves.size(); ++column) {
+        double sum = 0;
+        for (std::size_t row = 0; row < rows; ++row) sum += jacobian[row * moves.size() + column] * multipliers[row];
+        correction[column] = -weights[column] * sum;
+        if (!std::isfinite(correction[column])) return false;
+        size = std::max(size, std::abs(correction[column]) / scales[column]);
+    }
+    return true;
+}
+
+template <typename Hidden>
+std::vector<std::size_t> hiddenMovesAt(const Hidden& hidden, std::size_t level, const std::vector<unsigned char>* allowed) {
+    std::vector<std::size_t> moves;
+    for (const auto state : hidden.levelMoves[level]) if (!allowed || (state < allowed->size() && (*allowed)[state])) moves.push_back(state);
+    return moves;
+}
+
+template <typename Hidden>
+[[noreturn]] void hiddenProjectionFailed(const Hidden& hidden, std::size_t level, double time, bool singular) {
+    throw HiddenProjectionFailed("At t = " + std::to_string(time) + ", the states could not be moved back onto " + hidden.levelNames[level] +
+        (singular ? ": at this point the constraints do not decide which way to move them (a rod of zero length, or two that coincide)."
+                  : ": moving them the least distance did not settle.") + " Check the start values and the constraints' lengths.");
+}
+
+// \`states\` projected onto every hidden constraint, level by level; \`allowed\` (by state), when given, limits what may move (the start's
+// states marked starts near). Whether anything moved.
+template <typename Hidden>
+bool projectOntoHidden(Hidden& hidden, std::vector<double>& states, double time, const konjugate::integrators::InstantSettings& settings,
+                       const std::vector<unsigned char>* allowed = nullptr) {
+    const double threshold = konjugate::integrators::instantThreshold(settings);
+    bool moved = false;
+    std::vector<double> correction, weights;
+    for (std::size_t level = 0; level < hidden.levelConstraints.size(); ++level) {
+        const auto moves = hiddenMovesAt(hidden, level, allowed);
+        if (moves.empty()) continue;
+        bool levelMoved = false;
+        for (std::size_t iteration = 0;; ++iteration) {
+            double size = 0;
+            if (!hiddenLevelCorrection(hidden, level, moves, states, time, settings, correction, weights, size, allowed != nullptr)) {
+                hiddenProjectionFailed(hidden, level, time, true);
+            }
+            if (iteration == 0 && size <= threshold) break;
+            for (std::size_t column = 0; column < moves.size(); ++column) states[moves[column]] += correction[column];
+            levelMoved = true;
+            if (size <= threshold) break;
+            if (iteration + 1 >= 20) hiddenProjectionFailed(hidden, level, time, false);
+        }
+        if (levelMoved) moved = true;
+    }
+    return moved;
+}
+
+// The largest weighted violation of the hidden constraints at \`states\` (hiddenConstraintViolation).
+template <typename Hidden>
+double hiddenViolation(Hidden& hidden, const std::vector<double>& states, double time, const konjugate::integrators::InstantSettings& settings) {
+    double largest = 0;
+    std::vector<double> correction, weights;
+    for (std::size_t level = 0; level < hidden.levelConstraints.size(); ++level) {
+        const auto moves = hiddenMovesAt(hidden, level, nullptr);
+        if (moves.empty()) continue;
+        double size = 0;
+        if (!hiddenLevelCorrection(hidden, level, moves, states, time, settings, correction, weights, size, false)) return std::numeric_limits<double>::infinity();
+        largest = std::max(largest, size);
+    }
+    return largest;
+}
+
+// A fresh start on the hidden constraints (startOntoHiddenConstraints): left as it is when it meets them, else the states marked starts near
+// (\`startsNear\`, by state; empty when none is) moved the least distance that does; refused (\`refusal\`) when they cannot be.
+template <typename Hidden>
+void hiddenStart(Hidden& hidden, std::vector<double>& states, double time, const konjugate::integrators::InstantSettings& settings,
+                 const std::vector<unsigned char>& startsNear, const char* refusal) {
+    const double threshold = konjugate::integrators::instantThreshold(settings);
+    if (hiddenViolation(hidden, states, time, settings) <= threshold) return;
+    const auto before = states;
+    bool met = false;
+    if (!startsNear.empty()) {
+        try {
+            projectOntoHidden(hidden, states, time, settings, &startsNear);
+            met = hiddenViolation(hidden, states, time, settings) <= threshold;
+        } catch (const HiddenProjectionFailed&) {
+            met = false;
+        }
+    }
+    if (!met) {
+        states = before;
+        throw std::runtime_error(refusal);
+    }
+}
+`;
+
+// i18n-ignore-start: Python of the exported program, its messages in the program's own English
+export const pythonHiddenProjection = `class HiddenProjectionFailed(RuntimeError):
+    """The Rate states could not be moved back onto a level of the hidden constraints (index reduction)."""
+
+
+class HiddenView:
+    """A reduced model's hidden constraints: the constraints at each level, the states each level moves, each constraint's states it is
+    differentiated by, its value and its derivatives (the program's own functions), the levels' names for a failure."""
+
+    def __init__(self, level_constraints, level_moves, by_state, level_names, state_count, value, derivative):
+        self.level_constraints = level_constraints
+        self.level_moves = level_moves
+        self.by_state = by_state
+        self.level_names = level_names
+        self.state_count = state_count
+        self.value = value
+        self.derivative = derivative
+
+
+def hidden_level_correction(hidden, level, moves, states, time, settings, absolute_only):
+    """One level's minimum-norm correction at \`states\` (levelCorrection): (correction, weights, size), or None when J W J^T is singular."""
+    constraints = hidden.level_constraints[level]
+    rows = len(constraints)
+    width = len(moves)
+    column_of = {state: column for column, state in enumerate(moves)}
+    scales = [instant_scale(settings, state, states[state]) for state in moves]
+    weights = []
+    for column, state in enumerate(moves):
+        weight = instant_scale(settings, state, 0.0) if absolute_only else scales[column]
+        weights.append(weight * weight)
+    jacobian = [0.0] * (rows * width)
+    residual = [0.0] * rows
+    for row, constraint in enumerate(constraints):
+        residual[row] = hidden.value(constraint, states, time)
+        for at, state in enumerate(hidden.by_state[constraint]):
+            column = column_of.get(state)
+            if column is None:
+                continue
+            jacobian[row * width + column] = hidden.derivative(constraint, at, states, time)
+    matrix = []
+    for a in range(rows):
+        for b in range(rows):
+            total = 0.0
+            for column in range(width):
+                total += jacobian[a * width + column] * weights[column] * jacobian[b * width + column]
+            if total != 0:
+                matrix.append((a, b, total))
+    # At the start, a constraint no state marked starts near reaches is left out; the start's check refuses it when it does not hold.
+    if absolute_only:
+        for row in range(rows):
+            if not any(jacobian[row * width + column] != 0.0 for column in range(width)):
+                matrix.append((row, row, 1.0))
+    multipliers = list(residual)
+    if not solve_instant_system(rows, matrix, multipliers, 1):
+        return None
+    correction = [0.0] * width
+    size = 0.0
+    for column in range(width):
+        total = 0.0
+        for row in range(rows):
+            total += jacobian[row * width + column] * multipliers[row]
+        correction[column] = -weights[column] * total
+        if not math.isfinite(correction[column]):
+            return None
+        size = max(size, abs(correction[column]) / scales[column])
+    return correction, weights, size
+
+
+def hidden_moves_at(hidden, level, allowed):
+    return [state for state in hidden.level_moves[level] if allowed is None or (state < len(allowed) and allowed[state])]
+
+
+def hidden_projection_failed(hidden, level, time, singular):
+    why = (": at this point the constraints do not decide which way to move them (a rod of zero length, or two that coincide)." if singular
+           else ": moving them the least distance did not settle.")
+    raise HiddenProjectionFailed(f"At t = {time:f}, the states could not be moved back onto {hidden.level_names[level]}{why} Check the start values and the constraints' lengths.")
+
+
+def project_onto_hidden(hidden, states, time, settings, allowed=None):
+    """\`states\` projected onto every hidden constraint, level by level (projectOntoHiddenConstraints); whether anything moved."""
+    threshold = instant_threshold(settings)
+    moved = False
+    for level in range(len(hidden.level_constraints)):
+        moves = hidden_moves_at(hidden, level, allowed)
+        if not moves:
+            continue
+        iteration = 0
+        while True:
+            found = hidden_level_correction(hidden, level, moves, states, time, settings, allowed is not None)
+            if found is None:
+                hidden_projection_failed(hidden, level, time, True)
+            correction, _weights, size = found
+            if iteration == 0 and size <= threshold:
+                break
+            for column, state in enumerate(moves):
+                states[state] += correction[column]
+            moved = True
+            if size <= threshold:
+                break
+            if iteration + 1 >= 20:
+                hidden_projection_failed(hidden, level, time, False)
+            iteration += 1
+    return moved
+
+
+def hidden_violation(hidden, states, time, settings):
+    """The largest weighted violation of the hidden constraints at \`states\` (hiddenConstraintViolation)."""
+    largest = 0.0
+    for level in range(len(hidden.level_constraints)):
+        moves = hidden_moves_at(hidden, level, None)
+        if not moves:
+            continue
+        found = hidden_level_correction(hidden, level, moves, states, time, settings, False)
+        if found is None:
+            return math.inf
+        largest = max(largest, found[2])
+    return largest
+
+
+def hidden_start(hidden, states, time, settings, starts_near, refusal):
+    """A fresh start on the hidden constraints (startOntoHiddenConstraints): the states marked starts near moved, or the start refused."""
+    threshold = instant_threshold(settings)
+    if hidden_violation(hidden, states, time, settings) <= threshold:
+        return
+    before = list(states)
+    met = False
+    if starts_near:
+        try:
+            project_onto_hidden(hidden, states, time, settings, starts_near)
+            met = hidden_violation(hidden, states, time, settings) <= threshold
+        except HiddenProjectionFailed:
+            met = False
+    if not met:
+        states[:] = before
+        raise RuntimeError(refusal)
+`;
+// i18n-ignore-end
+
+// Names joined as the engine's messages join them: "a", "a and b", "a, b and c".
+function joinedNames(names) {
+    if (names.length <= 1) return names.join('');
+    return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`; // i18n-ignore: written into the exported program's own English messages, as the engine's stderr is
+}
+
+// What a reduced model's projection needs, worked out once: per level its constraints, the states it moves and its name (its equations',
+// the first three), each constraint's states it is differentiated by, which states start near, and the start's refusal.
+export function hiddenTables(model) {
+    const reduction = model.instant.reduction;
+    const levelNames = reduction.levelConstraints.map((constraints) => {
+        const labels = [];
+        for (const index of constraints) {
+            const label = reduction.equationLabels[reduction.hidden[index].equation];
+            if (!labels.includes(label)) labels.push(label);
+        }
+        return joinedNames(labels.slice(0, 3));
+    });
+    const startsNear = new Array(model.globalStateCount).fill(0);
+    let anyNear = false;
+    for (const record of model.stateRecord.values()) {
+        if (record.state.initialValueFixed === false) {
+            startsNear[record.globalIndex] = 1;
+            anyNear = true;
+        }
+    }
+    const labels = [];
+    for (const label of reduction.equationLabels) if (!labels.includes(label)) labels.push(label);
+    const read = [...new Set(reduction.levelMoves.flat())].sort((left, right) => left - right);
+    const readNames = read.map((index) => reduction.stateLabel(index));
+    const stateList = readNames.length <= 3 ? joinedNames(readNames) : `${readNames.slice(0, 3).join(', ')} and ${readNames.length - 3} ${readNames.length - 3 === 1 ? 'other' : 'others'}`;
+    const refusal = `The start values of ${stateList} do not meet ${joinedNames(labels.slice(0, 3))} and what follows from it in time (its rate and, for a position, its speed), and ${anyNear ? 'the states marked starts near cannot be moved to meet them' : 'none of them is marked starts near, so none may be moved'}. Change the start values, or mark the states that may move as starts near.`;
+    return { reduction, levelNames, startsNear: anyNear ? startsNear : [], refusal };
+}
+
+// A reduced model's hidden constraints in a C++ program's main (after the instant system's declarations), or as an FMU model's members
+// (`member`): the tables, each constraint's value and derivatives as functions of the states and the time, and
+//   instantProject(time, values)       the states projected onto the hidden constraints (whether any moved),
+//   instantProjectStart(time, values)  a fresh start moved onto them through its states marked starts near, or refused.
+export function cppHiddenLines(model, { emit, member = false }) {
+    const { reduction, levelNames, startsNear, refusal } = hiddenTables(model);
+    const indent = '    ';
+    const texts = instantSymbolTexts(reduction.info, 'cpp', 'values', 'time');
+    const list = (rows) => `{ ${rows.map((row) => `{ ${row.join(', ')} }`).join(', ')} }`;
+    const valueCases = reduction.hidden.flatMap((hidden, index) => [`${indent}        case ${index}: return ${emit(hidden.value, texts)};`]);
+    const derivativeCases = reduction.hidden.flatMap((hidden, index) => [
+        `${indent}        case ${index}:`,
+        `${indent}            switch (at) {`,
+        ...hidden.byState.map(([, derivative], at) => `${indent}                case ${at}: return ${emit(derivative, texts)};`),
+        `${indent}                default: return 0.0;`,
+        `${indent}            }`
+    ]);
+    const fn = (name, type, args, body) => (member
+        ? [`${indent}${type} ${name}(${args}) {`, ...body, `${indent}}`]
+        : [`${indent}const auto ${name} = [&](${args}) -> ${type} {`, ...body, `${indent}};`]);
+    const view = member ? [
+        `${indent}    auto value = [this](std::size_t constraint, const std::vector<double>& values, double time) { return hiddenValue(constraint, values, time); };`,
+        `${indent}    auto derivative = [this](std::size_t constraint, std::size_t at, const std::vector<double>& values, double time) { return hiddenDerivative(constraint, at, values, time); };`,
+        `${indent}    HiddenView<decltype(value), decltype(derivative)> hidden{hiddenLevelConstraints, hiddenLevelMoves, hiddenByState, hiddenLevelNames, ${model.globalStateCount}, value, derivative};`
+    ] : [];
+    return [
+        `${indent}// Index reduction: ${reduction.equationLabels.length} equation${reduction.equationLabels.length === 1 ? '' : 's'} differentiated until ${reduction.equationLabels.length === 1 ? 'it reaches' : 'they reach'} an unknown, the states projected onto the`,
+        `${indent}// ${reduction.hidden.length} hidden constraint${reduction.hidden.length === 1 ? '' : 's'} below, level by level, as the engine projects them.`,
+        `${indent}const std::vector<std::vector<std::size_t>> hiddenLevelConstraints = ${list(reduction.levelConstraints)};`,
+        `${indent}const std::vector<std::vector<std::size_t>> hiddenLevelMoves = ${list(reduction.levelMoves)};`,
+        `${indent}const std::vector<std::vector<std::size_t>> hiddenByState = ${list(reduction.hidden.map((hidden) => hidden.byState.map(([state]) => state)))};`,
+        `${indent}const char* const hiddenLevelNames[${levelNames.length}] = { ${levelNames.map(quoted).join(', ')} };`,
+        `${indent}const std::vector<unsigned char> hiddenStartsNear = { ${startsNear.join(', ')} };`,
+        ...fn('hiddenValue', 'double', 'std::size_t constraint, const std::vector<double>& values, double time', [
+            `${indent}    switch (constraint) {`,
+            ...valueCases,
+            `${indent}        default: return 0.0;`,
+            `${indent}    }`
+        ]),
+        ...fn('hiddenDerivative', 'double', 'std::size_t constraint, std::size_t at, const std::vector<double>& values, double time', [
+            `${indent}    switch (constraint) {`,
+            ...derivativeCases,
+            `${indent}        default: return 0.0;`,
+            `${indent}    }`
+        ]),
+        ...(member ? [
+            `${indent}bool instantProject(double time, std::vector<double>& values) {`,
+            ...view,
+            `${indent}    return projectOntoHidden(hidden, values, time, instantSettings);`,
+            `${indent}}`,
+            `${indent}double instantViolation(double time, const std::vector<double>& values) {`,
+            ...view,
+            `${indent}    return hiddenViolation(hidden, values, time, instantSettings);`,
+            `${indent}}`,
+            `${indent}void instantProjectStart(double time, std::vector<double>& values) {`,
+            ...view,
+            `${indent}    hiddenStart(hidden, values, time, instantSettings, hiddenStartsNear, ${quoted(refusal)});`,
+            `${indent}}`
+        ] : [
+            `${indent}HiddenView<decltype(hiddenValue), decltype(hiddenDerivative)> hidden{hiddenLevelConstraints, hiddenLevelMoves, hiddenByState, hiddenLevelNames, ${model.globalStateCount}, hiddenValue, hiddenDerivative};`,
+            `${indent}const auto instantProject = [&](double time, std::vector<double>& values) { return projectOntoHidden(hidden, values, time, instantSettings); };`,
+            `${indent}const auto instantProjectStart = [&](double time, std::vector<double>& values) { hiddenStart(hidden, values, time, instantSettings, hiddenStartsNear, ${quoted(refusal)}); };`
+        ])
+    ];
+}
+
+// The same in a Python program's run() (after the instant system's declarations): instant_project(time, values) and
+// instant_project_start(time, values).
+export function pythonHiddenLines(model, { emit }) {
+    const { reduction, levelNames, startsNear, refusal } = hiddenTables(model);
+    const indent = '    ';
+    const texts = instantSymbolTexts(reduction.info, 'python', 'values', 'time');
+    const list = (rows) => `[${rows.map((row) => `[${row.join(', ')}]`).join(', ')}]`;
+    // math raising where C++ gives an infinity or NaN: NaN, as C++ carries it into the projection's solve.
+    const guarded = (expression, at) => [`${at}try:`, `${at}    return ${emit(expression, texts)}`, `${at}except (OverflowError, ValueError):`, `${at}    return math.nan`];
+    return [
+        `${indent}# Index reduction: the states projected onto the ${reduction.hidden.length} hidden constraint${reduction.hidden.length === 1 ? '' : 's'} below, level by level, as the engine projects them.`,
+        `${indent}def hidden_value(constraint, values, time):`,
+        ...reduction.hidden.flatMap((hidden, index) => [`${indent}    ${index === 0 ? 'if' : 'elif'} constraint == ${index}:`, ...guarded(hidden.value, `${indent}        `)]),
+        `${indent}    return 0.0`,
+        '',
+        `${indent}def hidden_derivative(constraint, at, values, time):`,
+        ...reduction.hidden.flatMap((hidden, index) => [
+            `${indent}    ${index === 0 ? 'if' : 'elif'} constraint == ${index}:`,
+            ...(hidden.byState.length ? hidden.byState.flatMap(([, derivative], at) => [`${indent}        ${at === 0 ? 'if' : 'elif'} at == ${at}:`, ...guarded(derivative, `${indent}            `)]) : [`${indent}        pass`])
+        ]),
+        `${indent}    return 0.0`,
+        '',
+        `${indent}hidden = HiddenView(${list(reduction.levelConstraints)}, ${list(reduction.levelMoves)},`,
+        `${indent}                    ${list(reduction.hidden.map((hidden) => hidden.byState.map(([state]) => state)))},`,
+        `${indent}                    [${levelNames.map(quoted).join(', ')}], ${model.globalStateCount}, hidden_value, hidden_derivative)`,
+        `${indent}hidden_starts_near = [${startsNear.join(', ')}]`,
+        '',
+        `${indent}def instant_project(time, values):`,
+        `${indent}    return project_onto_hidden(hidden, values, time, instant_settings)`,
+        '',
+        `${indent}def instant_project_start(time, values):`,
+        `${indent}    hidden_start(hidden, values, time, instant_settings, hidden_starts_near, ${quoted(refusal)})`,
+        ''
+    ];
+}
+
+// ---- Settled Updates solved by Newton (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton; stage 6) ------------------
+// A ring of a settling node's own Update terms (numerics.settleRings "solve") found at once, as the engine's solveUpdateRing
+// (engine/src/executionPlan.cpp) finds it, line for line: its states u found by Newton's method on u - base - G(u) = 0 from the values the
+// ring starts from, the matrix I - dG/du by central differences of the terms reading each state (step cbrt(eps) max(|u|, 1)), solved by
+// instantSolve.hpp's solveInstantSystem (the engine's solveConstraintSystem), each correction halved while the residual does not fall (at
+// most ten times), converged when no state's last correction exceeds 1e-12 of max(1, |u|), at most 50 iterations or the ring's limit when
+// smaller. A ring that does not converge, or whose matrix is singular, keeps its last iterate, as the engine's does (said once on standard
+// error, where the engine says ringDidNotSettle). `put` writes an iterate into the states the terms read; `evaluate(step)` gives a term's value.
+
+export const cppUpdateRingSolver = `#include <cstdio>
+#include <set>
+#include <string>
+
+struct UpdateRingOutcome {
+    bool converged = false;
+    bool singular = false;
+};
+
+template <typename Put, typename Evaluate>
+UpdateRingOutcome solveUpdateRing(const std::vector<double>& base, std::vector<double>& values, const std::vector<std::size_t>& columns,
+                                  const std::vector<std::vector<std::size_t>>& readers, std::size_t limit, Put&& put, Evaluate&& evaluate) {
+    const std::size_t n = values.size();
+    // r = u - base - G(u), every term of the ring evaluated at \`at\`.
+    const auto residualAt = [&](const std::vector<double>& at, std::vector<double>& residual) {
+        put(at);
+        residual.assign(n, 0.0);
+        for (std::size_t step = 0; step < columns.size(); ++step) residual[columns[step]] -= evaluate(step);
+        for (std::size_t index = 0; index < n; ++index) residual[index] += at[index] - base[index];
+    };
+    const auto size = [&](const std::vector<double>& vector, const std::vector<double>& at) {
+        double largest = 0;
+        for (std::size_t index = 0; index < n; ++index) {
+            const double measured = std::abs(vector[index]) / std::max(1.0, std::abs(at[index]));
+            if (!(measured <= largest)) largest = measured;
+        }
+        return largest;
+    };
+    UpdateRingOutcome outcome;
+    std::vector<double> residual;
+    residualAt(values, residual);
+    bool converged = size(residual, values) == 0.0;
+    std::vector<konjugate::integrators::RowDerivative> entries;
+    std::vector<double> plus, trial, trialResidual;
+    for (std::size_t iteration = 0; iteration < limit && !converged; ++iteration) {
+        // I - dG/du, column by column through the terms reading that state.
+        entries.clear();
+        for (std::size_t row = 0; row < n; ++row) entries.push_back({row, row, 1.0});
+        for (std::size_t j = 0; j < n; ++j) {
+            const double step = std::cbrt(std::numeric_limits<double>::epsilon()) * std::max(std::abs(values[j]), 1.0);
+            plus.assign(readers[j].size(), 0.0);
+            for (const double sign : {1.0, -1.0}) {
+                auto at = values;
+                at[j] += sign * step;
+                put(at);
+                for (std::size_t reader = 0; reader < readers[j].size(); ++reader) plus[reader] += sign * evaluate(readers[j][reader]);
+            }
+            for (std::size_t reader = 0; reader < readers[j].size(); ++reader) entries.push_back({columns[readers[j][reader]], j, -plus[reader] / (2.0 * step)});
+        }
+        std::vector<double> correction(residual);
+        for (auto& entry : correction) entry = -entry;
+        if (!konjugate::integrators::solveInstantSystem(n, entries, correction, 1)) {
+            outcome.singular = true;
+            break;
+        }
+        // Shortened by halves while the residual does not fall (at most ten times).
+        const double before = size(residual, values);
+        double fraction = 1.0;
+        for (std::size_t halving = 0;; ++halving) {
+            trial = values;
+            for (std::size_t index = 0; index < n; ++index) trial[index] += fraction * correction[index];
+            residualAt(trial, trialResidual);
+            const double after = size(trialResidual, trial);
+            if ((std::isfinite(after) && after < before) || halving == 10) break;
+            fraction *= 0.5;
+        }
+        double largest = 0;
+        for (std::size_t index = 0; index < n; ++index) {
+            const double moved = std::abs(trial[index] - values[index]);
+            if (!(moved / std::max(1.0, std::abs(trial[index])) <= largest)) largest = moved / std::max(1.0, std::abs(trial[index]));
+        }
+        values = trial;
+        residual = trialResidual;
+        converged = largest <= 1e-12;
+    }
+    put(values);
+    outcome.converged = converged;
+    return outcome;
+}
+
+// Said once a ring in the run (wherever it is solved), as the engine says ringDidNotSettle: its values are its last iterate's.
+inline void updateRingNotSettled(const char* names, const UpdateRingOutcome& outcome) {
+    static std::set<std::string> said;
+    if (outcome.converged || !said.insert(names).second) return;
+    std::fprintf(stderr, "warning: the ring of Updates %s solved at once %s; its values are those of its last iterate.\\n", names,
+                 outcome.singular ? "has a singular matrix" : "did not settle");
+}
+`;
+
+export const pythonUpdateRingSolver = `def solve_update_ring(base, values, columns, readers, limit, put, evaluate):
+    """A ring of settling Updates solved at once (numerics.settleRings "solve"), as the engine's solveUpdateRing: (converged, singular)."""
+    n = len(values)
+
+    def residual_at(at):
+        put(at)
+        residual = [0.0] * n
+        for step in range(len(columns)):
+            residual[columns[step]] -= evaluate(step)
+        for index in range(n):
+            residual[index] += at[index] - base[index]
+        return residual
+
+    def size(vector, at):
+        largest = 0.0
+        for index in range(n):
+            measured = abs(vector[index]) / max(1.0, abs(at[index]))
+            if not (measured <= largest):
+                largest = measured
+        return largest
+
+    singular = False
+    residual = residual_at(values)
+    converged = size(residual, values) == 0.0
+    trial = list(values)
+    iteration = 0
+    while iteration < limit and not converged:
+        iteration += 1
+        entries = [(row, row, 1.0) for row in range(n)]
+        for j in range(n):
+            step = _UPDATE_RING_CBRT_EPSILON * max(abs(values[j]), 1.0)
+            plus = [0.0] * len(readers[j])
+            for sign in (1.0, -1.0):
+                at = list(values)
+                at[j] += sign * step
+                put(at)
+                for reader in range(len(readers[j])):
+                    plus[reader] += sign * evaluate(readers[j][reader])
+            for reader in range(len(readers[j])):
+                entries.append((columns[readers[j][reader]], j, -plus[reader] / (2.0 * step)))
+        correction = [-entry for entry in residual]
+        if not solve_instant_system(n, entries, correction, 1):
+            singular = True
+            break
+        before = size(residual, values)
+        fraction = 1.0
+        halving = 0
+        while True:
+            trial = list(values)
+            for index in range(n):
+                trial[index] += fraction * correction[index]
+            trial_residual = residual_at(trial)
+            after = size(trial_residual, trial)
+            if (math.isfinite(after) and after < before) or halving == 10:
+                break
+            fraction *= 0.5
+            halving += 1
+        largest = 0.0
+        for index in range(n):
+            moved = abs(trial[index] - values[index])
+            if not (moved / max(1.0, abs(trial[index])) <= largest):
+                largest = moved / max(1.0, abs(trial[index]))
+        values[:] = trial
+        residual = trial_residual
+        converged = largest <= 1e-12
+    put(values)
+    return converged, singular
+
+
+# cbrt(eps) as C++'s std::cbrt gives it (2^-52 is a power of two, so its cube root is 2^(-52/3) correctly rounded).
+_UPDATE_RING_CBRT_EPSILON = 6.0554544523933395e-06
+_update_rings_said = set()
+
+
+def update_ring_not_settled(ring, names, converged, singular):
+    if converged or ring in _update_rings_said:
+        return
+    _update_rings_said.add(ring)
+    print(f"warning: the ring of Updates {names} solved at once {'has a singular matrix' if singular else 'did not settle'}; its values are those of its last iterate.", file=sys.stderr)
+`;

@@ -184,6 +184,53 @@ export function nodeUpdates(node, explicit, subsystems = []) {
     return { updates, limit, setBy: decidedBy?.updates === 'settle' ? decidedBy : null, decidedBy };
 }
 
+// Rings of settling Updates solved at once by Newton (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton): a node or a
+// subsystem saying `numerics.settleRings: "solve"` (the canvas keeps a node's as `settleRings`), written only when chosen. Such a ring gives
+// other numbers on an engine that sweeps it, so a file with one says so in `requires`; v2.3.5 refuses the run, 1.x sweeps it.
+export const solvedSettlingRingsRequirement = 'solvedSettlingRings';
+
+// Whether a node (a document's or the canvas's) or a subsystem record says its rings are solved at once.
+export const solvesRings = (item) => (item?.settleRings ?? item?.numerics?.settleRings) === 'solve';
+
+// Whether a node's rings are solved at once, as the engine reads it: the node says so, or a settling subsystem whose settling reaches it
+// does (`setBy`, the innermost that does, when the node itself says nothing).
+export function nodeSolvesRings(node, subsystems = []) {
+    if (solvesRings(node)) return { solves: true, setBy: null };
+    const setBy = settlingSubsystems(node, subsystems).find(solvesRings) ?? null;
+    return { solves: Boolean(setBy), setBy };
+}
+
+// Whether anything present in the model asks for its rings to be solved at once: what `requires: ["solvedSettlingRings"]` follows.
+export function modelSolvesRings(nodes = [], subsystems = []) {
+    return (nodes ?? []).some((node) => node && !node.deleted && solvesRings(node)) || (subsystems ?? []).some((subsystem) => subsystem && !subsystem.deleted && solvesRings(subsystem));
+}
+
+// The ring of settling Updates holding `stateId` in a project document, solved at once ("Solve the ring at once", offered by ringDidNotSettle):
+// numerics.settleRings "solve" said on each of its nodes that does not solve its rings already, or, for a node that says nothing of its
+// Updates and settles because a subsystem around it does, on that subsystem. Mutates `document`; returns { document, nodes: [name],
+// subsystems: [id] } (the subsystems changed), or null when no ring holds the state.
+export function solveRingInDocument(document, stateId) {
+    const ring = updateRings(document).find((candidate) => candidate.states.includes(Number(stateId)));
+    if (!ring) return null;
+    const owners = new Map((document.nodes ?? []).flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), node])));
+    const explicit = saysKinds(document.nodes ?? []);
+    const subsystemRecords = document.subsystems ?? [];
+    const nodes = [...new Set(ring.states.map((id) => owners.get(id)).filter(Boolean))];
+    const subsystems = [];
+    for (const node of nodes) {
+        if (nodeSolvesRings(node, subsystemRecords).solves) continue;
+        const { setBy } = nodeUpdates(node, explicit, subsystemRecords);
+        const record = setBy ? subsystemRecords.find((subsystem) => subsystem.id === setBy.id) : null;
+        if (record) {
+            record.numerics = { ...(record.numerics ?? {}), settleRings: 'solve' };
+            subsystems.push(record.id);
+        } else {
+            node.numerics = { ...(node.numerics ?? {}), settleRings: 'solve' };
+        }
+    }
+    return { document, nodes: nodes.map(nodeName), subsystems };
+}
+
 // Whether a node's program says its values into Updates settle with the Updates around them (docs/proposals/updateTiming.md,
 // change 1): `implementation.updates: "settle"`, which only a program in the current format may say.
 export function programSettles(node) {

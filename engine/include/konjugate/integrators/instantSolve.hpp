@@ -241,6 +241,22 @@ double instantNorm(const Block& block, const InstantSettings& settings, const st
     return std::sqrt(sum / static_cast<double>(std::max<std::size_t>(1, values.size())));
 }
 
+// Whether a correction is of rounding size, unknown by unknown: each part of it within 1e-12 of its own unknown's value, or within the
+// stopping rule's own threshold of that unknown's scale (its absolute floor), so a small unknown beside a large one is never accepted
+// while it still moves by more than its own tolerance.
+template <typename Block>
+bool instantAtRounding(const Block& block, const InstantSettings& settings, const std::vector<double>& correction, const std::vector<double>& y,
+                       double threshold) {
+    for (std::size_t unknown = 0; unknown < correction.size(); ++unknown) {
+        const double size = std::abs(correction[unknown]);
+        if (!std::isfinite(size) || !std::isfinite(y[unknown])) return false;
+        if (size <= 1e-12 * std::abs(y[unknown])) continue;
+        if (size <= threshold * instantScale(settings, block.state(unknown), y[unknown])) continue;
+        return false;
+    }
+    return true;
+}
+
 // The size of an implicit block's residual: each row against its weight in the factorisation used (InstantKept::rowWeights), an explicit
 // row against its unknown's scale.
 template <typename Block>
@@ -317,7 +333,12 @@ void iterateInstantBlock(Block& block, const InstantSettings& settings, InstantS
             size = correct();
             if (accepted(size)) return done();
         }
-        if (tries >= limit) block.notConverged(r, tries, kind);
+        if (tries >= limit) {
+            // At the limit, a correction worked out at the iterate itself that is of the size rounding leaves in every unknown: the iterate
+            // is as close as the arithmetic reaches (a block whose rows grow far past its smallest unknowns' scale).
+            if (moved && freshAt && instantAtRounding(block, settings, correction, y, threshold)) return done();
+            block.notConverged(r, tries, kind);
+        }
         double step = 1.0;
         if (jump && size > threshold) {
             // A backtracking line search on the residual's norm, from a start or after a jump; a trial outside a part's domain (no number)

@@ -26,6 +26,7 @@ import { describeComponentDocument as describeInV2, placeComponentAsReleased as 
 import { allToAllFireflies, conductionGroup, diffusionArray, programArray } from './fixtures/relationshipArrayModels.mjs';
 import { largeModel } from '../benchmarks/largeModels/models.mjs';
 import { diodeClamp } from './engine/fixtures/algebraicModels.mjs';
+import { pendulum } from './engine/fixtures/reducedModels.mjs';
 import { relationshipConditionFromFields } from '../src/conditions.mjs';
 import { markAlgebraicStates } from '../src/algebraicStates.mjs';
 import { createLibraryCircuit } from './engine/fixtures/acausalLibrary.mjs';
@@ -15146,6 +15147,122 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#closeComponentLibraryPanel').click()`);
     });
 
+    await run('a node and a subsystem solve their rings at once from Numerics, undoably, and a swept ring that did not settle offers "Solve the ring at once", whose run says it solved the ring (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton)', async () => {
+        // Pump's flow = 3.9 head (1 - head) and Tank's head = flow, both settling: swept, the ring wanders and never settles.
+        const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
+        const update = (id, name, symbol) => ({ id, name, symbol, initialValue: 0.2, unit: '', kind: 'update' });
+        const edge = (id, name, [from, readId, symbol], [to, setId], mathJson) => ({ id, name, directionality: 'directed', source: { nodeId: from, stateId: readId }, target: { nodeId: to, stateId: setId }, parameters: [],
+            appearance: { color: '#888888', offset: 0 }, equationModel: { bindings: [{ symbol, kind: 'state', role: 'source', nodeId: from, stateId: readId }], outputs: [{ role: 'target', stateId: setId, mathJson, setsValue: true }] } });
+        const project = (inLoop = false) => ({
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [],
+            nodes: [
+                { id: 1, name: 'Pump', position: [-2, 0, 0], appearance, states: [update(11, 'Flow', 'flow')], sourceTerms: [], ...(inLoop ? { subsystemId: 8 } : { updates: 'settle' }) },
+                { id: 2, name: 'Tank', position: [2, 0, 0], appearance, states: [update(21, 'Head', 'head')], sourceTerms: [], ...(inLoop ? { subsystemId: 8 } : { updates: 'settle' }) }
+            ],
+            edges: [edge(5, 'Fill', [1, 11, 'flow'], [2, 21], 'flow'), edge(6, 'Back pressure', [2, 21, 'head'], [1, 11], ['Multiply', 3.9, 'head', ['Add', 1, ['Negate', 'head']]])],
+            ...(inLoop ? { subsystems: [{ id: 8, name: 'Loop', parentSubsystemId: null, position: [0, 0, 0], updates: 'settle' }] } : {})
+        });
+        const saved = () => evaluate(window, `window.__debugProject.serialize()`);
+        const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${pageLiteral(init)} })); })()`);
+        const undo = () => key({ key: 'z', metaKey: true, ctrlKey: true });
+        const tick = (selector) => evaluate(window, `(() => { const box = document.querySelector(${pageLiteral(selector)}); box.checked = !box.checked; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const tankLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Tank') && getComputedStyle(label.closest('.node-label-container')).display !== 'none')`;
+        const openTank = async () => {
+            await waitFor(window, `Boolean(${tankLabel})`, 'Tank\'s label was not on the canvas.');
+            await evaluate(window, `${tankLabel}.click()`);
+            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Tank'`, 'Tank\'s card did not open.');
+            await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="numerics"]').click()`);
+            await waitFor(window, `document.querySelector('#editNodeUpdates').offsetParent !== null`, 'The Numerics tab did not open.');
+        };
+        const runOnce = async () => {
+            await openRunDialog(window);
+            await evaluate(window, `(() => {
+                document.querySelector('#runTargetTime').value = '1';
+                document.querySelector('#runOnlineMode').checked = false;
+                document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true }));
+                document.querySelector('#startRun').click();
+            })()`);
+            await waitFor(window, `!window.__debugTour.blockers().simulationRunning && window.__debugTour.blockers().hasResult && window.__debugResults.completedTo() !== null`, 'The run did not complete.', 60000);
+        };
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project())}, 'Wander.kjt')`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await settle(window, 'validation');
+
+        // Tank settles: Numerics offers "Solve rings at once", unticked; ticked, the file says so and requires it; undo takes both back.
+        await openTank();
+        assert.equal(await evaluate(window, `document.querySelector('#editNodeSettleRingsField').hidden`), false, 'A settling node does not offer to solve its rings at once.');
+        assert.equal(await evaluate(window, `document.querySelector('#editNodeSettleRingsField span').textContent`), tr('cards.node.settleRings'));
+        assert.equal(await evaluate(window, `document.querySelector('#editNodeSettleRings').checked`), false);
+        await tick('#editNodeSettleRings');
+        await waitFor(window, `window.__debugProject.serialize().nodes.find((node) => node.id === 2).numerics?.settleRings === 'solve'`, 'Ticking did not write numerics.settleRings.');
+        let document_ = await saved();
+        assert.deepEqual(document_.requires ?? [], ['solvedSettlingRings'], 'Solving a ring at once is required of the reader.');
+        assert.equal(document_.nodes.find((node) => node.id === 1).numerics?.settleRings, undefined, 'Pump says nothing of it.');
+        assert.ok((await evaluate(window, `document.querySelector('#editNodeSettleRingsHint').textContent`)).includes(tr('cards.node.settleRingsOn')));
+        await settle(window, 'validation');
+        await undo();
+        await waitFor(window, `window.__debugProject.serialize().nodes.find((node) => node.id === 2).numerics?.settleRings === undefined`, 'Undo did not take the setting back.');
+        assert.equal((await saved()).requires, undefined, 'After undo nothing is required.');
+        // Once per step, a node has no ring to settle: the setting is not offered.
+        await openTank();
+        await evaluate(window, `(() => { const select = document.querySelector('#editNodeUpdates'); select.value = 'oncePerStep'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await waitFor(window, `document.querySelector('#editNodeSettleRingsField').hidden`, 'Once per step still offered to solve rings at once.');
+        await undo();
+        await settle(window, 'validation');
+
+        // Run swept: the ring did not settle, and its finding offers to solve it at once; that closes the result and says the numbers change.
+        await runOnce();
+        await waitFor(window, `!document.querySelector('#stabilitySummaryButton').hidden`, 'The ring that did not settle was not reported.', 15000);
+        await evaluate(window, `document.querySelector('#stabilitySummaryButton').click()`);
+        await waitFor(window, `!document.querySelector('#stabilityFindingsCard').classList.contains('hidden')`, 'The findings card did not open.');
+        const solve = `document.querySelector('#stabilityFindingsList [data-action="solveRing"]')`;
+        await waitFor(window, `Boolean(${solve})`, 'The ring\'s finding does not offer to solve it at once.');
+        assert.equal(await evaluate(window, `${solve}.textContent`), tr('canvas.ring.solve'));
+        assert.equal(await evaluate(window, `${solve}.title`), tr('canvas.ring.solveTitle'));
+        await evaluate(window, `${solve}.click()`);
+        await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Solving the ring with a result shown did not ask to close it.');
+        await evaluate(window, `document.querySelector('#confirmCloseResults').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes.every((node) => node.numerics?.settleRings === 'solve')`, 'The ring\'s nodes were not set to solve it at once.');
+        assert.deepEqual((await saved()).requires, ['solvedSettlingRings']);
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.ring.solveDoneClosed', { nodes: formatList(['Pump', 'Tank']), count: 2 }));
+
+        // Run again: no finding, and the execution summary says the ring was solved at once.
+        await runOnce();
+        assert.equal(await evaluate(window, `document.querySelector('#stabilitySummaryButton').hidden`), true, 'The solved ring was still reported as not settling.');
+        await evaluate(window, `document.querySelector('#executionSummaryButton').click()`);
+        await waitFor(window, `${trPatternIn('results.execution.solvedRings', { rings: 1, solves: ANY, tries: ANY }, { within: true })}.test(document.querySelector('#executionSummaryMethod').textContent)`,
+            `The execution summary did not say the ring was solved at once: ${await evaluate(window, `document.querySelector('#executionSummaryMethod').textContent`)}`, 10000);
+        await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
+        await evaluate(window, `document.querySelector('#closeResults').click()`);
+        await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing the results did not ask.');
+        await evaluate(window, `document.querySelector('#confirmCloseResults').click()`);
+        await waitFor(window, `!window.__debugTour.blockers().hasResult`, 'The results did not close.');
+
+        // In a settling subsystem, Loop's card offers the same; ticked, Loop says it, the file requires it, and Tank's card says Loop decides.
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project(true))}, 'Loop.kjt')`);
+        const proxy = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${pageLiteral(name)} && getComputedStyle(label.parentElement).display !== 'none')`;
+        await waitFor(window, `Boolean(${proxy('Loop')})`, 'The project did not load.');
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await clickElement(window, `${proxy('Loop')}.querySelector('strong')`);
+        await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === 'Loop'`, 'Loop\'s card did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('#subsystemEditorSettleRingsField').hidden`), false, 'A settling subsystem does not offer to solve rings at once.');
+        assert.equal(await evaluate(window, `document.querySelector('#subsystemEditorSettleRingsField span').textContent`), tr('cards.subsystem.settleRings'));
+        await tick('#subsystemEditorSettleRings');
+        await waitFor(window, `window.__debugProject.serialize().subsystems[0].numerics?.settleRings === 'solve'`, 'Ticking did not write Loop\'s numerics.settleRings.');
+        document_ = await saved();
+        assert.deepEqual(document_.requires, ['solvedSettlingRings'], 'A subsystem alone saying it requires it.');
+        assert.ok(document_.nodes.every((node) => node.numerics?.settleRings === undefined), 'The nodes say nothing of it themselves.');
+        await clickElement(window, `${proxy('Loop')}.querySelector('.subsystemOpen')`);
+        await waitFor(window, `!document.querySelector('#subsystemBreadcrumb').hidden`, 'Loop was not entered.');
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await openTank();
+        await waitFor(window, `!document.querySelector('#editNodeSettleRingsField').hidden && document.querySelector('#editNodeSettleRings').checked && document.querySelector('#editNodeSettleRings').disabled`, 'Tank\'s card does not show Loop solving its ring.');
+        assert.equal(await evaluate(window, `document.querySelector('#editNodeSettleRingsHint').textContent`), tr('cards.node.settleRingsBySubsystem', { subsystem: 'Loop' }));
+        await undo();
+        await waitFor(window, `window.__debugProject.serialize().subsystems[0].numerics?.settleRings === undefined && window.__debugProject.serialize().requires === undefined`, 'Undo did not take Loop\'s setting back.');
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+    });
+
     await run('what is read a step late is marked under the equation and on the state\'s line, and a ring is shown on the canvas from its warning (docs/proposals/updateTiming.md, change 4)', async () => {
         // First's a = t settles; Second's b = a is worked out once per step, so it reads a a step back. Pump and Tank settle in a ring.
         const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
@@ -17074,6 +17191,73 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#conditionOwnerList .conditionOwnerChoice[data-owner-kind="relationship"]').click()`);
         await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && Boolean(document.querySelector('#edgeConditions .conditionForm'))`, 'Choosing the rod did not open its card at the form.');
         await evaluate(window, `document.querySelector('#edgeConditions .conditionFormCancel').click()`);
+    });
+
+    await run('a pendulum\'s rod, on positions alone, is said to be kept by differentiating it; a start off it stops the run in words, and its speed marked starts near is moved, said in the run summary (docs/proposals/algebraicConstraints.md, Higher index and Consistent initialisation)', async () => {
+        // Bob swings on a rod x² + y² = 1, started at (1, 0) with an x speed of 0.5 m/s, which the rod does not allow.
+        // Bob alone: the fixture's pendulum in its angle beside it is for the engine's checks.
+        const project = pendulum({ start: { vx: 0.5 } });
+        project.nodes = project.nodes.filter((node) => node.name === 'Bob');
+        await loadProject(project, 1);
+        await settle(window, 'validation', 'The pendulum\'s validation');
+        // The model check notes, in the person's language, that the rod is kept by differentiating it, and finds nothing wrong.
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine'`, 'The engine did not check the pendulum.', 15000);
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#validationIssues .validationIssue')].map((issue) => issue.dataset.code)`), ['constraintIndexReduced'], 'The pendulum has findings.');
+        assert.match(await evaluate(window, `document.querySelector('#validationIssues .validationIssue').textContent`), trPattern('engine.issue.constraintIndexReduced', { equations: ANY, equationsCount: 1, index: 3 }, { within: true }));
+        const label = `document.querySelector('.node-label-container[data-node="1"] .objectLabel')`;
+        await clickElement(window, label);
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Bob'`, 'Bob\'s card did not open.');
+        // The rod's line says it is kept by differentiating it in time, finding the tension, and raises no issue.
+        const rod = `document.querySelector('#nodeConditions .conditionLine[data-condition-id="41"]')`;
+        await waitFor(window, `Boolean(${rod}) && ${rod}.classList.contains('differentiated')`, 'The rod is not marked kept by differentiating it.');
+        assert.equal(await evaluate(window, `${rod}.querySelector('.conditionMoves').textContent`), tr('cards.conditions.differentiated', { times: 2, index: 3, states: 'Tension', count: 1 }));
+        assert.equal(await evaluate(window, `${rod}.querySelector('.conditionIssue').textContent`), '', 'The rod raises an issue.');
+        // The Conditions list says it beside its name.
+        await evaluate(window, `document.querySelector('#conditionsButton').click()`);
+        await waitFor(window, `!document.querySelector('#conditionsPanel').hidden && Boolean(document.querySelector('.conditionsPanelRow'))`, 'The Conditions list did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('.conditionsPanelRow .conditionDifferentiated')?.textContent ?? null`), ` · ${tr('toolstrip.conditionsPanel.differentiated', { index: 3 })}`);
+        await evaluate(window, `document.querySelector('#closeConditionsPanel').click()`);
+
+        const runOnce = async () => {
+            await openRunDialog(window);
+            await evaluate(window, `(() => {
+                document.querySelector('#runTargetTime').value = '1';
+                document.querySelector('#runOnlineMode').checked = false;
+                document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true }));
+                document.querySelector('#startRun').click();
+            })()`);
+        };
+        // Nothing starts near: the run stops, saying so in the person's language.
+        await runOnce();
+        await waitFor(window, `!document.querySelector('#runFailurePanel').hidden`, 'The reason the run stopped was not shown.', 60000);
+        assert.match(await evaluate(window, `document.querySelector('#runFailureTitle').textContent`), trPattern('engine.failure.constraintStartInconsistent', { states: ANY, equations: ANY, startsNear: 'false' }, { within: true }));
+
+        // X velocity marked starts near: written as initialValueFixed false, undoable.
+        await clickElement(window, label);
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Bob'`, 'Bob\'s card did not open again.');
+        const near = `document.querySelector('#nodeEditorStates .editorStateRow[data-state-id="13"] [data-starts-near]')`;
+        await waitFor(window, `Boolean(${near})`, 'X velocity has no starts near.');
+        assert.equal(await evaluate(window, `${near}.closest('label').textContent.trim()`), tr('cards.node.state.startsNear'));
+        assert.equal(await evaluate(window, `Boolean(document.querySelector('#nodeEditorStates .editorStateRow[data-state-id="15"] [data-starts-near]'))`), false, 'A found state offers starts near.');
+        await evaluate(window, `(() => { const box = ${near}; box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[0].states.find((state) => state.id === 13).initialValueFixed === false`, 'Starts near was not written.');
+        assert.ok((await evaluate(window, `window.__debugProject.serialize()`)).nodes[0].states.filter((state) => state.id !== 13).every((state) => !('initialValueFixed' in state)), 'Other states say nothing.');
+
+        // Run: it completes, and the summary says the rod was kept by differentiating it and how far the start moved.
+        await runOnce();
+        await waitFor(window, `!window.__debugTour.blockers().simulationRunning && window.__debugTour.blockers().hasResult && window.__debugResults.completedTo() !== null`, 'The run did not complete.', 60000);
+        await evaluate(window, `document.querySelector('#executionSummaryButton').click()`);
+        const summary = `document.querySelector('#executionSummaryMethod').textContent`;
+        await waitFor(window, `${trPatternIn('results.execution.reduced', { equations: 1, index: 3, hidden: 2, projections: ANY, tries: ANY }, { within: true })}.test(${summary})`,
+            `The summary did not say the rod was differentiated: ${await evaluate(window, summary)}`, 10000);
+        const moved = tr('results.execution.startMovedBy', { state: 'Bob · X velocity', by: `${(-0.5).toLocaleString('en', { signDisplay: 'always' })} m/s` });
+        assert.match(await evaluate(window, summary), trPattern('results.execution.startAdjusted', { count: 1, moves: ANY }, { within: true }));
+        if (interactionLanguage === 'en') assert.ok((await evaluate(window, summary)).includes(moved), `The summary did not say how far X velocity moved: ${await evaluate(window, summary)}`);
+        await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
+        await evaluate(window, `document.querySelector('#closeResults').click()`);
+        await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing the results did not ask.');
+        await evaluate(window, `document.querySelector('#confirmCloseResults').click()`);
+        await waitFor(window, `!window.__debugTour.blockers().hasResult`, 'The results did not close.');
     });
 
     await run('a project with algebraic states opened from the system and saved where it is keeps its kinds, requirement and sentinel, the same at every save', async () => {

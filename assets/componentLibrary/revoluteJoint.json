@@ -1,0 +1,39 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "revoluteJoint",
+    "kind": "edge",
+    "name": "Revolute joint",
+    "domains": [
+        "mechanical"
+    ],
+    "description": "A pin joint in a plane: it holds two points together at every instant, the target's X and Y equal to the source's, and lets them turn freely about it. It adds nothing to either point's equations; its two conditions, X of the target = X of the source and Y of the target = Y of the source, hold at every instant. Connect it from a point whose position is set (a fixed pivot) to one whose X and Y are found, and the conditions pick them; or between two points that move by their own velocities (two bodies' ends), and Konjugate differentiates the conditions in time and keeps them at every step (index 3). Then the joint needs its force: add found Joint force X and Joint force Y states to one of the points and a relationship on each point's velocities adding that force (on one point) and taking it away (on the other), as the Cartesian Pendulum and Slider Crank examples do with their rods, and the forces are found so that the points stay together.",
+    "color": "#c4915d",
+    "ports": {
+        "source": [
+            "x",
+            "y"
+        ],
+        "target": [
+            "x",
+            "y"
+        ]
+    },
+    "output": {
+        "role": "target",
+        "state": "x"
+    },
+    "latex": "",
+    "parameters": [],
+    "conditions": [
+        {
+            "name": "joint x",
+            "left": "\\mathrm{targetX}",
+            "right": "\\mathrm{sourceX}"
+        },
+        {
+            "name": "joint y",
+            "left": "\\mathrm{targetY}",
+            "right": "\\mathrm{sourceY}"
+        }
+    ]
+}

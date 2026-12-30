@@ -1,0 +1,22 @@
+{
+    "title": "Incompressible pump suction",
+    "summary": "The pump suction line with its artificial compressibility taken out (examples/pumpSuctionIncompressible.kjt): continuity among three inertial pipes held as balances on their flows, index 2, reduced by Konjugate; flows, pressures and NPSH readouts against SciPy Radau on the index-1 form and against OpenModelica's own index reduction, under Adaptive and Stiff.",
+    "run": { "globalTimeStep": 0.01, "targetTime": 20, "outputInterval": 0.02 },
+    "variants": [
+        { "method": "dormandPrince54", "tolerance": { "relative": 1e-9, "absolute": 1e-9 } },
+        { "method": "rodas5p", "tolerance": { "relative": 1e-9, "absolute": 1e-9 } }
+    ],
+    "timing": [],
+    "thresholds": {
+        "flowsAdaptive": { "max": 3e-11 },
+        "pressuresAdaptive": { "max": 5e-10 },
+        "readoutsAdaptive": { "max": 3e-9 },
+        "continuityAdaptive": { "max": 1e-12 },
+        "flowsStiff": { "max": 5e-11 },
+        "pressuresStiff": { "max": 6e-10 },
+        "readoutsStiff": { "max": 3e-9 },
+        "continuityStiff": { "max": 5e-11 },
+        "openModelicaAgainstRadau": { "max": 2e-7 },
+        "openModelicaAdaptive": { "max": 5e-7 }
+    }
+}

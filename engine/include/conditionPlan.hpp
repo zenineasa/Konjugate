@@ -22,6 +22,8 @@
 
 namespace konjugate {
 
+class IndexReducer;
+
 // A condition as its owner holds it, copied while the owner is compiled (a relationship array's member is made for the call).
 struct PendingCondition {
     EntityId id = 0;
@@ -50,7 +52,8 @@ using ConditionTaskBuilder = std::function<ContributionTask(const PendingConditi
 // Checks the structure of the found states and conditions by owner (throws ConstraintStructureError: foundStateHasParts,
 // conditionMovesNothing, foundStateUnmoved, conditionsTooFew, conditionsTooMany) and keeps each condition's residual on a found state
 // (plan.residualTasks, plan.conditionLabels). `plan.constraintStates` holds every found and balance state; `found` the found states' ids.
+// With `reducer`, a condition reaching no found state is differentiated until it does (index reduction, stage 7) instead of refused.
 void planConditions(ExecutionPlan& plan, const std::vector<PendingCondition>& conditions, const std::unordered_set<EntityId>& found,
-                    const ConditionTaskBuilder& build);
+                    const ConditionTaskBuilder& build, IndexReducer* reducer = nullptr);
 
 }

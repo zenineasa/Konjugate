@@ -19,6 +19,7 @@
 #include "executionPlan.hpp"
 #include "eventLocation.hpp"
 #include "instantSystem.hpp"
+#include "indexReduction.hpp"
 #include "wholeModelIntegration.hpp"
 
 #include <cstddef>
@@ -181,6 +182,11 @@ public:
     // their sensitivities from what they read (stage 4), so a sample, an Update and the next step read them as they are.
     void stageValuesMoved(double time, const StateValues& states, const EntityValues& liveParameterValues,
                           const std::vector<ParameterSchedule>& activeSchedules);
+    // The states the run projected onto hidden constraints at `time` (index reduction, stage 7; `levels` as projectOntoHiddenConstraints
+    // applied them, `states` where they ended): each level's moved rows S <- S - W J^T (J W J^T)^-1 (J S + G_p), the projection's own
+    // tangent at a point on the constraints (exact to first order in what it moved).
+    void projected(double time, const StateValues& states, const std::vector<ProjectionLevel>& levels, const EntityValues& liveParameterValues,
+                   const std::vector<ParameterSchedule>& activeSchedules);
     // Whether any parameter followed moves the state (plan index): an FMU's event that jumps it ends the sensitivities.
     bool moves(std::size_t state) const;
     // The run takes BDF in the mass-matrix form (docs/proposals/algebraicConstraints.md, stage 8): the algebraic states are the method's own,
@@ -332,8 +338,10 @@ private:
     void compileUpdateTerms();
     // One update step's derivative along `moved` (dx/dp by plan index), its symbols read from `read` at `time`, added into `out` (one
     // entry per parameter).
+    // With `columns` other than the parameters' count, `moved` has that many columns per state and the tuned parameters move nothing: a ring's
+    // derivatives by its own states (a ring of settling Updates solved by Newton, by the implicit function theorem).
     void updateStepTangent(std::size_t stepIndex, const StateValues& read, const std::vector<double>& moved, double time, const EntityValues& liveParameterValues,
-                           const std::vector<ParameterSchedule>& activeSchedules, double* out);
+                           const std::vector<ParameterSchedule>& activeSchedules, double* out, std::size_t columns = static_cast<std::size_t>(-1));
     // BDF: the sensitivities' table of backward differences (rows as the method's, each [position * parameters + parameter]).
     std::vector<std::vector<double>> bdfTable_;
     // The instant system (stage 4): the plan's, or null; per block, its implicit rows' derivatives by the tuned parameters (equation parts

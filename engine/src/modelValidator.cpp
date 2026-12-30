@@ -2,6 +2,7 @@
 
 #include "modelValidator.hpp"
 #include "instantSystem.hpp"
+#include "indexReduction.hpp"
 #include "conditionPlan.hpp"
 #include "relationshipArrays.hpp"
 #include "executionPlan.hpp"
@@ -1369,6 +1370,12 @@ ValidationResult validateModel(const ModelSource& source) {
                     add(result, "nodeUpdatesInvalid", "error", "A node's updatesLimit is a positive whole number of sweeps.", "node", id, "numerics").arguments.variant("limit");
                 }
             }
+            // Whether a ring of its settling Updates is solved at once by Newton (docs/proposals/algebraicConstraints.md, Settled Updates
+            // solved by Newton): "solve", or absent for swept.
+            const auto settleRings = value(node, "numerics.settleRings");
+            if (!settleRings.empty() && settleRings != "solve") {
+                add(result, "nodeUpdatesInvalid", "error", "A node's numerics.settleRings is solve, or absent for rings swept.", "node", id, "numerics").arguments.variant("settleRings");
+            }
         } else {
             disabledNodeIds.insert(id);
         }
@@ -2599,7 +2606,7 @@ ValidationResult validateModel(const ModelSource& source) {
         } catch (const ConstraintStructureError& error) {
             add(result, error.code(), "error", error.what(), "model", "").arguments = error.arguments();
         } catch (const CodedError& error) {
-            if (error.code() == "algebraicStateSet" || error.code() == "resetOnAlgebraicState") {
+            if (error.code() == "algebraicStateSet" || error.code() == "resetOnAlgebraicState" || error.code() == "constraintNotDifferentiable") {
                 add(result, error.code(), "error", error.what(), "model", "").arguments = error.arguments();
             } else {
                 // A model that cannot be compiled for a reason with a code of its own: that code, as the variant, and its values.
@@ -2612,6 +2619,22 @@ ValidationResult validateModel(const ModelSource& source) {
         }
     }
     // A block of more than a few hundred algebraic states solved together (docs/proposals/algebraicConstraints.md): said, as information.
+    // Equations differentiated in time to be kept (index reduction, stage 7): said, as information, with how often and what is then held.
+    if (compiledPlan && compiledPlan->indexReduction) {
+        const auto& reduction = *compiledPlan->indexReduction;
+        std::vector<std::string> labels;
+        for (const auto& label : reduction.equationLabels) if (std::find(labels.begin(), labels.end(), label) == labels.end()) labels.push_back(label);
+        std::string names;
+        for (std::size_t index = 0; index < labels.size() && index < 3; ++index) {
+            names += (index ? (index + 1 == std::min<std::size_t>(labels.size(), 3) ? " and " : ", ") : "") + labels[index];
+        }
+        if (labels.size() > 3) names += " and " + std::to_string(labels.size() - 3) + (labels.size() == 4 ? " other" : " others");
+        auto& issue = add(result, "constraintIndexReduced", "note", names + (labels.size() == 1 ? " holds" : " hold") + " only values that change through "
+            "their rates (index " + std::to_string(reduction.index) + "), so " + (labels.size() == 1 ? "it is" : "they are") + " differentiated in time "
+            "until a value found at every instant keeps " + (labels.size() == 1 ? "it" : "them") + ", and the states are moved back onto " +
+            (labels.size() == 1 ? "it" : "them") + " after every step.", "model", "");
+        issue.arguments.text("equations", names).number("equationsCount", static_cast<double>(labels.size())).number("index", static_cast<double>(reduction.index));
+    }
     if (compiledPlan) {
         for (auto& [message, arguments] : largeConstraintBlocks(*compiledPlan, 300)) add(result, "constraintBlockLarge", "note", message, "model", "").arguments = std::move(arguments);
     }
@@ -2774,12 +2797,19 @@ ValidationResult validateModel(const ModelSource& source) {
                     if (firstState.empty()) firstState = stateId;
                     note(names, label(stateId));
                 }
-                auto& issue = add(result, "updatesRing", "warning", "These values are set from each other in a ring: " + list(names) + ". Their nodes "
-                    "settle within the step, so each step the ring is worked out again and again until it settles, up to " +
-                    std::to_string(group.limit) + " times. If it has no settled value the run carries on and says so. To have the ring "
-                    "go round once a step instead, let its nodes update once per step.", "node", owner(firstState), "numerics");
+                // A ring solved at once by Newton (numerics.settleRings "solve") is said as such: found together each step, not swept.
+                auto& issue = group.solve
+                    ? add(result, "updatesRing", "warning", "These values are set from each other in a ring: " + list(names) + ". Their nodes "
+                        "solve the ring at once, so each step they are found together by Newton's method, up to " +
+                        std::to_string(std::min<std::size_t>(group.limit, 50)) + " tries. If they cannot be found the run carries on and says so.",
+                        "node", owner(firstState), "numerics")
+                    : add(result, "updatesRing", "warning", "These values are set from each other in a ring: " + list(names) + ". Their nodes "
+                        "settle within the step, so each step the ring is worked out again and again until it settles, up to " +
+                        std::to_string(group.limit) + " times. If it has no settled value the run carries on and says so. To have the ring "
+                        "go round once a step instead, let its nodes update once per step.", "node", owner(firstState), "numerics");
                 listArguments(issue.arguments, "states", names);
-                issue.arguments.number("limit", static_cast<double>(group.limit));
+                issue.arguments.number("limit", static_cast<double>(group.solve ? std::min<std::size_t>(group.limit, 50) : group.limit));
+                if (group.solve) issue.arguments.variant("solved");
             }
             addNodeProgramRings(result, *compiledPlan, nodesById, fmuNodeIds, label, list);
             // A program that settles gives other numbers on an engine from before it could, which refuses the file only when the file
@@ -2802,6 +2832,28 @@ ValidationResult validateModel(const ModelSource& source) {
                         "step, but the file does not list \"settlingNodePrograms\" in its requires, so a Konjugate from before it was added would run "
                         "the file with other numbers instead of refusing it. Saving the model here adds it.", "node", firstNode, "numerics");
                     listArguments(issue.arguments, "nodes", names);
+                }
+            }
+            // A ring solved at once (numerics.settleRings "solve") gives other numbers on an engine that sweeps it: the file says
+            // "solvedSettlingRings" so one that does not know it refuses the file (v2.3.5 at the run; 1.x reads no requires and sweeps).
+            const bool saysSolved = required && std::any_of(required->begin(), required->end(),
+                [](const auto& entry) { return entry.second.template get_value<std::string>() == "solvedSettlingRings"; });
+            if (!saysSolved) {
+                std::vector<NamedPart> names;
+                std::string firstNode;
+                for (const auto& node : compiledPlan->nodes) {
+                    if (!node.settleRingsSolve) continue;
+                    const auto nodeId = std::to_string(node.nodeId);
+                    if (firstNode.empty()) firstNode = nodeId;
+                    const auto found = nodesById.find(nodeId);
+                    names.push_back({"node", nodeId, found == nodesById.end() ? std::string("A node") : found->second.name});
+                }
+                if (!names.empty()) {
+                    auto& issue = add(result, "requiresMissing", "warning", list(names) + " solve" + (names.size() == 1 ? "s" : "") + " its rings "
+                        "of Updates at once, but the file does not list \"solvedSettlingRings\" in its requires, so a Konjugate from before it was "
+                        "added would sweep them, with other numbers, instead of refusing the file. Saving the model here adds it.", "node", firstNode, "numerics");
+                    listArguments(issue.arguments, "nodes", names);
+                    issue.arguments.variant("solvedSettlingRings");
                 }
             }
         } catch (const std::exception&) {

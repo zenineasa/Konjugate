@@ -349,5 +349,6 @@
     "sspExport.problem.konjugatePart": "A FMU que o Konjugate compila: {problem}",
     "sspExport.problem.needs2": "O SSP 1.0 não comporta {names}.",
     "sspExport.problem.scheduledBinding": "{name} é definido por {parameter}, um parâmetro que muda ao longo da simulação; um SSP só pode lhe dar um valor. Defina-o a partir de um estado.",
-    "sspExport.problem.twoTransforms": "{name} é definido por meio de duas conversões seguidas, o que uma conexão SSP não consegue representar."
+    "sspExport.problem.twoTransforms": "{name} é definido por meio de duas conversões seguidas, o que uma conexão SSP não consegue representar.",
+    "sspExport.reducedAcrossComponents": "{equation} contém apenas valores que mudam por meio de suas taxas de variação, então a execução mantém sobre ela os estados que ela lê movendo-os juntos, mas eles estão distribuídos entre {components}: cada um seria sua própria FMU, e nenhuma FMU pode mover os estados de outra. Exporte sem “Componentes como FMUs próprias”, ou com “Incluir o projeto do Konjugate”, para mantê-la dentro de uma FMU."
 }

@@ -3,7 +3,7 @@
 import { stripComponents } from './components.mjs';
 import { t } from './i18n.mjs';
 import { subsystemFromDocument } from './modelCodec.mjs';
-import { nodeUpdates, settlingSubsystems } from './ratesAndUpdates.mjs';
+import { nodeSolvesRings, nodeUpdates, settlingSubsystems, solvesRings } from './ratesAndUpdates.mjs';
 
 // A subsystem's boundary is not stored: which relationships cross it is derived from the current edges and node membership
 // whenever it is needed (see subsystemBoundaryCrossings). A document written before that may still carry a `ports` array on
@@ -176,6 +176,14 @@ export function executionProjectDocument(document) {
             if (updates !== 'settle' || !settlingSubsystems(node, flattened.subsystems).length) return;
             node.updates = 'settle';
             if (limit !== 1000 || node.updatesLimit !== undefined) node.updatesLimit = limit;
+        });
+    }
+    // A subsystem solving its rings at once (numerics.settleRings, docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton) says
+    // it for every node its settling reaches, as the engine reads subsystems (engine/src/executionPlan.cpp): the flat graph keeps it on them.
+    if ((flattened.subsystems ?? []).some(solvesRings)) {
+        flattened.nodes.forEach((node) => {
+            if (solvesRings(node) || !nodeSolvesRings(node, flattened.subsystems).solves) return;
+            node.numerics = { ...(node.numerics ?? {}), settleRings: 'solve' };
         });
     }
     delete flattened.subsystems;

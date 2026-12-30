@@ -349,5 +349,6 @@
     "sspExport.problem.konjugatePart": "Konjugate 构建的 FMU：{problem}",
     "sspExport.problem.needs2": "SSP 1.0 无法容纳 {names}。",
     "sspExport.problem.scheduledBinding": "{name} 由参数 {parameter} 设置，而该参数在仿真过程中会变化；SSP 只能给它一个值。请改为从状态设置它。",
-    "sspExport.problem.twoTransforms": "{name} 经过两次连续的转换设置，而 SSP 连接无法表达这一点。"
+    "sspExport.problem.twoTransforms": "{name} 经过两次连续的转换设置，而 SSP 连接无法表达这一点。",
+    "sspExport.reducedAcrossComponents": "{equation} 只含有通过其变化率而变化的值，因此运行时会把它读取的状态一起移动以保持在其上，但这些状态分布在 {components} 中：每个都会成为单独的 FMU，而任何 FMU 都无法移动另一个 FMU 的状态。请在不勾选“将组件导出为各自的 FMU”或勾选“包含 Konjugate 项目”的情况下导出，使其保留在一个 FMU 内。"
 }

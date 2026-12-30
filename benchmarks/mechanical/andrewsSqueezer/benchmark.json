@@ -1,0 +1,22 @@
+{
+    "title": "Andrews' squeezing mechanism",
+    "summary": "Hairer and Wanner's index 3 stress case as the IVP Test Set writes it (examples/andrewsSqueezer.kjt): seven bodies in their angles, six loop closures held as conditions on the angles and reduced by Konjugate, against the test set's reference at 0.03 s under Adaptive, Stiff and Runge–Kutta 4.",
+    "run": { "globalTimeStep": 0.0001, "targetTime": 0.03, "outputInterval": 0.0001 },
+    "variants": [
+        { "method": "dormandPrince54", "tolerance": { "relative": 1e-10, "absolute": 1e-10 } },
+        { "method": "rodas5p", "tolerance": { "relative": 1e-10, "absolute": 1e-10 } },
+        { "method": "rungeKutta4", "globalTimeStep": 0.000001 }
+    ],
+    "timing": [],
+    "thresholds": {
+        "digitsAdaptive": { "min": 9.2 },
+        "ratesAdaptive": { "max": 1.5e-7 },
+        "closureAdaptive": { "max": 2e-13 },
+        "digitsStiff": { "min": 8.9 },
+        "ratesStiff": { "max": 2.5e-7 },
+        "closureStiff": { "max": 2e-13 },
+        "digitsRungeKutta4": { "min": 8.2 },
+        "ratesRungeKutta4": { "max": 6e-7 },
+        "closureRungeKutta4": { "max": 4e-12 }
+    }
+}

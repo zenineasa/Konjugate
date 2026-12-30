@@ -27,7 +27,7 @@ const nodeDocumentKeys = new Set([
     'id', 'name', 'shortName', 'type', 'description', 'subsystemId', 'enabled', 'numerics', 'position', 'rotation', 'scale',
     'states', 'sourceTerms', 'resets', 'conditions', 'implementation', 'appearance', 'updates', 'updatesLimit'
 ]);
-const stateDocumentKeys = new Set(['id', 'name', 'symbol', 'initialValue', 'unit', 'tuning', 'kind', 'numerics', 'source']);
+const stateDocumentKeys = new Set(['id', 'name', 'symbol', 'initialValue', 'unit', 'tuning', 'kind', 'initialValueFixed', 'numerics', 'source']);
 const relationshipDocumentKeys = new Set([
     'id', 'arrayId', 'groupId', 'name', 'description', 'source', 'target', 'directionality', 'enabled', 'equation', 'equationModel',
     'implementation', 'parameters', 'resets', 'conditions', 'appearance'
@@ -65,6 +65,9 @@ export function nodeFromDocument(node, context, { subsystemId } = {}) {
         enabled: node.enabled !== false,
         substepsPerGlobalStep: Math.max(1, Math.min(10000, Number(node.numerics?.substepsPerGlobalStep) || 1)),
         integration: ['semiImplicit', 'verlet'].includes(node.numerics?.integration) ? node.numerics.integration : 'explicit',
+        // A ring of its settling Updates solved at once by Newton (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton),
+        // when the file says it; absent, rings are swept.
+        ...(node.numerics?.settleRings !== undefined ? { settleRings: node.numerics.settleRings } : {}),
         // How its Updates are worked out (docs/proposals/ratesAndUpdates.md), as the file says it: absent means once per step
         // in a file that says its states' kinds, and settling in one that does not.
         ...(node.updates !== undefined ? { updates: node.updates } : {}),
@@ -93,6 +96,9 @@ export function nodeFromDocument(node, context, { subsystemId } = {}) {
             ...(state.tuning ? { tuning: structuredClone(state.tuning) } : {}),
             // Rate or Update, when the file says it.
             ...(state.kind !== undefined ? { kind: state.kind } : {}),
+            // A Rate state the start may move onto the constraints differentiated in time ("starts near", docs/proposals/algebraicConstraints.md,
+            // Consistent initialisation): kept only when the file says false, its value otherwise (absent: fixed).
+            ...(state.initialValueFixed !== undefined ? { initialValueFixed: state.initialValueFixed } : {}),
             // Its own numerics (an absolute tolerance for the adaptive method), when the file says any.
             ...(state.numerics !== undefined ? { numerics: structuredClone(state.numerics) } : {}),
             // Where its initial value was taken from (docs/proposals/assistantDocuments.md), shown on its card as a parameter's is.
@@ -116,7 +122,12 @@ export function nodeToDocument(definition, context) {
         ...(definition.subsystemId === null ? {} : { subsystemId: definition.subsystemId }),
         enabled: definition.enabled !== false,
         // integration is written only when it is not the default, so other models save exactly as before.
-        numerics: { substepsPerGlobalStep: definition.substepsPerGlobalStep, ...(['semiImplicit', 'verlet'].includes(definition.integration) ? { integration: definition.integration } : {}) },
+        // settleRings likewise, only when chosen (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton).
+        numerics: {
+            substepsPerGlobalStep: definition.substepsPerGlobalStep,
+            ...(['semiImplicit', 'verlet'].includes(definition.integration) ? { integration: definition.integration } : {}),
+            ...(definition.settleRings !== undefined ? { settleRings: definition.settleRings } : {})
+        },
         position,
         // Omitted when at the identity value, like subsystemId above -- keeps a node that was never rotated or scaled
         // serializing exactly as it did before these fields existed, rather than growing every node's JSON with inert
@@ -137,6 +148,8 @@ export function nodeToDocument(definition, context) {
             // A tunable initial value: a fitting target with bounds, as for a parameter.
             ...(state.tuning ? { tuning: structuredClone(state.tuning) } : {}),
             ...(state.kind !== undefined ? { kind: state.kind } : {}),
+            // Written only when false: absent means fixed (stage 7's starts near).
+            ...(state.initialValueFixed !== undefined ? { initialValueFixed: state.initialValueFixed } : {}),
             // Written only while it holds something (docs/proposals/integrators.md: a state's absolute tolerance, only when set).
             ...(state.numerics && Object.keys(state.numerics).length ? { numerics: structuredClone(state.numerics) } : {})
         })),
@@ -245,7 +258,7 @@ export function relationshipToDocument(definition, context) {
 // crossing inside the subsystem, as `{ edgeId, position }` entries: a list naming the edge in an `...Id` field, so that
 // copying renumbers it as it does any reference (docs/designPrinciples.md). A subsystem without it lays its terminals out
 // itself. `ports`, written by earlier versions, is read past and not kept: the boundary is derived (subsystemBoundaryCrossings).
-const subsystemDocumentKeys = new Set(['id', 'name', 'parentSubsystemId', 'position', 'terminalPositions', 'ports', 'definitionId', 'parameterValues', 'definitionKey', 'updates', 'updatesLimit']);
+const subsystemDocumentKeys = new Set(['id', 'name', 'parentSubsystemId', 'position', 'terminalPositions', 'ports', 'definitionId', 'parameterValues', 'definitionKey', 'updates', 'updatesLimit', 'numerics']);
 
 const isPoint = (value) => Array.isArray(value) && value.length === 3 && value.every((item) => Number.isFinite(Number(item)));
 
@@ -267,6 +280,9 @@ export function subsystemFromDocument(subsystem) {
         // Its nodes' Updates settled within the step (docs/proposals/ratesAndUpdates.md, over a subsystem), as a node's are.
         ...(subsystem.updates !== undefined ? { updates: subsystem.updates } : {}),
         ...(subsystem.updatesLimit !== undefined ? { updatesLimit: subsystem.updatesLimit } : {}),
+        // Its numerics: `settleRings: "solve"`, its settling nodes' rings solved at once (docs/proposals/algebraicConstraints.md, Settled Updates
+        // solved by Newton), written only when chosen.
+        ...(subsystem.numerics !== undefined ? { numerics: structuredClone(subsystem.numerics) } : {}),
         deleted: false,
         ...unknownFields(subsystem, subsystemDocumentKeys)
     };
@@ -289,6 +305,7 @@ export function subsystemToDocument(definition, { position = definition.position
         ...(definition.parameterValues?.length ? { parameterValues: structuredClone(definition.parameterValues) } : {}),
         ...(definition.definitionKey != null ? { definitionKey: definition.definitionKey } : {}),
         ...(definition.updates !== undefined ? { updates: definition.updates } : {}),
-        ...(definition.updatesLimit !== undefined ? { updatesLimit: definition.updatesLimit } : {})
+        ...(definition.updatesLimit !== undefined ? { updatesLimit: definition.updatesLimit } : {}),
+        ...(definition.numerics && Object.keys(definition.numerics).length ? { numerics: structuredClone(definition.numerics) } : {})
     };
 }

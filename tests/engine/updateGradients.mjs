@@ -14,7 +14,8 @@
 //     the step resolves it (16 Runge–Kutta 4 steps a global step, Dormand–Prince 5(4) at 1e-9): the jump is the continuous one, which the
 //     discrete map approaches as the step shrinks (at the 1 ms step, Runge–Kutta 4 is 1.7e-4 away);
 //   - Lorenz-96 (examples/papers/lorenz96Ring.kjt): forty Updates that settle within the step in dependency order, under Dormand–Prince
-//     5(4), its forcing and a starting value tuned, within 1e-5; and a ring of two Updates that settle together, differenced, saying so;
+//     5(4), its forcing and a starting value tuned, within 1e-5; and a ring of two Updates that settle together, differenced, saying so,
+//     and the same ring solved at once by Newton (numerics.settleRings "solve"), exact, linear and nonlinear, within 1e-6;
 //   - and SLSQP fitting the room's three parameters with exact gradients, against every component differenced: fewer simulations, the
 //     same loss.
 //
@@ -134,6 +135,17 @@ for (const [method, tolerance, steps, within] of [[null, null, null, 1e-5], ['bd
     }, engineOptions);
     assert.equal(check.kind, 'differences', `Ring of Updates: ${check.kind}.`);
     assert.equal(check.reason, 'updateRing');
+    // The same ring solved at once by Newton (numerics.settleRings "solve", docs/proposals/algebraicConstraints.md, stage 6): exact, by the
+    // implicit function theorem through the ring; and a nonlinear ring (a = c cos(b) + 0.2, b = a / 2) likewise.
+    project.requires = ['solvedSettlingRings'];
+    project.nodes[0].numerics = { settleRings: 'solve' };
+    const objective = { expression: 'final(level)', direction: 'minimise', targetTime: 0.1, timeStep: 0.01, variables: [{ name: 'level', kind: 'state', id: 4 }] };
+    const solved = await checkGradientWithEngine(JSON.stringify(project), '', { objective, points: [[1], [1.7]] }, engineOptions);
+    compared += checkPoints('Ring of Updates solved at once', solved, 1e-6);
+    project.nodes[0].sourceTerms[0].expressionModel.mathJson = ['Add', ['Multiply', 'c', ['Cos', 'b']], 0.2];
+    const nonlinear = await checkGradientWithEngine(JSON.stringify(project), '', { objective, points: [[0.8], [1.6]] }, engineOptions);
+    compared += checkPoints('Nonlinear ring of Updates solved at once', nonlinear, 1e-6);
+    lines.push('Rings of Updates solved at once by Newton: exact through the ring by the implicit function theorem, linear and nonlinear, within 1e-6.');
 }
 
 // A fit of the room by SLSQP with exact gradients, against every component differenced.

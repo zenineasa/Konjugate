@@ -349,5 +349,6 @@
     "sspExport.problem.konjugatePart": "Die FMU, die Konjugate erstellt: {problem}",
     "sspExport.problem.needs2": "SSP 1.0 kann {names} nicht aufnehmen.",
     "sspExport.problem.scheduledBinding": "{name} wird von {parameter} gesetzt, der sich während der Simulation ändert; eine SSP kann nur einen Wert angeben. Setzen Sie den Eingang stattdessen aus einem Zustand.",
-    "sspExport.problem.twoTransforms": "{name} wird über zwei Umrechnungen hintereinander gesetzt, die eine SSP-Verbindung nicht abbilden kann."
+    "sspExport.problem.twoTransforms": "{name} wird über zwei Umrechnungen hintereinander gesetzt, die eine SSP-Verbindung nicht abbilden kann.",
+    "sspExport.reducedAcrossComponents": "{equation} enthält nur Werte, die sich über ihre Änderungsraten ändern, also hält der Lauf die Zustände, die sie liest, auf ihr, indem er sie gemeinsam verschiebt, doch sie liegen über {components} verteilt: Jede wäre eine eigene FMU, und keine FMU kann die Zustände einer anderen verschieben. Exportieren Sie ohne „Komponenten als eigene FMUs“ oder mit „Konjugate-Projekt einschließen“, damit sie in einer FMU bleibt."
 }

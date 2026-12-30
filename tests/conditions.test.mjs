@@ -118,7 +118,8 @@ test('a file with a found state or a condition says it needs algebraic states, a
     assert.equal(plain.edges.some((edge) => edge.sentinel !== undefined), false);
     // What an export refuses names the found state.
     assert.deepEqual(firstAlgebraicState(document), { node: 'Pin C', state: 'X position' });
-    assert.throws(() => generateStandaloneProgram(marked, 'cpp'), (error) => error.key === 'codeExport.constraints');
+    // An export refuses it as the engine does: two found states, one condition.
+    assert.throws(() => generateStandaloneProgram(marked, 'cpp'), (error) => error.key === 'engine.issue.conditionsTooFew' && error.values.nodes === 'Pin C' && error.values.found === 2 && error.values.conditions === 1);
 });
 
 test('conditions and found states group and count as the engine\'s plan does: too few, too many, matched', () => {

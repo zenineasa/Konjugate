@@ -32,15 +32,17 @@ import {
     buildModel, collectProviders, compileExpressionNode, cppExactJacobianTerms, cppFittedStartLines, cppNoinlineDefinition, cppOperators,
     cppProgramInstantLines, cppProgramStartLines, cppScheduleLines, cppStageLambdas, cppSwitchingLines, cppWholeModelUpdateLines,
     cppWholeResetLines, doubleLiteral, emitExpression, exactJacobianOf, hasResets, hasWholeCrossings, hasWholeResets, integratedFlags,
-    jacobianLayoutOf, latchConditions, programEntries, programRuntimeCpp, refuseAlgebraicStates, refuseFmuNodes, shareProgramInstances, stageReadsOf, switchingCount,
-    symbolTexts, updateStateIndexes, withAsInterpretedDefinition, pythonStringContents
+    jacobianLayoutOf, latchConditions, programEntries, programRuntimeCpp, refuseFmuNodes, shareProgramInstances, stageReadsOf, switchingCount,
+    symbolTexts, updateStateIndexes, withAsInterpretedDefinition, pythonStringContents, cppInstantJumpLines, instantProgramEmitter
 } from './codeExport.mjs';
+import { cppChainSolveLines, cppInstantBlockView, cppInstantLines, instantSettingsOf, instantSymbolTexts } from './constraintExport.mjs';
+import { toleranceOf } from './integrationMethods.mjs';
 import {
     allSymbolOwners, arrayColumnMembers, assignInterfaceValueReferences, assignValueReferences, cppSettleBlocks, linkedSharedParameters,
     rewriteInterfaceParameterSymbols, rewriteParameterSymbols, storageOf
 } from './fmiCodeGen.mjs';
 import { differentiateNode } from './expressionDerivative.mjs';
-import { eventsCpp, resetsCpp, stepScratchCpp } from './integratorSources.mjs';
+import { eventsCpp, instantSolveCpp, linearSolveCpp, resetsCpp, stepScratchCpp } from './integratorSources.mjs';
 import { LocalizedError } from './i18n.mjs';
 import { fittedForExport } from './fittedLowering.mjs';
 import { programSdkCpp } from './programSdkSources.mjs';
@@ -149,6 +151,32 @@ function inputJacobianOf(model, layout, inputs) {
 // older format makes it unknown (the description then names none, which means every one).
 function derivativeDependencies(model, stageReads, integrated, stateVariables, inputs) {
     const dependencies = new Map();
+    // Beside algebraic states, the inputs each one is found from: those its block's parts read, and those of the blocks before it whose
+    // unknowns they read (a parameter input read only through an algebraic state is a dependency of the derivative reading that state).
+    const instantInputs = new Map();
+    if (model.instant) {
+        const instant = new Set(model.instant.unknowns);
+        for (const block of model.instant.blocks) {
+            const found = new Set();
+            for (const part of block.rowParts.flat()) {
+                for (const symbols of [part.symbols, part.latched?.symbols]) {
+                    for (const symbol of symbols?.values() ?? []) {
+                        const input = inputOfSymbol(symbol, inputs);
+                        if (input >= 0) found.add(input);
+                        if (symbol?.globalIndex !== undefined && instant.has(symbol.globalIndex)) for (const earlier of instantInputs.get(symbol.globalIndex) ?? []) found.add(earlier);
+                    }
+                }
+            }
+            for (const unknown of block.unknowns) instantInputs.set(unknown, found);
+        }
+    }
+    const addReads = (entry, symbols) => {
+        for (const symbol of symbols.values()) {
+            const input = inputOfSymbol(symbol, inputs);
+            if (input >= 0) entry.inputs.add(input);
+            if (symbol?.globalIndex !== undefined) for (const through of instantInputs.get(symbol.globalIndex) ?? []) entry.inputs.add(through);
+        }
+    };
     for (const plan of model.nodePlans) {
         for (const contribution of plan.contributions) {
             const global = model.stateRecord.get(plan.node.states[contribution.outputLocalIndex].id).globalIndex;
@@ -159,20 +187,13 @@ function derivativeDependencies(model, stageReads, integrated, stateVariables, i
                 entry.unknown = true;
                 continue;
             }
-            for (const symbol of contribution.symbols.values()) {
-                const input = inputOfSymbol(symbol, inputs);
-                if (input >= 0) entry.inputs.add(input);
-            }
+            addReads(entry, contribution.symbols);
         }
         const task = plan.nodeProvider?.program ? plan.nodeProvider : null;
         for (const output of task?.outputs ?? []) {
             if (output.setsValue || !integrated[output.globalIndex]) continue;
             if (!dependencies.has(output.globalIndex)) dependencies.set(output.globalIndex, { states: new Set(), inputs: new Set(), unknown: false });
-            const entry = dependencies.get(output.globalIndex);
-            for (const symbol of task.symbols.values()) {
-                const input = inputOfSymbol(symbol, inputs);
-                if (input >= 0) entry.inputs.add(input);
-            }
+            addReads(dependencies.get(output.globalIndex), task.symbols);
         }
     }
     const result = [];
@@ -203,7 +224,6 @@ function derivativeDependencies(model, stageReads, integrated, stateVariables, i
 export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = null, rounding = 'engine' } = {}) {
     const { document } = fittedForExport(sourceDocument, 'cpp');
     refuseFmuNodes(document);
-    refuseAlgebraicStates(document, 'fmiExport.constraints');
     resetArrayLoopNames();
     if (fmuInterface?.problems?.length) throw new LocalizedError('fmiExport.interfaceProblems', { problems: fmuInterface.problems.join(' ') });
     const linkedSharedParameter = linkedSharedParameters(document);
@@ -241,8 +261,10 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
     void allSymbolOwners;
     const integrated = integratedFlags(model);
     // Integrated states change continuously; every other state (an Update, a state nothing sets) changes only at events.
+    // An algebraic or found state is worked out from the continuous states at every instant: continuous too, though no state of the host's.
+    const unknownSet = new Set(model.instant?.unknowns ?? []);
     stateVariables = stateVariables.map((variable, index) => ({
-        ...variable, variability: variable.causality === 'input' || integrated[index] ? 'continuous' : 'discrete'
+        ...variable, variability: variable.causality === 'input' || integrated[index] || unknownSet.has(index) ? 'continuous' : 'discrete'
     }));
     const inputVariables = stateVariables.filter((variable) => variable.causality === 'input');
     const stateIndex = new Map(stateVariables.map((variable, index) => [variable.stateId, index]));
@@ -255,6 +277,8 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
 
     // Conditions latched, resets and crossings: the event indicators (rewrites the equations to read the latches, so before the stages).
     const functions = latchConditions(model);
+    // Algebraic and found states (docs/proposals/algebraicConstraints.md, Model Exchange FMU export): solved inside the model before every
+    // derivative, output and Jacobian; what is not written beside them refused by name, as code export refuses it.
     const indicatorCount = switchingCount(functions);
     const located = indicatorCount > 0;
     const resets = hasWholeResets(functions);
@@ -267,7 +291,14 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
     const inputs = knownInputs(stateVariables, parameterVariables);
     const exactJacobian = continuous.length ? exactJacobianOf(model, stageReads, undefined) : null;
     const inputJacobian = inputJacobianOf(model, layout, inputs);
-    const providesDirectionalDerivatives = Boolean(exactJacobian && exactJacobian.exactColumn.every(Boolean) && inputJacobian.exact);
+    // An input an algebraic state's part reads moves the state with it, a derivative no term gives: then none is declared.
+    const instantReadsInput = Boolean(model.instant?.blocks.some((block) => block.allTerms.some((term) => [...term.symbols.values()].some((symbol) => inputOfSymbol(symbol, inputs) >= 0))
+        || block.rowParts.flat().some((part) => [...part.symbols.values()].some((symbol) => inputOfSymbol(symbol, inputs) >= 0))));
+    // Directional derivatives only where every column is exact (the reduced Jacobian through each block's implicit function theorem).
+    // An algebraic or found state is an output: its directional derivatives are its chain's (dz/dx by the implicit function theorem), so every
+    // chain must be exact too.
+    const instantChainsExact = !model.instant || (exactJacobian?.chains ?? []).every((chain) => chain.exact);
+    const providesDirectionalDerivatives = Boolean(exactJacobian && exactJacobian.exactColumn.every(Boolean) && inputJacobian.exact && !instantReadsInput && instantChainsExact);
     const dependencies = derivativeDependencies(model, stageReads, integrated, stateVariables, inputs);
 
     let providerIndex = 0;
@@ -280,6 +311,8 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         return `namespace ${namespaceName} {\n${source}\n}\n`;
     });
     shareProgramInstances(model, providerInfo);
+    const instantMembers = model.instant ? cppInstantLines(model, instantSettingsOf(model, null, runConfiguration, { errorControlled: false, tolerance: toleranceOf(runConfiguration) }),
+        { rejects: true, retryAsJump: true, rejection, emit: (node, texts) => emitExpression(node, texts, cppOperators), doubleLiteral, member: true, programs: instantProgramEmitter(model, providerInfo, 'cpp') }) : [];
 
     // Time events: a global step's end where anything happens there (an Update set, a program's clock or Update value), and a schedule's
     // corners. A model with neither has no time event.
@@ -295,7 +328,15 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
     const patternSetup = (model.patternArrays ?? []).length ? patternArraySetupLines(model, functions, 'cpp', '        ', {
         needsPairsFn: (arr) => arr.resets.length > 0 || arr.hasTwoEndedSwitching, doubleLiteral, pythonStringContents
     }) : [];
-    const switchingLines = located ? cppSwitchingLines(model, functions) : [];
+    // Beside algebraic states, with events located: the conditions read from the states with the algebraic states found (the switching
+    // lines' switchingValues), their latches the residual's parts with conditions read (instantLatched: the conditions read here while act
+    // runs, the latches kept between calls otherwise; none before the run's start has read them, as the engine's start solve reads none),
+    // and the solves after a jump, each kept (instantKeepAt) so the FMU state carries the point the next solve starts from.
+    const instantLocated = Boolean(model.instant) && located;
+    const instantLatchedMember = instantLocated && model.instant.blocks.some((block) => block.latched);
+    const switchingLines = located ? cppSwitchingLines(model, functions).map((line) => (line === '    instantLatched = &switching.latches;'
+        ? '    instantLatched = switchingKept_ ? &switching.latches : nullptr;' : line)) : [];
+    const instantJumpLines = instantLocated ? cppInstantJumpLines(model).map((line) => line.replaceAll('instantAccept(', 'instantKeepAt(')) : [];
     const resetLines = resets ? cppWholeResetLines(model, functions) : [];
     const stageLambdas = cppStageLambdas(model, providerInfo, rejection);
     const nodeCalls = model.nodePlans.map((_plan, nodeIndex) => `stageNode${nodeIndex}();`);
@@ -353,13 +394,38 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
     // input a host set in Event Mode, a held schedule's corner) is no crossing, as the engine reads a jump: then the conditions are read
     // without recording, and the resets apply as at a global step's instant.
     const flipLines = located ? [
+        ...(instantLocated ? ['            bool landed = false;'] : []),
         '            if (jumped) {',
         '                switching.relatch(time_, state_);',
         '            } else {',
         '                const std::vector<double> before = switching.latches;',
-        '                switching.relatch(time_, state_);',
+        // Beside algebraic states a condition's reading moves with the point its solve starts from (the indicators the host located
+        // were read from the point kept at the last accepted step): the conditions take the sides the host's indicators gave at this
+        // time and these states (else the last read at this time), as the engine's event location flips the conditions it found
+        // changing, whatever a solve from elsewhere reads.
+        ...(instantLocated ? [
+            '                if (const double* read = indicatorsReadNow()) {',
+            '                    for (std::size_t index = 0; index < before.size(); ++index) {',
+            '                        const auto comparison = switching.comparisons[index];',
+            '                        const bool strict = comparison == konjugate::integrators::switchingLess || comparison == konjugate::integrators::switchingGreater;',
+            '                        switching.latches[index] = (strict ? read[index] > 0.0 : read[index] <= 0.0) ? 1.0 : 0.0;',
+            '                    }',
+            '                } else {',
+            '                    switching.relatch(time_, state_);',
+            '                }'
+        ] : ['                switching.relatch(time_, state_);']),
         '                std::vector<std::size_t> flipped;',
         '                for (std::size_t index = 0; index < before.size(); ++index) if (before[index] != switching.latches[index]) flipped.push_back(index);',
+        // Those that flipped kept as the event left them until clear of zero (by the size their indicators have had), so the solves
+        // after it do not read them back (the engine's arming).
+        ...(instantLocated ? [
+            '                landed = !flipped.empty();',
+            '                for (const std::size_t index : flipped) {',
+            '                    switching.armed[index] = 0;',
+            '                    switching.scales[index] = indicatorScales_[index];',
+            '                    indicatorHeld_[index] = 1;',
+            '                }'
+        ] : []),
         '                if (!switching.resetArming.empty() && !flipped.empty()) {',
         '                    switching.lastFlipped = flipped;',
         '                    switching.lastFired = time_;',
@@ -382,11 +448,17 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '        (void)globalState; (void)globalTimeStep; (void)stepsPerGlobalStep; (void)stageStates; (void)stageRates; (void)stepTime;',
         ...patternSetup,
         ...indented(switchingLines, 4),
+        // The latches the residual reads, the kept ones again once this call's conditions are gone, however it returns.
+        ...(instantLatchedMember ? ['        struct InstantLatchedBack { GeneratedModel& model; ~InstantLatchedBack() { model.instantLatched = model.switchingKept_ ? &model.latches_ : nullptr; } } instantLatchedBack{*this};'] : []),
         ...switchingMemoryRestore,
         ...indented([stageLambdas], 4),
+        ...indented(instantJumpLines, 4),
+        ...(model.instant ? ['        std::vector<double> instantStage;'] : []),
         '        const auto evaluateStage = [&](double time, const std::vector<double>& states, std::vector<double>& rates) {',
         '            stepTime = time;',
-        '            stageStates = &states;',
+        // The algebraic states found at the point, in a copy of its states, from the point kept last (the engine's withStageValues).
+        ...(model.instant ? ['            instantStage = states;', '            instantSolveAll(konjugate::integrators::InstantSolve::stage, time, instantStage);', '            stageStates = &instantStage;']
+            : ['            stageStates = &states;']),
         '            stageRates = &rates;',
         ...nodeCalls.map((call) => `            ${call}`),
         '        };',
@@ -411,9 +483,33 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
             `            for (std::size_t index = 0; index < ${indicatorCount}; ++index) {`,
             '                const auto comparison = switching.comparisons[index];',
             '                const bool negated = comparison == konjugate::integrators::switchingLess || comparison == konjugate::integrators::switchingGreaterEqual;',
-            '                const double z = negated ? -values[index] : values[index];',
+            `                ${instantLocated ? '' : 'const '}double z = negated ? -values[index] : values[index];`,
+            // Beside algebraic states, a condition an event flipped reported on the side it took until its indicator is clear of zero
+            // (by the size it has had): the solve after the event moves its reading by the solve's own error, which a host would take
+            // for another crossing (the engine's arming, which keeps a flipped condition until it has moved away).
+            ...(instantLocated ? [
+                '                if (indicatorHeld_[index]) {',
+                '                    if (std::abs(z) > 1e-10 * indicatorScales_[index]) {',
+                '                        indicatorHeld_[index] = 0;',
+                '                    } else {',
+                '                        const bool strict = comparison == konjugate::integrators::switchingLess || comparison == konjugate::integrators::switchingGreater;',
+                '                        z = strict == (switching.latches[index] != 0.0) ? std::max(std::abs(z), std::numeric_limits<double>::min()) : -std::abs(z);',
+                '                    }',
+                '                }'
+            ] : []),
             '                out[index] = z != 0.0 ? z : -std::numeric_limits<double>::min();',
-            '            }'
+            '            }',
+            // Beside algebraic states, the indicators as the host read them here, and the size each has had.
+            ...(instantLocated ? [
+                '            if (!(indicatorTime_ == time_)) {',
+                '                indicatorTime_ = time_;',
+                '                indicatorReads_.clear();',
+                '            }',
+                `            if (indicatorReads_.size() >= ${16 * (continuous.length + indicatorCount)}) indicatorReads_.erase(indicatorReads_.begin(), indicatorReads_.begin() + ${continuous.length + indicatorCount});`,
+                ...continuous.map((state) => `            indicatorReads_.push_back(state_[${state}]);`),
+                `            indicatorReads_.insert(indicatorReads_.end(), out, out + ${indicatorCount});`,
+                `            for (std::size_t index = 0; index < ${indicatorCount}; ++index) indicatorScales_[index] = std::max(indicatorScales_[index], std::abs(out[index]));`
+            ] : [])
         ] : []),
         '            return;',
         '        }',
@@ -424,10 +520,30 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
             '            std::vector<double>* jacobianEntries = &entries;',
             '            std::vector<double>* jacobianTime = nullptr;',
             '            (void)jacobianTime;',
-            '            stageStates = &state_;',
+            ...(model.instant ? [
+                '            std::vector<double> instantJacobian = state_;',
+                '            instantSolveAll(konjugate::integrators::InstantSolve::stage, time_, instantJacobian);',
+                '            stageStates = &instantJacobian;',
+                ...(exactJacobian.chains?.length ? [
+                    `            std::vector<std::vector<double>> jacobianChains = { ${exactJacobian.chains.map((chain) => `std::vector<double>(${chain.exact ? chain.columns.length : 0}, 0.0)`).join(', ')} };`,
+                    '            std::vector<double> jacobianChainTime;',
+                    '            {',
+                    '                [[maybe_unused]] const std::vector<double>& values = instantJacobian;',
+                    ...cppChainSolveLines(model, exactJacobian, { emit: (node, texts) => emitExpression(node, texts, cppOperators), indent: '                ', time: 'time_' }),
+                    '            }'
+                ] : [])
+            ] : ['            stageStates = &state_;']),
             ...indented(jacobianTerms.lambdas, 8),
             ...jacobianTerms.calls.map((call) => `    ${call}`),
             ...inputTermLines,
+            ...(model.instant && exactJacobian.chains?.length ? [
+                // Each algebraic or found state's derivatives by the continuous states, for its directional derivatives as an output.
+                `            instantSensitivity_.assign(${model.instant.unknowns.length * continuous.length}, 0.0);`,
+                ...model.instant.unknowns.flatMap((state, at) => {
+                    const chain = exactJacobian.chainOfState.get(state);
+                    return chain === undefined ? [] : exactJacobian.chains[chain].columns.map((column, k) => `            instantSensitivity_[${at * continuous.length + column}] = jacobianChains[${chain}][${k}];`);
+                })
+            ] : []),
             '            jacobian_ = std::move(entries);',
             '            inputJacobian_ = std::move(inputEntries);',
             '            return;',
@@ -436,7 +552,10 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '        bool changed = false;',
         '        if (what == Act::start) {',
         '            // The run\'s start: every condition read without firing, as the engine reads them at a run\'s first global step.',
+        // Beside algebraic states the values read as the start solve left them, as the engine's first reading does.
+        instantLocated ? '            switchingReadsAsGiven = true;' : '',
         located ? '            switching.beginGlobalStep(time_, state_);' : '',
+        instantLocated ? '            switchingReadsAsGiven = false;' : '',
         ...(resets ? [
             '            resetsThisGlobalStep = 0;',
             '            resets.establish(time_, state_);',
@@ -446,6 +565,12 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '            // The state event at this instant first, as the engine applies an event\'s resets within the step, before its Updates.',
         located ? '            const bool jumped = jumped_ || heldCornerAt(time_);' : '',
         ...flipLines,
+        // Beside algebraic states, the event's solve (the engine's findAlgebraicStatesAtEvent where a condition flipped, its jump's solve
+        // after a jump), then each round of resets solved again after it (the resets' apply).
+        ...(instantLocated ? [
+            '            if (jumped) resolveConstraintsAfterJump(time_, state_);',
+            '            else if (landed) findAlgebraicStatesAtEvent(time_, state_);'
+        ] : []),
         resets ? `            if (applyWholeResets(time_, state_${crossings ? ', !jumped' : ''})) changed = true;` : '',
         // Read once: a host asking for the update again at this instant finds no crossing left to fire.
         located ? '            switching.lastFlipped.clear();' : '',
@@ -456,6 +581,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
             '            while (time_ >= nextStepTime() - rounding(time_)) {',
             '                const double currentTime = startTime_ + static_cast<double>(step_) * globalTimeStep;',
             '                {',
+            ...(model.instant ? ['                    instantKeepAt(konjugate::integrators::InstantSolve::stage, startTime_ + static_cast<double>(step_ + 1) * globalTimeStep, state_, true);'] : []),
             '                    [[maybe_unused]] const std::vector<double> snapshot = state_;',
             ...indented(updateLines, 8),
             ...(programStepEnd.length ? [
@@ -466,6 +592,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
                 ...indented(programStepEnd, 8),
                 '                    }'
             ] : []),
+            ...(model.instant ? ['                    instantKeepAt(konjugate::integrators::InstantSolve::jump, startTime_ + static_cast<double>(step_ + 1) * globalTimeStep, state_, true);'] : []),
                 '                }',
             '                ++step_;',
             '                const double instant = startTime_ + static_cast<double>(step_) * globalTimeStep;',
@@ -515,7 +642,9 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         ...parameterVariables.map((variable) => `            case ${variable.valueReference}: differs = !(${storageOf(variable)} == value); ${storageOf(variable)} = value; break;`)
     ].join('\n');
     const outputSwitchCases = [
-        ...stateVariables.map((variable, index) => `            case ${variable.valueReference}: return state_[${index}];`),
+        ...stateVariables.map((variable, index) => (unknownSet.has(index)
+            ? `            case ${variable.valueReference}: refreshInstant(); return instantValues_[${index}];`
+            : `            case ${variable.valueReference}: return state_[${index}];`)),
         ...parameterVariables.map((variable) => `            case ${variable.valueReference}: return ${storageOf(variable)};`)
     ].join('\n');
     const parameterMembers = [
@@ -536,7 +665,10 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         ...(located ? [
             ['value', 'switchingKept_'], listMemory('latches_'), listMemory('lastFlipped_', 'std::size_t'), ['value', 'lastFired_']
         ] : []),
-        ...(resets ? [['value', 'resetsKept_'], listMemory('resetHeld_', 'unsigned char'), ...(crossings ? [listMemory('crossingZero_', 'unsigned char')] : [])] : [])
+        ...(resets ? [['value', 'resetsKept_'], listMemory('resetHeld_', 'unsigned char'), ...(crossings ? [listMemory('crossingZero_', 'unsigned char')] : [])] : []),
+        // The indicators the host read at the instant last read (indicatorReads_, indicatorTime_), which an event update takes the
+        // conditions' new sides from: a state set back, or given to a fresh instance, updates from the reads it was taken with.
+        ...(instantLocated ? [listMemory('indicatorScales_'), listMemory('indicatorHeld_', 'unsigned char'), ['value', 'indicatorTime_'], listMemory('indicatorReads_')] : [])
     ];
     const keptCapture = kept.flatMap((entry) => (Array.isArray(entry) ? [`snapshot.push_back(static_cast<double>(${entry[1]}));`] : entry.capture));
     const keptRestore = kept.flatMap((entry) => (Array.isArray(entry)
@@ -548,8 +680,11 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '        std::vector<double> snapshot = { stateMagic, stateVersion, stateIdentity, time_, startTime_, static_cast<double>(step_), started_ ? 1.0 : 0.0 };',
         '        snapshot.insert(snapshot.end(), state_.begin(), state_.end());',
         ...parameterVariables.map((variable) => `        snapshot.push_back(${storageOf(variable)});`),
+        ...(model.instant ? ['        snapshot.push_back(instantKeptTime_);', '        snapshot.insert(snapshot.end(), instantKeptValues_.begin(), instantKeptValues_.end());'] : []),
         ...indented(memory.capture, 8),
         ...indented(keptCapture, 8),
+        // Each block's residual where it was kept (instantKeptState): kept again with it when the state is set back.
+        ...(model.instant ? ['        instantKeptState(snapshot);'] : []),
         '        return snapshot;',
         '    }',
         '',
@@ -582,9 +717,25 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '        started_ = snapshot.at(cursor++) != 0.0;',
         '        for (auto& value : state_) value = snapshot.at(cursor++);',
         ...parameterVariables.map((variable) => `        ${storageOf(variable)} = snapshot.at(cursor++);`),
+        ...(model.instant ? [
+            '        instantKeptTime_ = snapshot.at(cursor++);',
+            '        for (auto& value : instantKeptValues_) value = snapshot.at(cursor++);'
+        ] : []),
         ...inputVariables.map((variable) => `        inputValue_${variable.valueReference} = state_[${stateIndex.get(variable.stateId)}];`),
         ...indented(memory.restore, 8),
         ...indented(keptRestore, 8),
+        // The point the solves were kept at (found at the last accepted step) kept again there, without solving, once the programs' memory
+        // and the latches it was found on are back, with the residual it was kept with (instantKeepRestored), not one evaluated at the
+        // parameters given back: a parameter set after that point makes the next solve solve, and nothing set lets it start as it did.
+        ...(model.instant ? [
+            ...(instantLatchedMember ? ['        instantLatched = switchingKept_ ? &latches_ : nullptr;'] : []),
+            '        instantReadKeptState(snapshot, cursor);',
+            '        if (started_) {',
+            '            std::vector<double> values = instantKeptValues_;',
+            '            instantKeepRestored(instantKeptTime_, values);',
+            '        }',
+            '        instantRestoredResiduals_.clear();'
+        ] : []),
         '        if (cursor != snapshot.size()) throw std::runtime_error("The FMU state given is not one this FMU took: it holds " + std::to_string(snapshot.size()) + " numbers, not " + std::to_string(cursor) + ".");',
         '        changed();',
         '    }'
@@ -629,6 +780,17 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '            }',
         '            const auto state = std::find(stateReferences, stateReferences + stateCount, reference);',
         '            if (state != stateReferences + stateCount) { sensitivity[unknown] = stateSeed[static_cast<std::size_t>(state - stateReferences)]; continue; }',
+        ...(model.instant ? [
+            `            static constexpr unsigned int instantReferences[] = { ${model.instant.unknowns.map((global) => stateVariables[global].valueReference).join(', ')} };`,
+            `            const auto found = std::find(instantReferences, instantReferences + ${model.instant.unknowns.length}, reference);`,
+            `            if (found != instantReferences + ${model.instant.unknowns.length}) {`,
+            '                const std::size_t at = static_cast<std::size_t>(found - instantReferences);',
+            '                double value = 0.0;',
+            '                for (std::size_t column = 0; column < stateCount; ++column) value += instantSensitivity_[at * stateCount + column] * stateSeed[column];',
+            '                sensitivity[unknown] = value;',
+            '                continue;',
+            '            }'
+        ] : []),
         `            if (reference < ${stateVariables.length + parameterVariables.length}) { sensitivity[unknown] = 0.0; continue; }`,
         '            throw std::runtime_error("Value reference " + std::to_string(reference) + " is no unknown of a directional derivative.");',
         '        }',
@@ -666,6 +828,8 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         providerBlocks.join('\n'),
         located ? `${stepScratchCpp.replace(/^#pragma once\n/m, '')}\n${eventsCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')}\n` : '',
         resets ? `${resetsCpp.replace(/^#pragma once\n/m, '')}\n` : '',
+        // The Newton block (instantSolve.hpp, on linearSolve.hpp) and the block as it solves it.
+        ...(model.instant ? [`${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`, `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`, `${cppInstantBlockView}\n`] : []),
         'namespace {',
         '',
         cppScheduleLines(model),
@@ -771,6 +935,25 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '        return step;',
         '    }',
         '',
+        ...(model.instant ? [
+            '    // Each step the host accepts: the algebraic states found there and kept, which the next solves start from (the engine\'s',
+            '    // acceptedStageValues); held in the states, which the FMU state carries.',
+            '    // Every accept, and the point it kept (the time and every value), which the FMU state carries.',
+            '    void instantKeepAt(konjugate::integrators::InstantSolve kind, double time, std::vector<double>& values, bool solve) {',
+            '        instantAccept(kind, time, values, solve);',
+            '        instantKeptTime_ = time;',
+            '        instantKeptValues_ = values;',
+            '    }',
+            '    bool needsCompletedIntegratorStep() const override { return true; }',
+            '    void completedIntegratorStep() override {',
+            '        if (!started_) return;',
+            '        std::vector<double> values = state_;',
+            '        instantKeepAt(konjugate::integrators::InstantSolve::stage, time_, values, true);',
+            `        for (const std::size_t state : { ${model.instant.unknowns.join(', ')} }) state_[state] = values[state];`,
+            '        instantFresh_ = false;',
+            '    }',
+            ''
+        ] : []),
         '    void enteredEventMode() override { inEventMode_ = true; }',
         '    void enteredContinuousTimeMode() override { inEventMode_ = false; }',
         '',
@@ -803,7 +986,19 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '    void changed() {',
         '        derivativesFresh_ = false;',
         '        jacobianFresh_ = false;',
+        ...(model.instant ? ['        instantFresh_ = false;'] : []),
         '    }',
+        ...(model.instant ? [
+            '',
+            '    // The algebraic and found states at the current time and states, found from the point kept last.',
+            '    void refreshInstant() {',
+            '        if (instantFresh_) return;',
+            '        if (!started_) settle();',
+            '        instantValues_ = state_;',
+            '        if (started_) instantSolveAll(konjugate::integrators::InstantSolve::stage, time_, instantValues_);',
+            '        instantFresh_ = true;',
+            '    }'
+        ] : []),
         '',
         '    void refreshDerivatives() {',
         '        if (derivativesFresh_) return;',
@@ -840,8 +1035,39 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '        (void)globalTimeStep; (void)snapshot;',
         settleBlocks,
         ...[cppFittedStartLines(model, { state: 'state_', indent: '        ', time: 'startTime_' })].filter(Boolean),
+        // The algebraic and found states at the start, found afresh from their initial values and kept.
+        ...(model.instant ? [
+            ...(instantLatchedMember ? ['        instantLatched = nullptr;'] : []),
+            '        for (auto& kept : instantKept) kept = konjugate::integrators::InstantKept{};',
+            ...model.instant.unknowns.map((index) => `        state_[${index}] = ${doubleLiteral([...model.stateRecord.values()].find((entry) => entry.globalIndex === index).state.initialValue ?? 0)};`),
+            '        instantKeepAt(konjugate::integrators::InstantSolve::start, startTime_, state_, true);'
+        ] : []),
         '    }',
         '',
+        ...instantMembers,
+        ...(model.instant ? ['    std::vector<double> instantValues_;', '    bool instantFresh_ = false;'] : []),
+        ...(instantLatchedMember ? ['    const std::vector<double>* instantLatched = nullptr;'] : []),
+        ...(instantLocated ? [
+            '    // The indicators the host read last and the time it read them at, the largest size each has had, and those an event flipped',
+            '    // that have not yet been clear of zero.',
+            '    double indicatorTime_ = std::numeric_limits<double>::quiet_NaN();',
+            '    // Each read at that time: the continuous states, then the indicators.',
+            '    std::vector<double> indicatorReads_;',
+            '    const double* indicatorsReadNow() const {',
+            '        if (!(indicatorTime_ == time_) || indicatorReads_.empty()) return nullptr;',
+            ...(continuous.length ? [
+                `        constexpr std::size_t width = ${continuous.length + indicatorCount};`,
+                `        const double now[${continuous.length}] = { ${continuous.map((state) => `state_[${state}]`).join(', ')} };`,
+                '        for (std::size_t end = indicatorReads_.size(); end >= width; end -= width) {',
+                '            const double* read = &indicatorReads_[end - width];',
+                `            if (std::memcmp(read, now, sizeof(now)) == 0) return read + ${continuous.length};`,
+                '        }'
+            ] : []),
+            `        return &indicatorReads_[indicatorReads_.size() - ${indicatorCount}];`,
+            '    }',
+            `    std::vector<double> indicatorScales_ = std::vector<double>(${indicatorCount}, 0.0);`,
+            `    std::vector<unsigned char> indicatorHeld_ = std::vector<unsigned char>(${indicatorCount}, 0);`
+        ] : []),
         '    bool started_ = false;',
         '    // The host\'s mode, and whether an input was set in Event Mode since the last event update.',
         '    bool inEventMode_ = false;',
@@ -854,6 +1080,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '    bool jacobianFresh_ = false;',
         '    std::vector<double> derivatives_;',
         '    std::vector<double> jacobian_;',
+        ...(model.instant ? ['    std::vector<double> instantSensitivity_;', '    double instantKeptTime_ = 0.0;', `    std::vector<double> instantKeptValues_ = std::vector<double>(${stateVariables.length}, 0.0);`] : []),
         '    std::vector<double> inputJacobian_;',
         ...(located ? [
             '    // The conditions\' latches, kept between calls.',
@@ -886,6 +1113,8 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         source: withAsInterpretedDefinition(source.replace('KONJUGATE_STATE_IDENTITY', stateIdentityOf(source)), includes, rounding),
         stateVariables, parameterVariables, outputCount, globalTimeStep, supportsStateCapture: true,
         derivativeVariables, indicatorVariables, providesDirectionalDerivatives,
+        // Beside algebraic states each accepted step is told (fmi2CompletedIntegratorStep), where they are kept.
+        needsCompletedIntegratorStep: Boolean(model.instant),
         // Per derivative, the variables it depends on (value references), or null for every one.
         dependencies: dependencies.map((entry) => (entry ? [
             ...entry.states.map((global) => stateVariables[global].valueReference),

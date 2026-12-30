@@ -51,7 +51,7 @@ import { ssp1Problems, writeSsd, writeSsv, writeSsb, sspNamespaces } from './ssp
 import { packagePath, writeSspArchive } from './sspPackage.mjs';
 import { resolveUnitConversion } from './sspImport.mjs';
 import { withIncludedProject } from './sspIncludedProject.mjs';
-import { firstAlgebraicState } from './algebraicStates.mjs';
+import { algebraicBlocks } from './algebraicStates.mjs';
 
 export const sspExportVersions = Object.freeze(['2.0', '1.0']);
 // The annotation type of Konjugate's own data in an SSD: the run's step and output interval, an FMU node's substeps.
@@ -286,10 +286,6 @@ export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fm
     const record = document.sspImport ?? null;
     const top = clone(document);
     delete top.sspImport;
-    // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2) are solved inside the part Konjugate runs, which FMU export cannot
-    // write until stage 5: refused by the state's name.
-    const algebraic = firstAlgebraicState(top);
-    if (algebraic) ctx.problems.push({ key: 'sspExport.constraints', values: algebraic });
     syncDefinitions(top);
     const runConfiguration = (top.runConfigurations ?? []).find((item) => item.id === top.activeRunConfigurationId) ?? top.runConfigurations?.[0] ?? null;
     // A component's FMU steps as the project does: the project's run settings, not the ones its own document was saved with.
@@ -1031,6 +1027,26 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
     }
     for (const ring of modelExchangeRings(fmuNodes.filter((node) => fmuPortsByNode.has(node.id) && fmuRunsModelExchange(node.implementation)), (node) => fmuPortsByNode.get(node.id))) {
         ctx.modelExchangeLoops.push(ring.map((node) => where(elementNameOfNode(node))));
+    }
+    // Algebraic and found states (docs/proposals/algebraicConstraints.md, Code export, FMU export and SSP export): a block lying within one
+    // component of this system is solved inside that component's FMU; one spanning components (the Konjugate part, a component written as
+    // its own FMU, a nested system, an FMU node) would leave a loop between FMUs for the tool running the system: refused by name, the block
+    // by its first states and the components by their names. A ring of Model Exchange FMU outputs alone is no such block (above).
+    const pieceOf = (node) => {
+        if (fmuNodeIds.has(node.id)) return where(elementNameOfNode(node));
+        const owner = ownerOf(node);
+        if (owner && instanceKind.get(owner.id) !== 'konjugate') return where(elementNameOfInstance(owner));
+        return where(kElementName ?? (isTop ? ctx.projectName : systemName));
+    };
+    for (const block of algebraicBlocks(work.nodes ?? [], work.edges ?? [], { relationshipArrays: work.relationshipArrays ?? null })) {
+        const pieces = [...new Set(block.nodeIds.map((nodeId) => nodesById.get(nodeId)).filter(Boolean).map(pieceOf))];
+        if (pieces.length < 2) continue;
+        const names = block.states.map((stateId) => {
+            const node = stateOwner.get(stateId);
+            const state = (node?.states ?? []).find((item) => Number(item.id) === stateId);
+            return node && state ? `${node.name}.${state.name ?? state.symbol}` : String(stateId);
+        });
+        ctx.problems.push({ key: 'sspExport.constraintAcrossComponents', values: { block: names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} …`, components: pieces.join(', ') } });
     }
     for (const instance of structuralInstances) {
         const definition = definitionOf(instance);

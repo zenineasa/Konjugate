@@ -238,7 +238,7 @@ function modelExchangeVendorXml(globalTimeStep) {
 
 export function modelDescriptionModelExchangeXml({
     modelName, guid, modelIdentifier, stateVariables, parameterVariables, derivativeVariables, indicatorCount, dependencies, providesDirectionalDerivatives,
-    supportsStateCapture, ownership = null, defaultExperiment = null, globalTimeStep = null, sourceFiles = null
+    supportsStateCapture, ownership = null, defaultExperiment = null, globalTimeStep = null, sourceFiles = null, needsCompletedIntegratorStep = false
 }) {
     const rollback = supportsStateCapture ? 'true' : 'false';
     const rights = Object.entries(fmiAttributes(ownership)).map(([name, value]) => ` ${name}="${escapeXml(value.replace(/[\r\n]+/g, ' '))}"`).join('');
@@ -254,7 +254,7 @@ export function modelDescriptionModelExchangeXml({
     const dependencyAttribute = (list) => (list ? ` dependencies="${list.map((reference) => indexOf.get(reference)).join(' ')}"` : '');
     return `<?xml version="1.0" encoding="UTF-8"?>
 <fmiModelDescription fmiVersion="2.0" modelName="${escapeXml(modelName)}" guid="${guid}"${rights} generationTool="Konjugate" numberOfEventIndicators="${indicatorCount}">
-    <ModelExchange modelIdentifier="${escapeXml(modelIdentifier)}" completedIntegratorStepNotNeeded="true"
+    <ModelExchange modelIdentifier="${escapeXml(modelIdentifier)}" completedIntegratorStepNotNeeded="${needsCompletedIntegratorStep ? 'false' : 'true'}"
         canGetAndSetFMUstate="${rollback}" canSerializeFMUstate="${rollback}" providesDirectionalDerivative="${providesDirectionalDerivatives ? 'true' : 'false'}"${sourceFiles ? `>
         <SourceFiles>
 ${sourceFiles.map((file) => `            <File name="${escapeXml(file)}"/>`).join('\n')}
@@ -280,7 +280,7 @@ ${derivativeVariables.map((variable) => `            <Unknown index="${indexOf.g
 
 export function modelDescription3ModelExchangeXml({
     modelName, instantiationToken, modelIdentifier, stateVariables, parameterVariables, derivativeVariables, indicatorVariables, dependencies,
-    providesDirectionalDerivatives, supportsStateCapture, timeValueReference, ownership = null, defaultExperiment = null
+    providesDirectionalDerivatives, supportsStateCapture, timeValueReference, ownership = null, defaultExperiment = null, needsCompletedIntegratorStep = false
 }) {
     const rollback = supportsStateCapture ? 'true' : 'false';
     const rights = Object.entries(fmiAttributes(ownership)).map(([name, value]) => ` ${name}="${escapeXml(value.replace(/[\r\n]+/g, ' '))}"`).join('');
@@ -289,7 +289,7 @@ export function modelDescription3ModelExchangeXml({
     const dependencyAttribute = (list) => (list ? ` dependencies="${list.join(' ')}"` : '');
     return `<?xml version="1.0" encoding="UTF-8"?>
 <fmiModelDescription fmiVersion="3.0" modelName="${escapeXml(modelName)}" instantiationToken="${instantiationToken}"${rights} generationTool="Konjugate">
-    <ModelExchange modelIdentifier="${escapeXml(modelIdentifier)}" needsCompletedIntegratorStep="false" providesEvaluateDiscreteStates="false"
+    <ModelExchange modelIdentifier="${escapeXml(modelIdentifier)}" needsCompletedIntegratorStep="${needsCompletedIntegratorStep ? 'true' : 'false'}" providesEvaluateDiscreteStates="false"
         canGetAndSetFMUState="${rollback}" canSerializeFMUState="${rollback}" providesDirectionalDerivatives="${providesDirectionalDerivatives ? 'true' : 'false'}" providesAdjointDerivatives="false"/>
     <UnitDefinitions>
 ${units.map((unit) => `        <Unit name="${escapeXml(unit)}"/>`).join('\n')}
@@ -381,7 +381,7 @@ function describeModelExchangeFmu(document, modelName, { fmiVersion, stopTime, f
     const common = {
         modelName: modelName || 'model', modelIdentifier, stateVariables, parameterVariables, derivativeVariables: generated.derivativeVariables,
         dependencies: generated.dependencies, providesDirectionalDerivatives: generated.providesDirectionalDerivatives, supportsStateCapture,
-        ownership: document.ownership, defaultExperiment, globalTimeStep
+        ownership: document.ownership, defaultExperiment, globalTimeStep, needsCompletedIntegratorStep: generated.needsCompletedIntegratorStep
     };
     const details = { indicatorCount: generated.indicatorVariables.length, providesDirectionalDerivatives: generated.providesDirectionalDerivatives };
     if (fmiVersion === '3.0') {

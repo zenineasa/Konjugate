@@ -16,6 +16,7 @@
 // evaluations made beside the run's (sensitivities, the Jacobian, event location's bisection, the stability pass) change no other.
 
 #include "executionPlan.hpp"
+#include "konjugate/integrators/instantSolve.hpp"
 #include "konjugate/integrators/linearSolve.hpp"
 
 #include <cstdint>
@@ -48,12 +49,8 @@ struct ImplicitDerivative {
 };
 
 // One derivative of a block's row (its residual, or an explicit output's y - h) by a plan state (`state`, none for the time), or, in a
-// matrix of the block's own unknowns, by its column.
-struct RowDerivative {
-    std::size_t row = 0;
-    std::size_t state = 0;
-    double value = 0;
-};
+// matrix of the block's own unknowns, by its column (instantSolve.hpp, which code export pastes).
+using RowDerivative = integrators::RowDerivative;
 
 // A strongly connected component of the instant system, in dependency order.
 struct InstantBlock {
@@ -90,44 +87,11 @@ struct InstantBlock {
     bool exactTime = true;
 };
 
-// How a solve stops (algebraicConstraints.md, Newton blocks): under Adaptive and Stiff the correction's weighted root-mean-square norm
-// below 0.01, each unknown scaled by its absolute tolerance plus the relative tolerance times its size; under Euler and Runge–Kutta 4
-// below 1 with relative 1e-10 and each state's own absolute tolerance (else 1e-10 max(1, |y|)); a run configuration's
-// `constraints.tolerance` (relative and absolute alike, below 1) for every method instead.
-struct InstantSettings {
-    bool errorControlled = false;
-    double relative = 0;
-    std::vector<double> absolute;            // by plan state; empty for none
-    std::vector<unsigned char> ownAbsolute;  // by plan state; empty for none
-    double tolerance = 0;                    // > 0: constraints.tolerance
-    std::size_t iterationLimit = 50;
-    std::size_t jumpIterationLimit = 200;
-};
-
-// What the solves did, for the run's summary.
-struct InstantStatistics {
-    std::uint64_t solves = 0;
-    std::uint64_t iterations = 0;
-    std::uint64_t refreshed = 0;
-};
-
-// A Newton block's kept point: its tear values and its Jacobian, factorised, at the last accepted point.
-struct InstantKept {
-    bool ready = false;
-    std::vector<double> guess;
-    // r = y - h(y) at `guess` when it was kept: a solve whose first residual is this, to the bit, is at the point kept (nothing h reads has
-    // changed), and returns `guess` as it is, so solving again at an accepted point changes nothing (an FMU sees its inputs unchanged).
-    std::vector<double> residual;
-    integrators::DenseLu dense;
-    std::shared_ptr<integrators::SparseLu> sparse;
-    // An implicit block's row weights where it was factorised, sum_j |M_ij| s_j with s_j the scale of unknown j: a residual row measured
-    // against them is in the unknowns' units (a junction's balance in amperes against its voltage's tolerance). The line search's measure
-    // of a residual only: an iterate is accepted on its next correction, worked out through the factorisation (iterateImplicit).
-    std::vector<double> rowWeights;
-    // A block above stiffDenseLimit unknowns: its matrix's pattern analysed once (ordering and fill), each factorisation a copy of it.
-    std::shared_ptr<const integrators::SparseLu> analysed;
-    integrators::SparsityRows analysedRows;
-};
+// How a solve stops, what the solves did, and a Newton block's kept point (instantSolve.hpp, which code export pastes, so an exported program
+// finds the algebraic states with the same arithmetic).
+using InstantSettings = integrators::InstantSettings;
+using InstantStatistics = integrators::InstantStatistics;
+using InstantKept = integrators::InstantKept;
 
 struct InstantSystem {
     std::vector<InstantEntry> entries;
@@ -207,11 +171,7 @@ std::vector<std::size_t> maximumMatching(const std::vector<std::vector<std::size
 // it depends on (Tarjan's algorithm, vertices and edges taken in order).
 std::vector<std::vector<std::size_t>> stronglyConnectedComponents(const std::vector<std::vector<std::size_t>>& edges);
 
-enum class InstantSolve {
-    stage,  // within a step: 50 iterations, no line search
-    jump,   // after a jump: 200 iterations, with a backtracking line search
-    start   // at a run's start: as after a jump, a failure said as the start's (constraintStartFailed)
-};
+using InstantSolve = integrators::InstantSolve;
 
 // Works out every stage value at `time` from `states` (applyStageValues for a plan without an instant system), solving each Newton
 // block from its kept point, writing each value into `states`. A solve that does not converge throws ProgramOutOfDomain

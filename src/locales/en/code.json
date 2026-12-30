@@ -245,7 +245,6 @@
     "codeExport.entity.sourceTerm": "source term on node \"{node}\"",
     "codeExport.farEndUpdate": "Relationship \"{name}\" sets the value of \"{node}\"'s Update at its far end, in a node that settles its Updates within the step, which code export cannot write yet. {then}",
     "codeExport.fmuNode": "Node \"{node}\" runs an FMU, and a model with an FMU node cannot be exported yet: export blocked. Switch the node off to export the rest of the model.",
-    "codeExport.constraints": "This model has values found at every instant ({node}'s {state}); exporting them as code comes in a later version.",
     "codeExport.method.bdf": "Stiff (BDF)",
     "codeExport.method.dormandPrince54": "Adaptive",
     "codeExport.method.nodeByNode": "Euler, node by node",

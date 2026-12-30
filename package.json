@@ -72,6 +72,7 @@
         "test:fmiModelExchangeExportEvents": "npm run build:engine && node tests/engine/fmiModelExchangeExportEvents.mjs",
         "test:modelExchangeLoops": "npm run build:engine && node tests/engine/modelExchangeLoops.mjs",
         "test:algebraicConstraints": "npm run build:engine && node tests/engine/algebraicConstraints.mjs",
+        "test:constraintExport": "npm run build:engine && node tests/engine/constraintExport.mjs",
         "test:acausalLibrary": "npm run build:engine && node tests/engine/acausalLibrary.mjs",
         "test:constraintExamples": "npm run build:engine && node tests/engine/constraintExamples.mjs",
         "test:foldersOutsideAscii": "npm run build:engine && node tests/engine/foldersOutsideAscii.mjs",

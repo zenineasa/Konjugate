@@ -22,10 +22,13 @@ import {
     buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
     arrayProgramTableLines, cppFittedStartLines, cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
-    cppOncePerStepLines, emitCppNodeProvider, refuseAlgebraicStates, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
-    cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines, cppNoinlineDefinition, withAsInterpretedDefinition
+    cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
+    cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines, cppNoinlineDefinition, withAsInterpretedDefinition,
+    cppInstantStepEndLines, cppInstantSubstepLines, emitExpression, cppOperators, instantProgramEmitter
 } from './codeExport.mjs';
-import { resetsCpp } from './integratorSources.mjs';
+import { instantSolveCpp, linearSolveCpp, resetsCpp } from './integratorSources.mjs';
+import { cppInstantBlockView, cppInstantLines, cppInstantStepEvents, instantSettingsOf } from './constraintExport.mjs';
+import { toleranceOf } from './integrationMethods.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 import { fittedForExport } from './fittedLowering.mjs';
 import { programSdkCpp } from './programSdkSources.mjs';
@@ -40,7 +43,8 @@ export const arrayColumnMembers = (model) => (model.patternArrays ?? []).flatMap
 
 // The symbols of every term, and of a node's own program (in the current format or the older one), that a parameter can reach.
 const resetHeldMember = (nodeIndex) => `resetHeld${nodeIndex}_`;
-const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.contributions, ...(plan.nodeProvider ? [plan.nodeProvider] : []), ...(plan.resets ?? [])];
+// The parts of an algebraic state's equation and the conditions homed on the node (src/constraintExport.mjs) read parameters as any term does.
+const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.contributions, ...(plan.nodeProvider ? [plan.nodeProvider] : []), ...(plan.resets ?? []), ...(plan.residualParts ?? [])];
 const patternOwners = (model) => (model.patternArrays ?? []).flatMap((array) => [...(array.equationTemplate ? [array.equationTemplate] : []), ...array.resets]);
 export const allSymbolOwners = (model) => [...model.nodePlans.flatMap(symbolOwners), ...(model.relationshipResets ?? []), ...patternOwners(model)];
 
@@ -301,7 +305,8 @@ function cppNodeStepBlocks(model, providerInfo) {
             `        double state[${stateCount}] = { ${seed} };`,
             ...(resets ? resets.startLines : []),
             // Euler or Verlet, as codeExport.mjs writes a node's substeps.
-            cppNodeSubstepLines(plan, emitContribution, { nodeLines, afterSubstep: cppProgramAdvanceLines(plan, providerInfo, model), resets }),
+            cppNodeSubstepLines(plan, emitContribution, { nodeLines, afterSubstep: cppProgramAdvanceLines(plan, providerInfo, model), resets,
+                atSubstepStart: cppInstantSubstepLines(model, plan, nodeIndex) }),
             cppAlgebraicLines(plan, providerInfo),
             commitLines,
             ...cppResetBeforeCommitLines(model, plan),
@@ -389,7 +394,6 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
     // Parts in use as their fitted versions, and those an FMU cannot carry live that have one, written as their equations (src/fittedLowering.mjs).
     const { document } = fittedForExport(sourceDocument, 'cpp');
     refuseFmuNodes(document);
-    refuseAlgebraicStates(document, 'fmiExport.constraints');
     resetArrayLoopNames();
     if (fmuInterface?.problems?.length) throw new LocalizedError('fmiExport.interfaceProblems', { problems: fmuInterface.problems.join(' ') });
     const linkedSharedParameter = linkedSharedParameters(document);
@@ -459,8 +463,26 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
     });
     shareProgramInstances(model, providerInfo);
 
+    // Algebraic and found states (docs/proposals/algebraicConstraints.md, Co-Simulation FMU export): solved inside doStep as the plain C++
+    // export solves them.
     const wholeModelPieces = stiff ? cppStiffFmuPieces(model, providers, providerInfo, runConfiguration)
         : wholeModel ? cppExplicitFmuPieces(model, providers, providerInfo, runConfiguration) : null;
+    const errorControlled = stiff || method === 'dormandPrince54' || method === 'tsit5';
+    // Parts with conditions latched (the pieces above latched them, events being located): the member they read the latches through.
+    const instantLatched = Boolean(model.instant?.blocks.some((block) => block.latched));
+    const instantMembers = model.instant ? cppInstantLines(model, instantSettingsOf(model, null, runConfiguration, {
+        errorControlled, tolerance: toleranceOf(runConfiguration), massMatrix: Boolean(wholeModelPieces?.massMatrix)
+    }), { rejects: errorControlled, emit: (node, texts) => emitExpression(node, texts, cppOperators), doubleLiteral, member: true, programs: instantProgramEmitter(model, providerInfo, 'cpp') }) : [];
+    // The block's code, after the integrators' (it reads linearSolve.hpp, which a stiff method pastes already).
+    const instantHeaders = model.instant ? [
+        stiff ? '' : `${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`,
+        `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`,
+        `${cppInstantBlockView}\n`,
+        errorControlled ? `${cppInstantStepEvents}\n` : ''
+    ].join('') : '';
+    // The unknowns at their initial values, and nothing kept, before the start's solve (a host's parameter set before the first step
+    // starts the run afresh, as the engine starts one with that value).
+    const unknownStarts = model.instant ? model.instant.unknowns.map((index) => `        state_[${index}] = ${doubleLiteral([...model.stateRecord.values()].find((entry) => entry.globalIndex === index).state.initialValue ?? 0)};`) : [];
     const stepBlocks = wholeModel ? wholeModelPieces.body.join('\n') : cppNodeStepBlocks(model, providerInfo);
     const settleBlocks = cppSettleBlocks(model, providerInfo, 'startTime_');
 
@@ -572,6 +594,9 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         programMemoryCapture,
         ...(wholeModelPieces?.memory.capture ?? []),
         ...resetMemory.capture,
+        // Beside algebraic states: whether a host set a value since the last step (the next step solves first), and each block's residual
+        // where it was kept (instantKeptState).
+        ...(model.instant ? ['        snapshot.push_back(instantChanged_ ? 1.0 : 0.0);', '        instantKeptState(snapshot);'] : []),
         '        return snapshot;',
         '    }',
         '',
@@ -579,13 +604,16 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         // A restored state is a run under way, not a fresh start: a parameter a host sets before its next step is set on it, rather than
         // starting the programs afresh from the initial values (FMI review #2).
         '        started_ = true;',
+        ...(model.instant ? ['        instantRestored_ = true;'] : []),
         '        for (std::size_t index = 0; index < state_.size(); ++index) state_[index] = snapshot[index];',
         parameterVariables.map((variable, index) => `        ${storageOf(variable)} = snapshot[state_.size() + ${index}];`).join('\n'),
         inputVariables.map((variable) => `        inputValue_${variable.valueReference} = state_[${stateIndex.get(variable.stateId)}];`).join('\n'),
-        programMemoryRestore || wholeModelPieces?.memory.restore.length || resetMemory.restore.length ? `        std::size_t cursor = state_.size() + ${parameterVariables.length};` : '',
+        programMemoryRestore || wholeModelPieces?.memory.restore.length || resetMemory.restore.length || model.instant ? `        std::size_t cursor = state_.size() + ${parameterVariables.length};` : '',
         programMemoryRestore,
         ...(wholeModelPieces?.memory.restore ?? []),
         ...resetMemory.restore,
+        ...(model.instant ? ['        instantChanged_ = snapshot[cursor++] != 0.0;', '        instantReadKeptState(snapshot, cursor);'] : []),
+        ...(instantLatched ? ['        instantLatched = established_ ? &latches_ : nullptr;'] : []),
         '    }'
     ].filter(Boolean).join('\n') : '';
 
@@ -594,13 +622,13 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         '#include <algorithm>',
         '#include <cmath>',
         '#include <cstddef>',
-        wholeModel ? '#include <functional>' : '',
-        programs.length ? '#include <cstring>' : '',
+        wholeModel || model.instant ? '#include <functional>' : '',
+        programs.length || model.instant ? '#include <cstring>' : '',
         wholeModel || programs.length ? '#include <limits>' : '',
         '#include <memory>',
         '#include <stdexcept>',
         providers.length ? '#include <span>' : '',
-        olderNodePrograms || hasResets(model) ? '#include <string>' : '',
+        olderNodePrograms || hasResets(model) || model.instant ? '#include <string>' : '',
         providers.length ? '#include <string_view>' : '',
         olderNodePrograms ? '#include <utility>' : '',
         '#include <vector>',
@@ -622,6 +650,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         programs.length ? `${programSdkCpp.replace(/^#pragma once\n/m, '')}\n\n${programRuntimeCpp}` : '',
         providerBlocks.join('\n'),
         wholeModel ? wholeModelPieces.headers : '',
+        ...(model.instant ? [instantHeaders] : []),
         ...(hasResets(model) ? [`${resetsCpp.replace(/^#pragma once\n/m, '')}\n`] : []),
         'namespace {',
         '',
@@ -640,6 +669,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         parameterSwitchCases,
         '            default: break;',
         '        }',
+        ...(model.instant ? ['        if (started_) instantChanged_ = true;'] : []),
         restartLines,
         '    }',
         '',
@@ -659,6 +689,20 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         '',
         '    void doStep(double currentTime, double globalTimeStep) override {',
         '        started_ = true;',
+        // A value a host set since the last step: the algebraic states found again from it, by the jump's damped search, before the step reads
+        // them (settleIfParametersChanged); a state restored: kept again where it is with the residual it was kept with (instantKeepRestored),
+        // so the next solve starts as the uninterrupted run's did, and one after a value set since sees it changed.
+        // With events located the step does these once it holds the conditions' latches (cppFmuInstantResumeLines).
+        ...(model.instant && !wholeModelPieces?.instantResumes ? [
+            '        if (instantRestored_) {',
+            '            instantRestored_ = false;',
+            '            instantKeepRestored(currentTime, state_);',
+            '        }',
+            '        if (instantChanged_) {',
+            '            instantChanged_ = false;',
+            '            instantAccept(konjugate::integrators::InstantSolve::jump, currentTime, state_, true);',
+            '        }'
+        ] : []),
         // Resets (docs/proposals/resetAtEvent.md), as the plain C++ export applies them: those whose conditions changed since the last step's
         // end fire at this step's instant, before its snapshot; each node's at its substeps' ends; and whether each held, at the step's end.
         // Only under Euler, node by node, as the plain C++ export: a whole-model FMU refuses resets, and its step blocks declare the arrays' tables.
@@ -668,7 +712,9 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         stepBlocks,
         ...cppResetEndLines(model, { vector: 'state_', time: '(currentTime + globalTimeStep)', held: resetHeldMember }),
         // A node's Updates worked out once per step, after every node has stepped (codeExport.mjs); nothing at all in a model without.
-        ...(!wholeModel && model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ' })] : []),
+        ...(!wholeModel && model.instant ? cppInstantStepEndLines(model, providerInfo, true, model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ' })] : [],
+            { time: '(currentTime + globalTimeStep)', vector: 'state_' })
+            : !wholeModel && model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ' })] : []),
         programStepEnd,
         '    }',
         '',
@@ -684,6 +730,13 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         settleBlocks,
         // A fitted node program's values into its Update states, after the settled ones, as the engine sets them at the start.
         ...[cppFittedStartLines(model, { state: 'state_', indent: '        ', time: 'startTime_' })].filter(Boolean),
+        // The algebraic and found states at the start, found afresh from their initial values and kept.
+        ...(model.instant ? [
+            '        for (auto& kept : instantKept) kept = konjugate::integrators::InstantKept{};',
+            ...(instantLatched ? ['        instantLatched = nullptr;'] : []),
+            ...unknownStarts,
+            '        instantAccept(konjugate::integrators::InstantSolve::start, startTime_, state_, true);'
+        ] : []),
         '    }',
         '',
         ...(initialNodeOutputs.length ? ['    void applyInitialNodeOutputs() {', ...initialNodeOutputs, '    }', ''] : []),
@@ -692,6 +745,16 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
             ...wholeModelPieces.members,
             '    // Every input a host may set, for BDF to tell whether one changed between steps.',
             `    std::vector<double> currentInputs() const { return { ${[...inputVariables.map((variable) => `inputValue_${variable.valueReference}`), ...parameterVariables.map(storageOf)].join(', ')} }; }`
+        ] : []),
+        ...instantMembers,
+        ...(instantLatched ? [
+            '    // The conditions\' latches the parts with conditions read once events are located (the last step\'s), none before the first step.',
+            '    const std::vector<double>* instantLatched = nullptr;'
+        ] : []),
+        ...(model.instant ? [
+            '    // A value a host set since the last step, and a state restored, before the next step.',
+            '    bool instantChanged_ = false;',
+            '    bool instantRestored_ = false;'
         ] : []),
         '    bool started_ = false;',
         '    double startTime_ = 0.0;',

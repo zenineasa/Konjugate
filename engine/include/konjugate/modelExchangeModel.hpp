@@ -62,6 +62,9 @@ public:
     // The event update at the current time (the host entered Event Mode): every round of the instant.
     virtual EventStep eventUpdate() = 0;
     // The host's mode (fmi2/fmi3EnterEventMode, EnterContinuousTimeMode): an input set in Event Mode is a jump, which crosses nothing.
+    // Whether the host is to tell each step it accepts (a model with algebraic states keeps them there), and that step told.
+    virtual bool needsCompletedIntegratorStep() const { return false; }
+    virtual void completedIntegratorStep() {}
     virtual void enteredEventMode() {}
     virtual void enteredContinuousTimeMode() {}
     // The next time event after the current time (a global step's Updates, a schedule's corner), when there is one.

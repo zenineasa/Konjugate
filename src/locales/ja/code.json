@@ -240,7 +240,6 @@
     "codeEditor.writeInCpp.useTitle": "この C++ プログラムを Python プログラムの代わりにモデルに入れます。Python プログラムは保持され、元に戻せます",
     "codeEditor.writingAProgram": "プログラムの書き方（英語）›",
     "codeExport.algebraicCycle": "ノード「{node}」で即座に設定される更新（setsValue ソース項）が互いに循環して依存しています。",
-    "codeExport.constraints": "このモデルには各瞬間に求められる値（{node} の {state}）があります。コードとしてのエクスポートは今後のバージョンで対応します。",
     "codeExport.entity.nodeProvider": "ノード「{node}」の計算ノード実行環境",
     "codeExport.entity.relationship": "関係「{name}」",
     "codeExport.entity.sourceTerm": "ノード「{node}」のソース項",

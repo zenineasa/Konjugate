@@ -678,6 +678,25 @@ test('the C++ export pastes the engine\'s own BDF and shared stiff headers, byte
     assert.match(python, /bdf_global_step\(current_time, end_time, global_state, system, relative_tolerance, absolute_tolerance/);
 });
 
+// Algebraic states (docs/proposals/algebraicConstraints.md, Code export, FMU export and SSP export): the engine's own Newton block header
+// pasted in beside the linear algebra, byte for byte, and its Python port carried for the Python export.
+test('the C++ export pastes the engine\'s own instant-system header, byte for byte, and the Python export its port', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { instantSolveCpp, instantSolvePython, linearSolveCpp } = await import('../src/integratorSources.mjs');
+    const { diodeClamp } = await import('./engine/fixtures/algebraicModels.mjs');
+    const header = await readFile(new URL('../engine/include/konjugate/integrators/instantSolve.hpp', import.meta.url), 'utf8');
+    assert.equal(instantSolveCpp, header, 'src/integratorSources.mjs must carry the header exactly as engine/include/konjugate/integrators/instantSolve.hpp has it.');
+    for (const method of ['nodeByNode', 'rungeKutta4', 'tsit5', 'rodas4']) {
+        const { document } = diodeClamp();
+        document.runConfigurations[0].method = method;
+        const source = generateStandaloneProgram(document, 'cpp');
+        assert.ok(source.includes(linearSolveCpp.replace(/^#pragma once\n/m, '')), `${method}: the linear algebra header pasted in.`);
+        assert.ok(source.includes(header.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')), `${method}: the instant-system header pasted in, less its #pragma once and include.`);
+        balanced(source, /\{/g, /\}/g);
+        assert.ok(generateStandaloneProgram(document, 'python').includes(instantSolvePython), `${method}: the Python port carried.`);
+    }
+});
+
 // Stiff, Rodas4 (docs/proposals/integrators.md): the engine's own header and its linear algebra pasted in, the Jacobian's structure from
 // the model's graph, and the Python port carried for the Python export.
 test('the C++ export pastes the engine\'s own Rodas4 and linear algebra headers, byte for byte', async () => {

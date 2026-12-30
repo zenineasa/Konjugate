@@ -20,6 +20,8 @@ namespace konjugate {
 namespace {
 
 constexpr auto none = std::numeric_limits<std::size_t>::max();
+// The implicit blocks' dense limit (instantSolve.hpp) is the stiff methods'.
+static_assert(integrators::instantDenseLimit == integrators::stiffDenseLimit);
 
 // The plan's index of the state a binding reads, or none for a parameter or the time.
 std::size_t boundState(const NodeExecutionPlan& node, const CompiledBinding& binding) {
@@ -69,53 +71,10 @@ bool rowsCancel(const std::vector<double>& matrix, std::size_t n) {
     return false;
 }
 
-bool equilibratedSingular(std::vector<double> matrix, std::size_t n) {
-    for (const auto value : matrix) if (!std::isfinite(value)) return true;
-    // Ruiz's equilibration: rows and columns divided by the square roots of their largest entries until each largest entry is 1 to 1 %,
-    // which finds the units in which a chain of tears whose scales differ by many orders is well conditioned.
-    std::vector<double> rowScale(n), columnScale(n);
-    for (int pass = 0; pass < 60; ++pass) {
-        std::fill(rowScale.begin(), rowScale.end(), 0.0);
-        std::fill(columnScale.begin(), columnScale.end(), 0.0);
-        for (std::size_t row = 0; row < n; ++row) {
-            for (std::size_t column = 0; column < n; ++column) {
-                const double size = std::abs(matrix[row * n + column]);
-                rowScale[row] = std::max(rowScale[row], size);
-                columnScale[column] = std::max(columnScale[column], size);
-            }
-        }
-        bool balanced = true;
-        for (std::size_t index = 0; index < n; ++index) {
-            if (!(rowScale[index] > 0) || !(columnScale[index] > 0)) return true;
-            if (std::abs(rowScale[index] - 1.0) > 1e-2 || std::abs(columnScale[index] - 1.0) > 1e-2) balanced = false;
-            rowScale[index] = std::sqrt(rowScale[index]);
-            columnScale[index] = std::sqrt(columnScale[index]);
-        }
-        if (balanced) break;
-        for (std::size_t row = 0; row < n; ++row) {
-            for (std::size_t column = 0; column < n; ++column) matrix[row * n + column] /= rowScale[row] * columnScale[column];
-        }
-    }
-    for (std::size_t column = 0; column < n; ++column) {
-        std::size_t pivot = column;
-        for (std::size_t row = column + 1; row < n; ++row) {
-            if (std::abs(matrix[row * n + column]) > std::abs(matrix[pivot * n + column])) pivot = row;
-        }
-        if (!(std::abs(matrix[pivot * n + column]) > 1e-9)) return true;
-        if (pivot != column) for (std::size_t index = 0; index < n; ++index) std::swap(matrix[column * n + index], matrix[pivot * n + index]);
-        for (std::size_t row = column + 1; row < n; ++row) {
-            const double multiplier = matrix[row * n + column] / matrix[column * n + column];
-            if (multiplier == 0.0) continue;
-            for (std::size_t index = column; index < n; ++index) matrix[row * n + index] -= multiplier * matrix[column * n + index];
-        }
-    }
-    return false;
-}
-
 }
 
 bool instantMatrixSingular(const std::vector<double>& matrix, std::size_t n) {
-    return rowsCancel(matrix, n) || equilibratedSingular(matrix, n);
+    return rowsCancel(matrix, n) || integrators::equilibratedSingular(matrix, n);
 }
 
 namespace {
@@ -249,7 +208,7 @@ bool factorInto(const std::vector<double>& matrix, std::size_t n, InstantKept& k
     if (rowsCancel(matrix, n)) return false;
     if (n <= integrators::stiffDenseLimit) {
         kept.sparse.reset();
-        if (equilibratedSingular(matrix, n)) return false;
+        if (integrators::equilibratedSingular(matrix, n)) return false;
         return kept.dense.factor(matrix, n);
     }
     integrators::SparsityRows rows(n);
@@ -268,62 +227,11 @@ bool factorInto(const std::vector<double>& matrix, std::size_t n, InstantKept& k
         return true;
     }
     kept.sparse.reset();
-    if (equilibratedSingular(matrix, n)) return false;
+    if (integrators::equilibratedSingular(matrix, n)) return false;
     return kept.dense.factor(matrix, n);
 }
 
-void solveWith(const InstantKept& kept, std::vector<double>& values) {
-    if (kept.sparse) kept.sparse->solve(values);
-    else kept.dense.solve(values);
-}
-
-// An implicit block's matrix (row, column, value; duplicates summed) factorised into `kept`: singular when a pivot is at or below 1e-9 once
-// rows and columns are equilibrated (so the units of the unknowns and the residuals decide nothing), or an entry is not finite. DenseLu up
-// to stiffDenseLimit unknowns; above, SparseLu on the pattern the entries give (every diagonal entry included), analysed once and kept in
-// `kept.analysed`, a matrix it refuses factorised densely when it is not singular.
-bool factorEntries(std::size_t n, const std::vector<RowDerivative>& entries, InstantKept& kept) {
-    for (const auto& entry : entries) if (!std::isfinite(entry.value)) return false;
-    if (n <= integrators::stiffDenseLimit) {
-        std::vector<double> matrix(n * n, 0.0);
-        for (const auto& entry : entries) matrix[entry.row * n + entry.state] += entry.value;
-        kept.sparse.reset();
-        if (equilibratedSingular(matrix, n)) return false;
-        return kept.dense.factor(matrix, n);
-    }
-    // Rows' columns, sorted, with the diagonal.
-    integrators::SparsityRows rows(n);
-    for (std::size_t row = 0; row < n; ++row) rows[row].push_back(row);
-    for (const auto& entry : entries) rows[entry.row].push_back(entry.state);
-    std::vector<std::size_t> start(n + 1, 0);
-    for (std::size_t row = 0; row < n; ++row) {
-        auto& columns = rows[row];
-        std::sort(columns.begin(), columns.end());
-        columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
-        start[row + 1] = start[row] + columns.size();
-    }
-    std::vector<double> values(start[n], 0.0);
-    for (const auto& entry : entries) {
-        const auto& columns = rows[entry.row];
-        const auto at = static_cast<std::size_t>(std::lower_bound(columns.begin(), columns.end(), entry.state) - columns.begin());
-        values[start[entry.row] + at] += entry.value;
-    }
-    if (!kept.analysed || kept.analysedRows != rows) {
-        auto analysed = std::make_shared<integrators::SparseLu>();
-        analysed->analyse(rows);
-        kept.analysed = std::move(analysed);
-        kept.analysedRows = std::move(rows);
-    }
-    auto sparse = std::make_shared<integrators::SparseLu>(*kept.analysed);
-    if (sparse->factor(values)) {
-        kept.sparse = std::move(sparse);
-        return true;
-    }
-    kept.sparse.reset();
-    std::vector<double> matrix(n * n, 0.0);
-    for (const auto& entry : entries) matrix[entry.row * n + entry.state] += entry.value;
-    if (equilibratedSingular(matrix, n)) return false;
-    return kept.dense.factor(matrix, n);
-}
+void solveWith(const InstantKept& kept, std::vector<double>& values) { integrators::solveInstantWith(kept, values); }
 
 // Solves one plan's instant system at one point.
 class InstantSolver {
@@ -383,6 +291,12 @@ public:
             const auto& compiled = system_.blocks[block];
             if (!compiled.newton) continue;
             auto& kept = system_.kept[block];
+            if (compiled.implicit) {
+                // instantSolve.hpp: the residual the solve here ended with, or (a point kept without solving) the residual there.
+                ImplicitBlock adapter{*this, compiled};
+                if (integrators::keepInstantBlock(adapter, kept, system_.settings, finalResidual_[block])) --statistics_.iterations;
+                continue;
+            }
             kept.guess.resize(compiled.tears.size());
             for (std::size_t tear = 0; tear < compiled.tears.size(); ++tear) kept.guess[tear] = states_.at(system_.entries[compiled.tears[tear]].state);
             // An implicit block's rows are read at the tears as the states hold them (keeping changes nothing written).
@@ -480,17 +394,19 @@ private:
         if (residualOf_.size() != states_.size()) residualOf_.assign(states_.size(), 0.0);
         for (const auto state : node.stateIndexes) residualOf_[state] = 0.0;
         std::vector<unsigned char> started(node.stateIndexes.size(), 0);
-        for (std::size_t position = 0; position < evaluated_.size(); ++position) {
-            const auto& part = evaluated_[position];
-            const auto& task = node.contributions[position];
+        // Summed in the node's order of parts: a program's part comes back after every equation's, so the parts are put back in order
+        // by their numbers first (a node whose programs' parts come last is already in order, and sums as before).
+        const auto bySequence = [](const EvaluatedContribution& left, const EvaluatedContribution& right) { return left.sequence < right.sequence; };
+        if (!std::is_sorted(evaluated_.begin(), evaluated_.end(), bySequence)) std::stable_sort(evaluated_.begin(), evaluated_.end(), bySequence);
+        for (const auto& part : evaluated_) {
             const double value = part.value;
             if (!std::isfinite(value)) {
-                throwPartNonFinite(node.stateIndexes.at(task.outputStateIndex));
+                throwPartNonFinite(node.stateIndexes.at(part.outputStateIndex));
             }
-            const auto state = node.stateIndexes.at(task.outputStateIndex);
-            if (!started[task.outputStateIndex]) {
+            const auto state = node.stateIndexes.at(part.outputStateIndex);
+            if (!started[part.outputStateIndex]) {
                 residualOf_[state] = value;
-                started[task.outputStateIndex] = 1;
+                started[part.outputStateIndex] = 1;
             } else {
                 residualOf_[state] += value;
             }
@@ -567,51 +483,36 @@ private:
         ++statistics_.iterations;
     }
 
-    double scaleOf(std::size_t entry, double value) const {
-        const auto state = system_.entries[entry].state;
-        const auto& settings = system_.settings;
-        const double size = std::abs(value);
-        double scale = 0;
-        if (settings.tolerance > 0) {
-            scale = settings.tolerance * std::max(1.0, size);
-        } else if (settings.errorControlled) {
-            const double absolute = state < settings.absolute.size() ? settings.absolute[state] : settings.relative;
-            scale = absolute + settings.relative * size;
-        } else {
-            const bool own = state < settings.ownAbsolute.size() && settings.ownAbsolute[state] && state < settings.absolute.size();
-            scale = 1e-10 * size + (own ? settings.absolute[state] : 1e-10 * std::max(1.0, size));
-        }
-        return scale > 0 ? scale : 1e-10 * std::max(1.0, size);
-    }
+    double scaleOf(std::size_t entry, double value) const { return integrators::instantScale(system_.settings, system_.entries[entry].state, value); }
 
-    double threshold() const {
-        const auto& settings = system_.settings;
-        return settings.tolerance > 0 || !settings.errorControlled ? 1.0 : 0.01;
-    }
+    double threshold() const { return integrators::instantThreshold(system_.settings); }
+
+    // A block as instantSolve.hpp solves it: its tears (every unknown of an implicit block), their states, its rows.
+    struct ImplicitBlock {
+        InstantSolver& solver;
+        const InstantBlock& block;
+        std::size_t size() const { return block.tears.size(); }
+        std::size_t state(std::size_t unknown) const { return solver.system_.entries[block.tears[unknown]].state; }
+        double value(std::size_t unknown) const { return solver.states_.at(state(unknown)); }
+        bool implicitRow(std::size_t row) const { return solver.system_.entries[block.rows[row]].implicit; }
+        void residual(const std::vector<double>& y, std::vector<double>& r) { solver.residual(block, y, r); }
+        bool residualTrial(const std::vector<double>& y, std::vector<double>& r) { return solver.residualTrial(block, y, r); }
+        void entries(std::vector<RowDerivative>& out) { out = solver.implicitEntriesAt(block); }
+        void refreshed() { ++solver.statistics_.refreshed; }
+        [[noreturn]] void singular() { solver.throwSingular(block); }
+        [[noreturn]] void notConverged(const std::vector<double>& r, std::size_t tries, InstantSolve kind) { solver.throwNotConverged(block, r, tries, kind); }
+    };
 
     // The weighted root-mean-square norm of `values` (a correction or a residual, in the tears' units) at `y`.
-    double normOf(const InstantBlock& block, const std::vector<double>& values, const std::vector<double>& y) const {
-        double sum = 0;
-        for (std::size_t tear = 0; tear < values.size(); ++tear) {
-            const double scaled = values[tear] / scaleOf(block.tears[tear], y[tear]);
-            sum += scaled * scaled;
-        }
-        return std::sqrt(sum / static_cast<double>(std::max<std::size_t>(1, values.size())));
+    double normOf(const InstantBlock& block, const std::vector<double>& values, const std::vector<double>& y) {
+        return integrators::instantNorm(ImplicitBlock{*this, block}, system_.settings, values, y);
     }
 
     // The size of a residual: an explicit block's in the tears' units (normOf); an implicit block's rows each against its weight in the
     // factorisation used (InstantKept::rowWeights), an explicit row against its unknown's scale.
-    double residualNorm(const InstantBlock& block, const std::vector<double>& r, const std::vector<double>& y, const InstantKept& factors) const {
+    double residualNorm(const InstantBlock& block, const std::vector<double>& r, const std::vector<double>& y, const InstantKept& factors) {
         if (!block.implicit) return normOf(block, r, y);
-        double sum = 0;
-        for (std::size_t row = 0; row < r.size(); ++row) {
-            const bool implicitRow = system_.entries[block.rows[row]].implicit;
-            double weight = row < factors.rowWeights.size() ? factors.rowWeights[row] : 0.0;
-            if (!implicitRow || !(weight > 0)) weight = scaleOf(block.tears[row], y[row]);
-            const double scaled = r[row] / weight;
-            sum += scaled * scaled;
-        }
-        return std::sqrt(sum / static_cast<double>(std::max<std::size_t>(1, r.size())));
+        return integrators::instantResidualNorm(ImplicitBlock{*this, block}, system_.settings, r, y, factors);
     }
 
     // An implicit block's Jacobian, dr/dy at the values `states_` holds, as (row, column, value) entries: every row's derivatives
@@ -675,13 +576,8 @@ private:
             if (!factorInto(jacobianAt(block), block.tears.size(), kept)) throwSingular(block);
             return;
         }
-        const auto n = block.tears.size();
-        const auto entries = implicitEntriesAt(block);
-        kept.rowWeights.assign(n, 0.0);
-        for (const auto& entry : entries) {
-            kept.rowWeights[entry.row] += std::abs(entry.value) * scaleOf(block.tears[entry.state], states_.at(system_.entries[block.tears[entry.state]].state));
-        }
-        if (!factorEntries(n, entries, kept)) throwSingular(block);
+        ImplicitBlock adapter{*this, block};
+        integrators::factorInstantBlock(adapter, system_.settings, kept);
     }
 
     std::vector<std::size_t> blockStates(const InstantBlock& block) const {
@@ -781,12 +677,6 @@ private:
         const auto& block = system_.blocks[index];
         const auto& kept = system_.kept[index];
         const auto n = block.tears.size();
-        std::vector<double> y(n);
-        if (kept.ready) {
-            y = kept.guess;
-        } else {
-            for (std::size_t tear = 0; tear < n; ++tear) y[tear] = states_.at(system_.entries[block.tears[tear]].state);
-        }
         const bool jump = kind != InstantSolve::stage;
         // A part giving no number during a stage's solve rejects the step (throwPartNonFinite, evaluateResidualNode).
         struct Rejecting {
@@ -797,10 +687,21 @@ private:
         rejectNonFinite_ = !jump;
         const auto limit = jump ? std::max(system_.settings.jumpIterationLimit, system_.settings.iterationLimit) : system_.settings.iterationLimit;
         ++statistics_.solves;
+        finalResidual_.resize(system_.blocks.size());
+        // A block with algebraic states: instantSolve.hpp, the Newton block code export pastes.
+        if (block.implicit) {
+            ImplicitBlock adapter{*this, block};
+            return integrators::solveInstantBlock(adapter, system_.kept[index], kind, system_.settings, finalResidual_[index]);
+        }
+        std::vector<double> y(n);
+        if (kept.ready) {
+            y = kept.guess;
+        } else {
+            for (std::size_t tear = 0; tear < n; ++tear) y[tear] = states_.at(system_.entries[block.tears[tear]].state);
+        }
         std::vector<double> r(n);
         residual(block, y, r);
         std::size_t tries = 1;
-        finalResidual_.resize(system_.blocks.size());
         const auto done = [&]() { finalResidual_[index] = r; };
         // At the point kept, to the bit: its values as they were.
         if (kept.ready && kept.residual.size() == n && std::equal(r.begin(), r.end(), kept.residual.begin(),
@@ -831,7 +732,6 @@ private:
             refreshed = true;
             ++statistics_.refreshed;
         };
-        if (block.implicit) return iterateImplicit(block, kind, limit, y, r, tries, factors, local, refreshed, done);
         // A ring of outputs worked out at the stages (FMUs in Model Exchange).
         double previous = std::numeric_limits<double>::infinity();
         std::vector<double> next(n);
@@ -874,83 +774,6 @@ private:
                 previous = std::numeric_limits<double>::infinity();
                 continue;
             }
-            previous = size;
-        }
-    }
-
-    // An implicit block's Newton iterations (a block with algebraic states), from `y` with its residual `r`, after `tries` evaluations.
-    // An iterate reached by a correction is accepted on the next correction, worked out from its residual with the factorisation in hand
-    // (a back substitution, no evaluation): when the factorisation was made at the iterate itself, that correction is Newton's estimate of
-    // its error, and is accepted within the threshold; with a factorisation made elsewhere (kept at the last accepted point, or made at an
-    // earlier iterate), its ratio to the correction just applied measures the contraction theta, and the iterate is accepted when the rest
-    // of the chord iteration's corrections, at most size / (1 - theta), are within the threshold. A residual alone, weighed against the
-    // kept factorisation's rows, accepts errors up to its condition number times the threshold (two unknowns joined stiffly) or the ratio
-    // of its slopes (a kink between the kept point and the solution); the correction measured through the factorisation does not.
-    // Contracting by less than ten times (or not at all, which a kink gives), the Jacobian is made afresh at the iterate, for this solve.
-    template <typename Done>
-    void iterateImplicit(const InstantBlock& block, InstantSolve kind, std::size_t limit, std::vector<double>& y, std::vector<double>& r,
-                         std::size_t& tries, const InstantKept*& factors, InstantKept& local, bool refreshed, Done&& done) {
-        const auto n = block.tears.size();
-        const bool jump = kind != InstantSolve::stage;
-        const double threshold = this->threshold();
-        std::vector<double> correction(n);
-        std::vector<double> next(n);
-        std::vector<double> trial(n);
-        // Whether the factorisation in hand was made at `y`; whether a correction has been applied in this solve, and its weighted size
-        // (with a line search, the part of it taken) under the factorisation in hand.
-        bool freshAt = refreshed;
-        bool moved = false;
-        double applied = 0;
-        double previous = std::numeric_limits<double>::infinity();
-        const auto correct = [&]() {
-            correction = r;
-            solveWith(*factors, correction);
-            for (auto& value : correction) value = -value;
-            const double size = normOf(block, correction, y);
-            if (!std::isfinite(size)) throwSingular(block);
-            return size;
-        };
-        const auto accepted = [&](double size) {
-            if (!moved) return false;
-            if (freshAt) return size <= threshold;
-            const double theta = applied > 0 ? size / applied : (size > 0 ? std::numeric_limits<double>::infinity() : 0.0);
-            return theta < 1.0 && size <= (1.0 - theta) * threshold;
-        };
-        for (;;) {
-            double size = correct();
-            if (accepted(size)) return done();
-            if (!freshAt && (size > threshold || moved) && size > 0.1 * previous) {
-                factorAt(block, local);
-                factors = &local;
-                freshAt = true;
-                ++statistics_.refreshed;
-                size = correct();
-                if (accepted(size)) return done();
-            }
-            if (tries >= limit) throwNotConverged(block, r, tries, kind);
-            double step = 1.0;
-            if (jump && size > threshold) {
-                // A backtracking line search on the residual's norm, from a start or after a jump; a trial outside a part's domain (no
-                // number) is a step too long, halved like any other.
-                const double before = residualNorm(block, r, y, *factors);
-                for (;; step *= 0.5) {
-                    for (std::size_t tear = 0; tear < n; ++tear) next[tear] = y[tear] + step * correction[tear];
-                    ++tries;
-                    const bool finite = residualTrial(block, next, trial);
-                    const bool last = step <= 1.0 / 1024.0 || tries >= limit;
-                    if (finite && (last || residualNorm(block, trial, next, *factors) <= (1.0 - 1e-4 * step) * before)) break;
-                    if (last) throwNotConverged(block, r, tries, kind);
-                }
-                r = trial;
-            } else {
-                for (std::size_t tear = 0; tear < n; ++tear) next[tear] = y[tear] + correction[tear];
-                residual(block, next, r);
-                ++tries;
-            }
-            std::swap(y, next);
-            moved = true;
-            freshAt = false;
-            applied = step * size;
             previous = size;
         }
     }
@@ -1472,6 +1295,9 @@ std::shared_ptr<InstantSystem> compileInstantSystem(const ExecutionPlan& plan) {
             own.stateIds = node.stateIds;
             own.stateIndexes = node.stateIndexes;
             if (hasTasks) own.contributions = parts->second;
+            // Each part numbered by its place in the node: evaluateContributionTasksInto gives a program's part after every equation's, so
+            // its value is found by this number (evaluateResidualNode, constraintRowDerivatives), not by its place in what it gives.
+            for (std::size_t part = 0; part < own.contributions.size(); ++part) own.contributions[part].sequence = part;
             system->residualNodeOf[index] = nodes->size();
             system->residualPlanNode.push_back(index);
             std::vector<std::size_t> outputs;
@@ -1608,7 +1434,10 @@ void constraintRowDerivatives(const ExecutionPlan& plan, const InstantSystem& sy
                 local.resize(node.stateIndexes.size());
                 for (std::size_t index = 0; index < local.size(); ++index) local[index] = moved.at(node.stateIndexes[index]);
                 evaluateContributionTasksInto(node, local, moved, parameters[residualNode], time, 0, providers, nullptr, nullptr, nullptr, evaluated, scratch);
-                return evaluated.at(task).value;
+                // Found by its number: a program's part comes back after every equation's, whatever its place in the node.
+                const auto found = std::find_if(evaluated.begin(), evaluated.end(), [&](const EvaluatedContribution& entry) { return entry.sequence == part.sequence; });
+                if (found == evaluated.end()) throw std::runtime_error("A program's part of a residual was not evaluated.");
+                return found->value;
             };
             std::vector<std::size_t> bound;
             for (const auto& binding : part.bindings) {
@@ -1694,15 +1523,7 @@ StateValues instantValuesAtStart(const ExecutionPlan& plan, StateValues states, 
 }
 
 bool solveConstraintSystem(std::size_t n, const std::vector<RowDerivative>& entries, std::vector<double>& rhs, std::size_t columns) {
-    InstantKept factors;
-    if (!factorEntries(n, entries, factors)) return false;
-    std::vector<double> values(n);
-    for (std::size_t column = 0; column < columns; ++column) {
-        for (std::size_t row = 0; row < n; ++row) values[row] = rhs[row * columns + column];
-        solveWith(factors, values);
-        for (std::size_t row = 0; row < n; ++row) rhs[row * columns + column] = values[row];
-    }
-    return true;
+    return integrators::solveInstantSystem(n, entries, rhs, columns);
 }
 
 std::vector<std::pair<std::string, MessageArguments>> largeConstraintBlocks(const ExecutionPlan& plan, std::size_t above) {

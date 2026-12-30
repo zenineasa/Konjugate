@@ -20,8 +20,9 @@
 #   - { "kind": "script", "ops": [...] }: one instance driven call by call, each op's outcome recorded: start (instantiated, setup and
 #     Initialization Mode at "startTime", then, unless "init", out of it with its event loop and into Continuous-Time Mode), get (variables by
 #     name), derivatives, indicators, exitInit, enterEvent, update (one newDiscreteStates/updateDiscreteStates), eventLoop (updates until no
-#     more is asked), continuous, set (a variable by name), time, states, save (the FMU state taken and serialized, hex), load (hex
-#     deserialized and set: "ok" or the error), each a failure recorded as { "error" } rather than ending the job.
+#     more is asked), continuous, set (a variable by name), time, states, save (the FMU state taken and serialized, hex), load (hex, or
+#     without it the last state saved in this script, deserialized and set: "ok" or the error), each a failure recorded as { "error" }
+#     rather than ending the job.
 #
 # An FMI 2.0 FMU carrying its Apple Silicon binary only under aarch64-darwin has it copied to darwin64 for FMPy 0.3.21 to find, as in
 # fmpyModelExchange.py.
@@ -265,6 +266,7 @@ for task in job['tasks']:
     elif task['kind'] == 'script':
         by_name = {variable.name: variable.valueReference for variable in description.modelVariables}
         model = None
+        saved = None
         records = []
         for op in task['ops']:
             kind = op['op']
@@ -312,9 +314,10 @@ for task in job['tasks']:
                 elif kind == 'save':
                     state = model.getFMUState() if fmi3 else model.getFMUstate()
                     serialized = model.serializeFMUState(state) if fmi3 else model.serializeFMUstate(state)
+                    saved = serialized
                     records.append(serialized.hex())
                 elif kind == 'load':
-                    serialized = bytes.fromhex(op['hex'])
+                    serialized = bytes.fromhex(op['hex']) if 'hex' in op else saved
                     state = model.deserializeFMUState(serialized) if fmi3 else model.deSerializeFMUstate(serialized)
                     if fmi3:
                         model.setFMUState(state)

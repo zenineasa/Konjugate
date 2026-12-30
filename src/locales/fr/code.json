@@ -240,7 +240,6 @@
     "codeEditor.writeInCpp.useTitle": "Mettre ce programme C++ dans le modèle à la place du programme Python, qui est conservé et peut être rétabli",
     "codeEditor.writingAProgram": "Écrire un programme ›",
     "codeExport.algebraicCycle": "Les mises à jour du nœud « {node} » fixées immédiatement (termes sources setsValue) dépendent les unes des autres en cycle.",
-    "codeExport.constraints": "Ce modèle contient des valeurs déterminées à chaque instant ({state} de {node}) ; leur exportation sous forme de code viendra dans une version ultérieure.",
     "codeExport.entity.nodeProvider": "Fournisseur de nœud de calcul du nœud « {node} »",
     "codeExport.entity.relationship": "Relation « {name} »",
     "codeExport.entity.sourceTerm": "Terme source du nœud « {node} »",

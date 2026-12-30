@@ -35,6 +35,7 @@ export const engineTestScripts = [
     ['tests/engine/fmiModelExchangeExportEvents.mjs', withEngine],
     ['tests/engine/modelExchangeLoops.mjs', withEngine],
     ['tests/engine/algebraicConstraints.mjs', withEngine],
+    ['tests/engine/constraintExport.mjs', withEngine],
     ['tests/engine/acausalLibrary.mjs', withEngine],
     ['tests/engine/constraintExamples.mjs', withEngine],
     ['tests/engine/timeBindingContract.mjs', withEngine],

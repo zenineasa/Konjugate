@@ -198,12 +198,16 @@ fmi2Status fmi2EnterContinuousTimeMode(fmi2Component c) {
     return fmi2OK;
 }
 
-// No step events (modelDescription.xml says completedIntegratorStepNotNeeded="true"): a host that calls it anyway is told none.
+// No step events: a model with algebraic states keeps them at each accepted step (modelDescription.xml then says
+// completedIntegratorStepNotNeeded="false"); any other is told nothing (it says "true"), and a host that calls it anyway is told none.
 fmi2Status fmi2CompletedIntegratorStep(fmi2Component c, fmi2Boolean, fmi2Boolean* enterEventMode, fmi2Boolean* terminateSimulation) {
     if (!asInstance(c)) return fmi2Error;
     if (enterEventMode) *enterEventMode = fmi2False;
     if (terminateSimulation) *terminateSimulation = fmi2False;
-    return fmi2OK;
+    return guarded(c, "fmi2CompletedIntegratorStep", [&](FmuInstance& instance) {
+        if (instance.model->needsCompletedIntegratorStep()) instance.model->completedIntegratorStep();
+        return fmi2OK;
+    });
 }
 
 fmi2Status fmi2SetTime(fmi2Component c, fmi2Real time) {

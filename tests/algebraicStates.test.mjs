@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // Algebraic states in the app's modules (docs/proposals/algebraicConstraints.md, stage 2): what the file holds for them (src/algebraicStates.mjs)
-// and how each writer keeps it, and every export refusing a model with one by name until stage 5. The engine's runs of them are
+// and how each writer keeps it, and every export writing a model with one (stage 5; an SSP refusing a block across components by name). The engine's runs of them are
 // tests/engine/algebraicConstraints.mjs.
 
 import assert from 'node:assert/strict';
@@ -14,6 +14,8 @@ import { englishText } from '../src/i18n.mjs';
 import { heldRelationshipArrays, fileFormOfHeld } from '../src/relationshipArrays.mjs';
 import { planSspExport } from '../src/sspExport.mjs';
 import { diodeClamp } from './engine/fixtures/algebraicModels.mjs';
+import { chainedGains } from './sspExportCases.mjs';
+import { instancePorts } from '../src/components.mjs';
 
 const refusal = (run) => {
     try {
@@ -24,22 +26,43 @@ const refusal = (run) => {
     return null;
 };
 
-test('every export refuses a model with an algebraic state by name, naming the state', () => {
+test('every export writes a model with an algebraic state (stage 5): the code solves it, the FMUs hold it, the SSP keeps it in one FMU', () => {
     const { document } = diodeClamp();
     const named = { node: 'Junction', state: 'Voltage' };
     assert.deepEqual(firstAlgebraicState(document), named);
-    assert.deepEqual(refusal(() => generateStandaloneProgram(document, 'cpp')), { key: 'codeExport.constraints', values: named });
-    assert.deepEqual(refusal(() => generateStandaloneProgram(document, 'python')), { key: 'codeExport.constraints', values: named });
-    assert.deepEqual(refusal(() => generateFmiModel(document)), { key: 'fmiExport.constraints', values: named });
-    assert.deepEqual(refusal(() => generateFmiModelExchangeModel(document)), { key: 'fmiExport.constraints', values: named });
+    // The Newton header pasted, the block's residual written, the junction's voltage solved at the start (the engine's numbers are
+    // tests/engine/constraintExport.mjs's).
+    const cpp = generateStandaloneProgram(document, 'cpp');
+    assert.match(cpp, /void solveInstantBlock\(Block& block/);
+    assert.match(cpp, /instantAccept\(konjugate::integrators::InstantSolve::start, 0\.0, globalState, true\);/);
+    const python = generateStandaloneProgram(document, 'python');
+    assert.match(python, /def solve_instant_block\(/);
+    assert.match(python, /instant_accept\(INSTANT_START, 0\.0, global_state, True\)/);
+    assert.match(generateFmiModel(document).source, /instantAccept\(/);
+    assert.match(generateFmiModelExchangeModel(document).source, /refreshInstant\(\)/);
     const plan = planSspExport(document, { name: 'Diode clamp' });
-    assert.deepEqual(plan.problems.filter((problem) => problem.key === 'sspExport.constraints'), [{ key: 'sspExport.constraints', values: named }]);
-    assert.match(englishText('codeExport.constraints', named), /Junction's Voltage/);
-    // The same model with the junction's voltage a Rate is exported as before: the refusal is the algebraic state's alone.
-    const plain = structuredClone(document);
-    plain.nodes[0].states[0].kind = 'rate';
-    assert.equal(firstAlgebraicState(plain), null);
-    assert.equal(planSspExport(markAlgebraicStates(plain), { name: 'Diode clamp' }).problems.some((problem) => problem.key === 'sspExport.constraints'), false);
+    assert.deepEqual(plan.problems, [], 'A block inside the part Konjugate builds is solved in its FMU.');
+    for (const key of ['codeExport.constraints', 'fmiExport.constraints', 'sspExport.constraints']) assert.equal(englishText(key, named), key, `${key} is gone.`);
+});
+
+test('an SSP with Components as their own FMUs refuses a block across components by name, and offers the forms that keep it in one FMU', () => {
+    const { document, instances } = chainedGains();
+    const y = instancePorts(document, instances.GainB).find((port) => port.declared && port.name === 'y');
+    // GainB's output and the sink found together: the sink's balance reads the output, the output's reads the sink.
+    for (const definition of document.subsystemDefinitions) for (const node of definition.document.nodes) for (const state of node.states) if (state.symbol === 'y') state.kind = 'algebraic';
+    for (const node of document.nodes) for (const state of node.states) if (node.subsystemId != null && state.symbol === 'y') state.kind = 'algebraic';
+    document.nodes.find((node) => node.id === 1005).states[0].kind = 'algebraic';
+    document.edges.push({
+        id: 2004, name: 'Back', source: { nodeId: 1005, stateId: 1006 }, target: { nodeId: y.nodeId, stateId: y.stateId }, directionality: 'directed', equation: '-w',
+        equationModel: { latex: '-w', output: { role: 'target', stateId: y.stateId }, bindings: [{ kind: 'state', role: 'source', nodeId: 1005, stateId: 1006, symbol: 'w' }], mathJson: ['Negate', 'w'] }, parameters: []
+    });
+    const across = planSspExport(structuredClone(document), { name: 'Chained gains', componentFmus: true }).problems.filter((problem) => problem.key === 'sspExport.constraintAcrossComponents');
+    assert.deepEqual(across.map((problem) => problem.values), [{ block: 'Output.Y', components: 'ChainedGains, GainB' }, { block: 'Sink.Z', components: 'ChainedGains, GainB' }]);
+    assert.match(englishText(across[0].key, across[0].values), /Output\.Y.*ChainedGains, GainB.*Components as their own FMUs.*Konjugate project/);
+    // Without the option the whole of it is the one FMU Konjugate builds, which solves the block.
+    assert.deepEqual(planSspExport(structuredClone(document), { name: 'Chained gains' }).problems.filter((problem) => problem.key === 'sspExport.constraintAcrossComponents'), []);
+    // GainA's output, found alone inside GainA, is no block across components.
+    assert.equal(across.some((problem) => problem.values.components.includes('GainA')), false);
 });
 
 test('"algebraic" means one thing: the cycle of values set at once is said in Updates', () => {

@@ -231,12 +231,16 @@ FMI3_Export fmi3Status fmi3EnterContinuousTimeMode(fmi3Instance instance) {
     return fmi3OK;
 }
 
-// No step events (modelDescription.xml says needsCompletedIntegratorStep="false"): a host that calls it anyway is told none.
+// No step events: a model with algebraic states keeps them at each accepted step (modelDescription.xml then says
+// needsCompletedIntegratorStep="true"); any other is told nothing (it says "false"), and a host that calls it anyway is told none.
 FMI3_Export fmi3Status fmi3CompletedIntegratorStep(fmi3Instance instance, fmi3Boolean, fmi3Boolean* enterEventMode, fmi3Boolean* terminateSimulation) {
     if (!asInstance(instance)) return fmi3Error;
     if (enterEventMode) *enterEventMode = fmi3False;
     if (terminateSimulation) *terminateSimulation = fmi3False;
-    return fmi3OK;
+    return guarded(instance, "fmi3CompletedIntegratorStep", [&](FmuInstance& fmu) {
+        if (fmu.model->needsCompletedIntegratorStep()) fmu.model->completedIntegratorStep();
+        return fmi3OK;
+    });
 }
 
 FMI3_Export fmi3Status fmi3SetTime(fmi3Instance instance, fmi3Float64 time) {

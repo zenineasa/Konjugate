@@ -2113,6 +2113,16 @@ private:
         ReadingAsGiven reading(switchingReadsAsGiven);
         std::vector<double> read = switching->latches;
         acceptStageValues(values, time, InstantSolve::jump);
+        // Each algebraic state's least and greatest value over the passes' solves.
+        const auto& constrained = executionPlan.constraintStates;
+        std::vector<double> lowest(constrained.size()), highest(constrained.size());
+        for (std::size_t index = 0; index < constrained.size(); ++index) lowest[index] = highest[index] = values[constrained[index]];
+        const auto spread = [&]() {
+            for (std::size_t index = 0; index < constrained.size(); ++index) {
+                lowest[index] = std::min(lowest[index], values[constrained[index]]);
+                highest[index] = std::max(highest[index], values[constrained[index]]);
+            }
+        };
         constexpr std::size_t passes = 8;
         bool settled = false;
         for (std::size_t pass = 0; pass < passes && !settled; ++pass) {
@@ -2121,13 +2131,39 @@ private:
             if (settled) break;
             read = switching->latches;
             acceptStageValues(values, time, InstantSolve::jump);
+            spread();
         }
         // Still disagreeing: each branch's values turn the conditions to the other (two switches each turning the other off). There is no
         // consistent point to go on from, so the run stops, naming the algebraic states, rather than going on from the last branch tried
         // (where the conditions, read again at the next event, would flip without end).
+        // Unless every branch gave the algebraic states the same values to within a hundred times what the solve finds them to: then the
+        // conditions that turn sit on zero to within the solve's own accuracy, finer than a condition waits to move clear of zero after
+        // an event (1e-10 of its largest magnitude), so the solve's last digits turn them, not the model. Each is kept on the branch the
+        // jump gave it, the states found on it, and it waits to move clear of zero, as after an event.
         if (!settled) {
             switching->relatch(time, values);
-            if (switching->latches != read) {
+            const auto& settings = executionPlan.instantSystem->settings;
+            bool withinSolve = true;
+            for (std::size_t index = 0; index < constrained.size() && withinSolve; ++index) {
+                const auto state = constrained[index];
+                withinSolve = highest[index] - lowest[index] <= 100.0 * integrators::instantScale(settings, state, values[state]) * integrators::instantThreshold(settings);
+            }
+            if (switching->latches != read && withinSolve) {
+                std::vector<std::size_t> turning;
+                for (std::size_t index = 0; index < read.size(); ++index) {
+                    if (switching->latches[index] == read[index]) continue;
+                    switching->latches[index] = before[index];
+                    turning.push_back(index);
+                }
+                acceptStageValues(values, time, InstantSolve::jump);
+                switching->evaluate(time, values, switching->values);
+                for (const auto index : turning) {
+                    switching->armed[index] = 0;
+                    if (!switching->resetArming.empty() && switching->resetArming[index]) {
+                        switching->overshoots[index] = std::max(switching->overshoots[index], std::abs(switching->values[index]));
+                    }
+                }
+            } else if (switching->latches != read) {
                 const auto& states = executionPlan.constraintStates;
                 std::ostringstream message;
                 message << std::setprecision(6) << "At t = " << time << " s the conditions in the equations of " << stateListText(executionPlan, states)

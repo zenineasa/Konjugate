@@ -37,6 +37,10 @@
 //     both agreeing, an unknown form refused, an explicit method reporting the state-space form; the diode clamp forced into it; a ladder
 //     rerun, continued from a checkpoint, under the thread pool and partitioned, back at a checkpoint and given back (restoreState) to the bit;
 //     a stored schedule's step (its corner inside a global step and on its boundary) under each stiff method, z found again at the corner.
+//   - A switch whose two branches' values lie within the solve's accuracy of it (the switched diode with a reset under Rodas4 at
+//     constraints.tolerance 1e-10, and under BDF) kept on the event's branch; two branches far apart, each turning the other, refused.
+//   - A program's part ahead of equations' in one residual node (the source a program, the junction's first part; a program's part onto
+//     one found state before an equation's onto another) equal to the same written as equations.
 //   - With OpenModelica and Julia installed (npm run benchmark:setup): the diode clamp at 1e-10 under OpenModelica's IDA and DASSL and
 //     Julia's Rodas5P and FBDF with a singular mass matrix, each against the same independent reference as Konjugate's.
 //   - Models without algebraic states are covered by exampleDigests.mjs (bit-identical) and the performance gate.
@@ -58,6 +62,7 @@ import {
     diode, diodeClamp, diodeReference, diodeResidual, fourBar, fractionExact, fractions, linkage, linkageClosedForm, rlcCircuit, rlcExactCharge, robertsonDae
 } from './fixtures/algebraicModels.mjs';
 import { constraintReviewCases } from './fixtures/constraintReviewCases.mjs';
+import { sourceProgram, switchedDiode } from './fixtures/constraintExport/besideConstraints.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
 const options = { applicationPath: root, resourcesPath: '', packaged: false };
@@ -912,6 +917,64 @@ class Diode(Node):
         assert.ok(issues.some((entry) => entry.code === 'algebraicStateSet'), `A program setting the junction is refused: ${JSON.stringify(issues.map((entry) => entry.code))}.`);
     }
 
+    // A program's part ahead of equations' in one residual: the engine evaluates a node's equations first and its programs after, so each
+    // part's value is paired with its part by its number (evaluateResidualNode, constraintRowDerivatives in engine/src/instantSystem.cpp).
+    {
+        // The source's current a program of the junction's own, its first part, before the diode's and the resistor's equations.
+        const differences = [];
+        for (const method of ['euler', 'rungeKutta4', 'tsit5', 'rodas5p']) {
+            const configuration = configurationFor(method, { step: 1e-5, stop: 0.02, interval: 0.005, absolute: 1e-16 });
+            const programmed = sourceProgram('python');
+            const result = await samplesOf(programmed.document, configuration);
+            const equations = await samplesOf(diodeClamp().document, configuration);
+            let largest = 0;
+            for (const sample of result.samples) {
+                const other = equations.samples.find((entry) => entry.time === sample.time);
+                largest = Math.max(largest, Math.abs(valueAt(sample, programmed.voltage) - valueAt(other, programmed.voltage)));
+                const residual = diodeResidual(sample.time, valueAt(sample, programmed.voltage), valueAt(sample, programmed.charge));
+                assert.ok(Math.abs(residual) <= 1e-9, `${method}, the source a program before the equations: the junction at t = ${sample.time} is ${residual} A off.`);
+            }
+            assert.ok(largest <= 1e-6, `${method}: the source as the junction's first part, a program, gives the equations' junction within 1e-6 (${exp(largest)} V).`);
+            differences.push(`${method} ${exp(largest)}`);
+        }
+        // Two found states in one node solved together: a program's part onto a first (0 = 1 + x - a - b), an equation's onto b after it
+        // (0 = a - b - b^3 / 10), x' = -b; equal to the same with the program's part written as an equation.
+        const build = (programmed) => {
+            const model = createModel(programmed ? 'Program first' : 'Equations');
+            const node = model.node('Node', { states: [['x', 'X', 1, ''], ['a', 'A', 0, '', 'algebraic'], ['b', 'B', 0, '', 'algebraic']] });
+            model.sourceTerm(node, 'x', negate('b'), { b: state(node, 'b') });
+            model.sourceTerm(node, 'a', difference(sum(1, 'x'), sum('a', 'b')), { x: state(node, 'x'), a: state(node, 'a'), b: state(node, 'b') });
+            model.sourceTerm(node, 'b', difference('a', sum('b', product(0.1, 'b', 'b', 'b'))), { a: state(node, 'a'), b: state(node, 'b') });
+            const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.01, outputInterval: 0.1 } });
+            if (programmed) {
+                const term = document.nodes[0].sourceTerms[1];
+                delete term.expressionModel;
+                delete term.expression;
+                term.implementation = { kind: 'python', providerApiVersion: 2,
+                    source: 'from konjugate.v2 import Input, Output, Relationship\n\n\nclass Part(Relationship):\n    x = Input()\n    a = Input()\n    b = Input()\n    y = Output()\n\n    def evaluate(self, t, v):\n        return 1 + v.x - v.a - v.b\n',
+                    bindings: ['x', 'a', 'b'].map((key) => ({ key, kind: 'state', nodeId: node.id, stateId: node.stateIds[key] })), output: { key: 'y', stateId: node.stateIds.a } };
+            }
+            return { document, ids: node.stateIds };
+        };
+        const twoStates = [];
+        for (const method of ['euler', 'rungeKutta4', 'tsit5', 'rodas5p']) {
+            const configuration = configurationFor(method, { step: 0.01, stop: 1, interval: 0.1, absolute: 1e-14 });
+            const programmed = build(true);
+            const result = await samplesOf(programmed.document, configuration);
+            const equations = await samplesOf(build(false).document, configuration);
+            let largest = 0;
+            for (const sample of result.samples) {
+                const other = equations.samples.find((entry) => entry.time === sample.time);
+                for (const key of ['x', 'a', 'b']) largest = Math.max(largest, Math.abs(valueAt(sample, programmed.ids[key]) - valueAt(other, programmed.ids[key])));
+                const [x, a, b] = ['x', 'a', 'b'].map((key) => valueAt(sample, programmed.ids[key]));
+                assert.ok(Math.abs(1 + x - a - b) <= 1e-9 && Math.abs(a - b - 0.1 * b ** 3) <= 1e-9, `${method}, a program's part first: a and b at t = ${sample.time} hold their equations (${a}, ${b}, x = ${x}).`);
+            }
+            assert.ok(largest <= 1e-8, `${method}: a program's part onto a before an equation's onto b gives the equations' run within 1e-8 (${exp(largest)}).`);
+            twoStates.push(`${method} ${exp(largest)}`);
+        }
+        lines.push(`A program's part ahead of equations' in one residual is paired with its own part: the source as the junction's first part, a Python program, gives the equations' junction (largest difference in V: ${differences.join(', ')}); a program's part onto one found state before an equation's onto another in the same node gives the equations' run (${twoStates.join(', ')}).`);
+    }
+
     // A part with a condition is latched for event location: a diode modelled as a switch (it conducts above 0.6 V) gives the junction a
     // kink, located to the step's tolerance rather than smeared across the step.
     {
@@ -974,6 +1037,41 @@ class Diode(Node):
 
 // ---- Conditions after jumps, restores and the stiff Jacobian (stage 2 review) ------------------------------------------------------------
 {
+    // A switch whose two branches' values both lie within the solve's accuracy of it: the switched diode with a reset at 9.47 ms under
+    // Rodas4 (constraints.tolerance 1e-10) and under BDF (its own tolerance), where the junction found on the event's branch sits a few
+    // 1e-11 V on the other side and the other branch's the same on this one. Kept on the event's branch, as the solve cannot tell them
+    // apart, the run goes on and agrees with a tight Tsit5 run; two switches each turning the other are still refused (below).
+    {
+        const { document } = switchedDiode({ reset: true });
+        const base = { targetTime: 0.02, globalTimeStep: 1e-4, outputInterval: 1e-4 };
+        const reference = await samplesOf(document, { ...base, method: 'tsit5', tolerance: { relative: 1e-12, absolute: 1e-14 } });
+        const gaps = [];
+        for (const [method, extra] of [['rodas4', { constraints: { tolerance: 1e-10 } }], ['bdf', {}]]) {
+            const result = await samplesOf(document, { ...base, method, tolerance: { relative: 1e-8, absolute: 1e-8 }, ...extra });
+            let largest = 0;
+            for (const sample of result.samples) {
+                const other = reference.samples.find((entry) => entry.time === sample.time);
+                for (const entry of sample.states) largest = Math.max(largest, Math.abs(entry.value - valueAt(other, entry.stateId)));
+            }
+            assert.equal(result.samples.length, reference.samples.length, `${method}: the switched diode with a reset runs to the end.`);
+            if (method === 'rodas4') assert.ok(largest <= 1e-9, `Rodas4: the switched diode with a reset within 1e-9 of a tight Tsit5 run (${exp(largest)}).`);
+            gaps.push(`${method} ${exp(largest)}`);
+        }
+        // 0 = (y > 0.5 ? x : 1 - x) - y with x put from 1 to 0.2 at t = 0.1: on its first branch y = 0.2 turns it to the second, where
+        // y = 0.8 turns it back. No consistent value, branches 0.6 apart: refused by name under each method.
+        const model = createModel('Two branches each turning the other');
+        const node = model.node('Node', { states: [['x', 'X', 1, ''], ['y', 'Y', 1, '', 'algebraic']] });
+        model.sourceTerm(node, 'x', 0, {});
+        model.sourceTerm(node, 'y', difference(['Which', ['Greater', 'y', 0.5], 'x', 'True', difference(1, 'x')], 'y'), { x: state(node, 'x'), y: state(node, 'y') });
+        model.reset(node, 'x', ['Greater', 't', 0.1], 0.2, { t: time });
+        const turning = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.05, outputInterval: 0.05 } });
+        for (const method of ['rungeKutta4', 'tsit5', 'rodas4']) {
+            const result = await run(turning, { targetTime: 0.3, globalTimeStep: 0.05, outputInterval: 0.05, method });
+            assert.match(result.error ?? '', /did not settle after a jump/, `${method}: two branches each turning the other are refused (${result.error}).`);
+        }
+        lines.push(`A switch whose branches' values both lie within the solve's accuracy of it is kept on the event's branch: the switched diode with a reset runs under Rodas4 at constraints.tolerance 1e-10 and under BDF (largest difference from a tight Tsit5 run: ${gaps.join(', ')}); two branches 0.6 apart, each turning the other, still refused.`);
+    }
+
     // A part with a condition after a reset: 0 = (x > 0.5 ? 10 : 1) - y, x' = 1, x put back to 0 at 1.1, and z += 1 when y < 5. The reset of
     // x puts y back on its other branch at the instant (not on the branch before the reset), so the next round sees y < 5 and z counts
     // each return: 1 after t = 1.1, 2 after 2.2.

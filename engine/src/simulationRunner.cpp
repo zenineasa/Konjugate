@@ -135,6 +135,10 @@ struct ProgramStepEvents {
     void fire(double time) { inner.fire(time); }
     bool accepted(double time, double step, const std::vector<double>& states) { return onAccepted(time, step, states); }
     bool reset(double time, std::vector<double>& states) { return integrators::resetAtEvent(inner, time, states); }
+    // Where the model jumps with no event located (events.hpp, restartAt): set in the mass-matrix form, which finds its algebraic states
+    // again there; none otherwise.
+    std::function<bool(double, std::vector<double>&)> onRestart{};
+    bool restarting(double time, std::vector<double>& states) { return onRestart ? onRestart(time, states) : false; }
 };
 
 // The switching conditions a whole-model step is given when a relationship array's members share functions (recommendation 20): forwarded
@@ -1693,7 +1697,20 @@ private:
     Values massMatrixResiduals;
     enum class ConstraintForm { automatic, stateSpace, massMatrix };
     static ConstraintForm constraintFormAsked(const boost::property_tree::ptree& configuration);
-    const Values& withResidualValues(const Values& values, double time) {
+    // In the mass-matrix form, a schedule's corner within a rounding of the global step's start or end (no breakpoint there: it is dropped
+    // as too close, scheduleBreakpoints): the step's residuals read the schedule as on the side of the corner the step lies on, so a step
+    // landing on the end, whose last evaluation is just before it, never sees the jump that belongs to the next global step, and one
+    // starting a rounding before the corner sees the value after it. NaN for none.
+    double cornerAfterStart = std::numeric_limits<double>::quiet_NaN();
+    double cornerBeforeEnd = std::numeric_limits<double>::quiet_NaN();
+    double cornerEnd = std::numeric_limits<double>::quiet_NaN();
+    double residualTime(double time) const {
+        if (time < cornerAfterStart) return cornerAfterStart;
+        if (time >= cornerBeforeEnd && time < cornerEnd) return std::nextafter(cornerBeforeEnd, -std::numeric_limits<double>::infinity());
+        return time;
+    }
+    const Values& withResidualValues(const Values& values, double givenTime) {
+        const double time = residualTime(givenTime);
         massMatrixScratch = values;
         massMatrixResiduals.assign(values.size(), 0.0);
         evaluateInstantResiduals(executionPlan, massMatrixScratch, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(),
@@ -5928,6 +5945,43 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         if (hasAnyWholeResets() && applyWholeResets(time, values, true)) changed = true;
         return changed;
     };
+    // In the mass-matrix form, where the model jumps with no event located (a schedule's corner a step landed on or a global step starts on,
+    // a condition read afresh at a step's start): the algebraic states found again on the model as it now is, so the method restarts from
+    // consistent values, as at an event; whether any moved.
+    const auto massMatrixRestart = [this](double time, Values& values) {
+        const Values before = values;
+        findAlgebraicStatesAtEvent(time, values);
+        bool changed = false;
+        for (const auto state : executionPlan.constraintStates) {
+            if (std::bit_cast<std::uint64_t>(values[state]) != std::bit_cast<std::uint64_t>(before[state])) changed = true;
+        }
+        return changed;
+    };
+    // In the mass-matrix form, the schedules' corners within a rounding of the global step's start and end (residualTime), and at a corner
+    // at the start the algebraic states found again on the schedules' values after it, the method starting from them.
+    const auto cornersAtEnds = [&] {
+        cornerAfterStart = cornerBeforeEnd = cornerEnd = std::numeric_limits<double>::quiet_NaN();
+        if (!massMatrixForm) return;
+        const auto near = [&](double corner, double at) {
+            return std::abs(corner - at) <= std::max(1e-9 * globalTimeStep, 1e3 * std::numeric_limits<double>::epsilon() * std::abs(at));
+        };
+        bool atStart = false;
+        for (const auto corner : scheduleBreakpoints(executionPlan, runControl.activeSchedules, currentTime - globalTimeStep, elapsed + globalTimeStep)) {
+            if (near(corner, currentTime)) {
+                atStart = true;
+                if (corner > currentTime) cornerAfterStart = corner;
+            }
+            if (near(corner, elapsed) && corner < elapsed) {
+                cornerBeforeEnd = corner;
+                cornerEnd = elapsed;
+            }
+        }
+        if (atStart) massMatrixRestart(std::isnan(cornerAfterStart) ? currentTime : cornerAfterStart, reached);
+    };
+    struct ClearingCorners {
+        Simulation& simulation;
+        ~ClearingCorners() { simulation.cornerAfterStart = simulation.cornerBeforeEnd = simulation.cornerEnd = std::numeric_limits<double>::quiet_NaN(); }
+    };
     // The switching conditions as the method is given them: with the resets applied at the events located when the model has any, and as
     // they are otherwise, so a model without resets steps exactly as it did.
     // With FMUs integrated by Konjugate: their own events put at their instants, every event's instant their updates and the resets together.
@@ -6093,15 +6147,19 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             }
         };
         integrators::Rodas4NoEvents none;
+        cornersAtEnds();
+        const ClearingCorners clearing{*this};
         if (programsAdvanceAtSteps) {
             const auto advance = [&](double time, double step, const Values& accepted) { return advanceProgramsAfter(time, step, accepted); };
             if (switching) {
                 withSwitching([&](auto& inner) {
                     ProgramStepEvents<std::remove_reference_t<decltype(inner)>, decltype(advance)> events{inner, advance};
+                    if (massMatrixForm) events.onRestart = massMatrixRestart;
                     globalStepWith(events);
                 });
             } else {
                 ProgramStepEvents<integrators::Rodas4NoEvents, decltype(advance)> events{none, advance};
+                if (massMatrixForm) events.onRestart = massMatrixRestart;
                 globalStepWith(events);
             }
         } else if (sensitivityTracker) {
@@ -6152,6 +6210,8 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         const bool cornerHere = std::any_of(around.begin(), around.end(), [&](double time) {
             return std::abs(time - currentTime) <= std::max(1e-9 * globalTimeStep, 1e3 * std::numeric_limits<double>::epsilon() * std::abs(currentTime));
         });
+        cornersAtEnds();
+        const ClearingCorners clearing{*this};
         const bool restart = cornerHere || runControl.parameterValues != bdfParameterValues || runControl.activeSchedules.size() != bdfSchedules
             || (switching && switching->latches != bdfLatches) || programMemoryTicked || exchangeJumped;
         programMemoryTicked = false;
@@ -6168,11 +6228,13 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             if (switching) {
                 withSwitching([&](auto& inner) {
                     ProgramStepEvents<std::remove_reference_t<decltype(inner)>, decltype(advance)> events{inner, advance};
+                    if (massMatrixForm) events.onRestart = massMatrixRestart;
                     integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
                         bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
                 });
             } else {
                 ProgramStepEvents<integrators::BdfNoEvents, decltype(advance)> events{none, advance};
+                if (massMatrixForm) events.onRestart = massMatrixRestart;
                 integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
                     bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
             }

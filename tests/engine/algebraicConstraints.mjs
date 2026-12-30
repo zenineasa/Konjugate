@@ -32,7 +32,8 @@
 //   - The mass-matrix form under Stiff (stage 8): the 500-junction diode ladder taken in it by Rodas4, Rodas5P and BDF, its stage matrix
 //     sparse with no dense fallback, against benchmarks/comparisons/references/diodeLadder500.json; constraints.form choosing either form,
 //     both agreeing, an unknown form refused, an explicit method reporting the state-space form; the diode clamp forced into it; a ladder
-//     rerun, continued from a checkpoint, under the thread pool and partitioned, back at a checkpoint and given back (restoreState) to the bit.
+//     rerun, continued from a checkpoint, under the thread pool and partitioned, back at a checkpoint and given back (restoreState) to the bit;
+//     a stored schedule's step (its corner inside a global step and on its boundary) under each stiff method, z found again at the corner.
 //   - With OpenModelica and Julia installed (npm run benchmark:setup): the diode clamp at 1e-10 under OpenModelica's IDA and DASSL and
 //     Julia's Rodas5P and FBDF with a singular mass matrix, each against the same independent reference as Konjugate's.
 //   - Models without algebraic states are covered by exampleDigests.mjs (bit-identical) and the performance gate.
@@ -47,7 +48,7 @@ import { EngineSession } from '../../src/engineSession.mjs';
 import { algebraicBlocks } from '../../src/algebraicStates.mjs';
 import { requiresWithFittedParts } from '../../src/fittedParts.mjs';
 import { lowerFittedParts } from '../../src/fittedLowering.mjs';
-import { createModel, difference, negate, parameter, state, sum, time } from '../../benchmarks/lib/project.mjs';
+import { createModel, difference, negate, parameter, product, state, sum, time } from '../../benchmarks/lib/project.mjs';
 import {
     diode, diodeClamp, diodeReference, diodeResidual, fourBar, fractionExact, fractions, linkage, linkageClosedForm, rlcCircuit, rlcExactCharge, robertsonDae
 } from './fixtures/algebraicModels.mjs';
@@ -1039,6 +1040,69 @@ for (const [, check] of constraintReviewCases) lines.push(await check());
         }
         lines.push('A session in the mass-matrix form (Rodas4, Rodas5P, BDF): back at a checkpoint with the charge replaced, the junction is found again and holds at every sample after; back at a checkpoint twice, the same bits; the state given back runs on to the bit (Rodas5P).');
     }
+}
+
+// ---- The mass-matrix form at a schedule's corner (stage 8 review) ------------------------------------------------------------------------
+{
+    // Ten Rate states x_i' = z - x_i, each on a two-way relationship to one algebraic z, whose own part is z - p or z + 0.1 z^3 - p: a
+    // block of one algebraic state reaching ten Rate states, which the automatic rule takes in the mass-matrix form. p is a stored schedule
+    // holding 1, then 5 from its corner on: at 0.73, inside a global step, or at 0.7, on one's boundary. At the corner z jumps with p, so the
+    // method's own z is stale there: it is found again at the corner and the method restarts from it, as it does at an event; every method
+    // then runs to the end (in a minute at most) and agrees with the state-space form, which solves z at every evaluation.
+    const cornerModel = (cubic, corner) => {
+        const model = createModel('corner');
+        const hub = model.node('A', { type: 'A', states: [['z', 'Z', 0, '', 'algebraic']] });
+        const xs = [];
+        for (let index = 0; index < 10; index += 1) {
+            const node = model.node(`B${index}`, { type: 'B', position: [3, index, 0], states: [['x', 'X', 0, '']] });
+            xs.push(node.stateIds.x);
+            model.edge(`L${index}`, hub, node, 'x', difference('sz', 'tx'), { sz: state(hub, 'z'), tx: state(node, 'x') }, { twoWay: true });
+        }
+        const own = cubic ? sum('z', product(0.1, 'z', 'z', 'z')) : 'z';
+        model.sourceTerm(hub, 'z', difference(own, 'p'), { z: state(hub, 'z'), p: parameter('P', 1, '') });
+        const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
+        document.sharedParameters = [{ id: 900, name: 'P', symbol: 'p', value: 1, unit: '', mode: 'constant', schedule: { interpolation: 'hold', samples: [[0, 1], [corner, 5], [1.93, 5]] } }];
+        document.nodes[0].sourceTerms[0].parameters.find((item) => item.symbol === 'p').sharedParameterId = 900;
+        return { document, z: hub.stateIds.z, xs };
+    };
+    // A run stopped after `limit` milliseconds, as an error: a run alternating accepted and refused steps without end would hold the suite.
+    const runLimited = async (document, configuration, limit = 60000) => {
+        const execution = await startEngineRun(JSON.stringify(document), { pacing: { mode: 'fastest' }, ...configuration }, options);
+        let stopped = false;
+        const timer = setTimeout(() => { stopped = true; try { process.kill(execution.pid, 'SIGKILL'); } catch { /* gone */ } }, limit);
+        try {
+            const result = await execution.completion;
+            return stopped ? { error: `still running after ${limit / 1000} s` } : result;
+        } catch (error) {
+            return { error: stopped ? `still running after ${limit / 1000} s` : error.message };
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    const value = (sample, id) => sample.states.find((entry) => entry.stateId === id).value;
+    const found = [];
+    for (const cubic of [false, true]) {
+        for (const corner of [0.73, 0.7]) {
+            const { document, z, xs } = cornerModel(cubic, corner);
+            for (const method of ['rodas4', 'rodas5p', 'bdf']) {
+                const configuration = (form) => ({ targetTime: 1.2, globalTimeStep: 0.1, outputInterval: 0.1, method, tolerance: { relative: 1e-6, absolute: 1e-8 }, constraints: { form } });
+                const label = `${cubic ? 'cubic' : 'linear'} z, p's corner at ${corner}, ${method}`;
+                const space = await runLimited(document, configuration('stateSpace'));
+                assert.ok(!space.error, `${label}, state-space form: ${space.error}`);
+                const mass = await runLimited(document, configuration('automatic'));
+                assert.ok(!mass.error, `${label}, mass-matrix form: ${mass.error}`);
+                assert.equal(mass.constraints.form, 'massMatrix', `${label}: the automatic rule takes the mass-matrix form.`);
+                assert.equal(mass.samples.length, space.samples.length, `${label}: the same samples in both forms.`);
+                let worst = 0;
+                mass.samples.forEach((sample, index) => {
+                    for (const id of [z, ...xs]) worst = Math.max(worst, Math.abs(value(sample, id) - value(space.samples[index], id)) / 5);
+                });
+                assert.ok(worst <= 1e-5, `${label}: the mass-matrix form is ${worst} (relative to p's 5) from the state-space form's.`);
+                found.push(worst);
+            }
+        }
+    }
+    lines.push(`A step of a schedule under the mass-matrix form (linear and cubic z, the corner inside a global step and on its boundary, Rodas4, Rodas5P, BDF): z found again at the corner, every run to the end, within ${Math.max(...found).toExponential(1)} of the state-space form.`);
 }
 
 // ---- Against OpenModelica and Julia (env-gated) ----------------------------------------------------------------------------------------

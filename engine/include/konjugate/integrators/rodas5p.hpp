@@ -154,6 +154,8 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
     std::size_t nextSample = 0;
     std::size_t fixedStep = 0;
     bool rejectedLast = false;
+    // Steps refused in a row: a hundred end the run, as under BDF (a step forced to land on a sliver could otherwise be refused for ever).
+    std::size_t rejectedInARow = 0;
     // Why the last step was refused at a stage, said if the step then becomes too small to take.
     std::string refused;
     bool haveJacobian = false;
@@ -207,6 +209,14 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
             step = target - time;
             lands = true;
         }
+        if (rejectedInARow == 100) {
+            std::ostringstream message;
+            message.precision(17);
+            message << "The stiff method could not take a step at " << time << " s: a hundred tries in a row failed; the model may be singular "
+                    << "there, or change faster than its tolerance allows.";
+            if (!refused.empty()) message << " The last try was refused: " << refused;
+            throw std::runtime_error(message.str());
+        }
         // Too small only when it could no longer move the time on (Hairer's test).
         if (!(step > std::numeric_limits<double>::min()) || !std::isfinite(step) || 0.1 * step <= std::abs(time) * std::numeric_limits<double>::epsilon()) {
             std::ostringstream message;
@@ -231,6 +241,7 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
             if (fixedSteps) throw std::runtime_error("The stiff method's matrix is singular at a fixed step; take more steps per global step.");
             controller.proposedStep = 0.5 * step;
             rejectedLast = true;
+            ++rejectedInARow;
             ++statistics.rejectedSteps;
             continue;
         }
@@ -273,6 +284,7 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
             refused = refusal.what();
             controller.proposedStep = step / shrinkLimit;
             rejectedLast = true;
+            ++rejectedInARow;
             ++statistics.rejectedSteps;
             for (const auto index : integratedStates) stage[index] = states[index];
             continue;
@@ -291,6 +303,7 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
             const double factor = std::isfinite(error) ? std::max(growLimit, std::min(shrinkLimit, std::pow(error, exponent) / safety)) : shrinkLimit;
             controller.proposedStep = step / factor;
             rejectedLast = true;
+            ++rejectedInARow;
             ++statistics.rejectedSteps;
             for (const auto index : integratedStates) stage[index] = states[index];
             continue;
@@ -358,6 +371,7 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
             controller.proposedStep = std::min(proposed, globalStep);
         }
         rejectedLast = false;
+        rejectedInARow = 0;
         ++fixedStep;
         if (landsOnEvent) {
             events.fire(time);
@@ -371,6 +385,9 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
         refused.clear();
         while (breakpoint < breakpoints.size() && breakpoints[breakpoint] <= time) ++breakpoint;
         if (landsOnEnd || (landsOnEvent && !(time < endTime))) break;
+        // On a schedule's corner the model jumps: what the events object sets anew there (the algebraic states, in the mass-matrix form) every
+        // stage starts from.
+        if (lands && !landsOnEvent && restartAt(events, time, states)) for (std::size_t index = 0; index < count; ++index) stage[index] = next[index] = states[index];
         // The next step starts from the derivative and Jacobian where this one ended.
         call(time, states, f0);
         haveJacobian = false;

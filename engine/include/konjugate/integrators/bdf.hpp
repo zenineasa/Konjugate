@@ -55,6 +55,16 @@ bool resetAtEvent(Events& events, double time, std::vector<double>& states) {
     else return false;
 }
 
+// Where the model's right-hand side jumps without an event located there (a schedule's corner the step landed on, a condition read afresh
+// at a step's start), before the method starts again from `states`: `events.restarting(time, states)` when the events object has one,
+// which may set states anew (the engine's, in the mass-matrix form: the algebraic states found again on the model as it now is); whether
+// a state changed.
+template <typename Events>
+bool restartAt(Events& events, double time, std::vector<double>& states) {
+    if constexpr (requires { { events.restarting(time, states) } -> std::convertible_to<bool>; }) return events.restarting(time, states);
+    else return false;
+}
+
 }
 #endif
 
@@ -424,6 +434,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         if (latches && *latches != builtUnder) {
             // Read afresh at each step's start, a condition that slides along its switch flips at nearly every step: the table starts
             // again with a step that may grow tenfold, as at any change of order, or a step of order one could never grow from a sliver.
+            restartAt(events, time, states);
             startAgain(std::min(globalStep, growLimit * history.step));
             builtUnder = *latches;
         }
@@ -739,7 +750,9 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
             startAgain(history.step);
             if (latches) builtUnder = *latches;
         } else if (breakpoint != breakpointBefore) {
-            // Past a schedule's corner the history no longer describes the model: start again at order 1 from here.
+            // Past a schedule's corner the history no longer describes the model: start again at order 1 from here, from what the events
+            // object sets anew there (the algebraic states, in the mass-matrix form).
+            if (restartAt(events, time, states)) for (std::size_t index = 0; index < count; ++index) stage[index] = states[index];
             call(time, states, f0);
             ++statistics.restarts;
             startTable(history.step);

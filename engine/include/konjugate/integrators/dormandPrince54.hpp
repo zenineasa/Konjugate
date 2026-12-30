@@ -48,6 +48,16 @@ bool resetAtEvent(Events& events, double time, std::vector<double>& states) {
     else return false;
 }
 
+// Where the model's right-hand side jumps without an event located there (a schedule's corner the step landed on, a condition read afresh
+// at a step's start), before the method starts again from `states`: `events.restarting(time, states)` when the events object has one,
+// which may set states anew (the engine's, in the mass-matrix form: the algebraic states found again on the model as it now is); whether
+// a state changed.
+template <typename Events>
+bool restartAt(Events& events, double time, std::vector<double>& states) {
+    if constexpr (requires { { events.restarting(time, states) } -> std::convertible_to<bool>; }) return events.restarting(time, states);
+    else return false;
+}
+
 }
 #endif
 

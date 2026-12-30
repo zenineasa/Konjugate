@@ -261,6 +261,8 @@ std::vector<double> scheduleBreakpoints(const ExecutionPlan& plan, const std::ve
         if (node.nodeProvider) collect(node.nodeProvider->parameters);
     }
     for (const auto& relationship : plan.algebraicRelationships) collect(relationship.parameters);
+    // And the parts of algebraic states and conditions: their residuals jump at a corner, and the algebraic states with them.
+    for (const auto& [node, tasks] : plan.residualTasks) for (const auto& task : tasks) collect(task.parameters);
     for (const auto* schedule : stored) addScheduleCorners(*schedule, from, to, times);
     // Sorted, so the order the schedules were visited in does not matter.
     std::sort(times.begin(), times.end());

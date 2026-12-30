@@ -372,17 +372,33 @@ export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, u
         reduction.levelConstraints = Array.from({ length: levelCount }, () => []);
         reduction.levelMoves = Array.from({ length: levelCount }, () => []);
         reduction.hidden.forEach((hidden, index) => reduction.levelConstraints[hidden.level].push(index));
+        // The Rate states a hidden constraint can move. A Rate state with no rate (a fixed pivot's position) is a constant of the motion: never moved.
+        const movable = (index) => reduction.hidden[index].byState.map(([state]) => state).filter((state) => !algebraic.has(state) && !update.has(state) && !held.has(state) && rateOf(state).expression);
         const lower = new Set();
         for (let level = 0; level < levelCount; level += 1) {
             const read = new Set();
-            for (const index of reduction.levelConstraints[level]) {
-                // A Rate state with no rate (a fixed pivot's position) is a constant of the motion: never moved.
-                for (const [state] of reduction.hidden[index].byState) if (!algebraic.has(state) && !update.has(state) && !held.has(state) && rateOf(state).expression) read.add(state);
-            }
+            for (const index of reduction.levelConstraints[level]) for (const state of movable(index)) read.add(state);
             const sorted = [...read].sort((left, right) => left - right);
             reduction.levelMoves[level] = sorted.filter((state) => !lower.has(state));
-            if (!reduction.levelMoves[level].length) reduction.levelMoves[level] = sorted;
             for (const state of sorted) lower.add(state);
+            if (reduction.levelMoves[level].length) continue;
+            // Every state it reads moved by a lower level already: projected with the lower constraints reaching its moves held as rows of its
+            // own (and their states moved), until none join, as the engine's finish() does, so the lower levels stay met.
+            const moves = new Set(sorted);
+            const kept = [];
+            for (let grew = true; grew;) {
+                grew = false;
+                reduction.hidden.forEach((hidden, index) => {
+                    if (hidden.level >= level || kept.includes(index)) return;
+                    const own = movable(index);
+                    if (!own.some((state) => moves.has(state))) return;
+                    kept.push(index);
+                    for (const state of own) moves.add(state);
+                    grew = true;
+                });
+            }
+            reduction.levelConstraints[level].push(...kept.sort((left, right) => left - right));
+            reduction.levelMoves[level] = [...moves].sort((left, right) => left - right);
         }
         reduction.info = info;
         reduction.stateCount = stateCount;

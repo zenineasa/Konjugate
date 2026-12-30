@@ -3575,14 +3575,17 @@ export function cppStageLambdas(model, providerInfo, rejection) {
 
 // A global step's end beside algebraic states (afterGlobalStep in engine/src/simulationRunner.cpp): found and kept from the states the step
 // reached, then (under a whole-model method) the Updates from them, then found again from what the Updates set (nothing moves when they set
-// nothing the equations read: the solve then keeps what it found).
+// nothing the equations read: the solve then keeps what it found). With parts whose conditions are latched (event location), found again as
+// after a jump (resolveConstraintsAfterJump, the engine's restage): a condition an Update turned read again, and each one the values found
+// turn in turn, until the latches agree with the values.
 export function cppInstantStepEndLines(model, providerInfo, whole, updates = null, { time = '(step + 1) * globalTimeStep', vector = 'globalState' } = {}) {
+    const relatch = whole && model.instant.blocks.some((block) => block.latched);
     return [
         // Index reduction (stage 7): the states the step reached on the hidden constraints first.
         ...(model.instant.reduction ? [`        instantProject(${time}, ${vector});`] : []),
         `        instantAccept(konjugate::integrators::InstantSolve::stage, ${time}, ${vector}, true);`,
         ...(whole ? updates ?? cppWholeModelUpdateLines(model, providerInfo) : []),
-        `        instantAccept(konjugate::integrators::InstantSolve::jump, ${time}, ${vector}, true);`
+        relatch ? `        resolveConstraintsAfterJump(${time}, ${vector});` : `        instantAccept(konjugate::integrators::InstantSolve::jump, ${time}, ${vector}, true);`
     ];
 }
 
@@ -4011,12 +4014,14 @@ function cppExactJacobianLines(model, exactJacobian) {
             '        }'
         ] : []),
         ...calls,
-        // The mass-matrix form: the algebraic states' rows, their residuals' derivatives.
+        // The mass-matrix form: the algebraic states' rows, their residuals' derivatives, at the time the residuals are read at (residualTime:
+        // a schedule's corner within a rounding of a global step's end read on the step's side of it), as the engine's evaluateExactJacobian.
         ...(exactJacobian.algebraicRows?.length ? [
             '        {',
             '            [[maybe_unused]] const std::vector<double>& values = *stageStates;',
+            '            [[maybe_unused]] const double rowTime = residualTime(time);',
             ...exactJacobian.algebraicRows.flat().filter(({ target, timeRow }) => target >= 0 || timeRow >= 0).map(({ term, target, timeRow }) => {
-                const expression = emitExpression(term.expression, instantSymbolTexts(term.symbols, 'cpp', 'values', 'stepTime'), cppOperators);
+                const expression = emitExpression(term.expression, instantSymbolTexts(term.symbols, 'cpp', 'values', 'rowTime'), cppOperators);
                 const value = term.negate ? `-(${expression})` : expression;
                 return target >= 0 ? `            { const double value = ${value}; jacobian[${target}] += value; }`
                     : `            if (dT) { const double value = ${value}; (*dT)[${timeRow}] += value; }`;
@@ -4137,11 +4142,12 @@ function pythonExactJacobianLines(model, exactJacobian) {
             ...pythonChainSolveLines(model, exactJacobian, { emit: (node, texts) => emitExpression(node, texts, pythonOperators), indent: '        ' })
         ] : []),
         ...body,
-        // The mass-matrix form: the algebraic states' rows, their residuals' derivatives.
+        // The mass-matrix form: the algebraic states' rows, their residuals' derivatives, at the time the residuals are read at (residual_time).
         ...(exactJacobian.algebraicRows?.length ? [
             '        values = snapshot',
+            '        row_time = residual_time(step_time)',
             ...exactJacobian.algebraicRows.flat().filter(({ target, timeRow }) => target >= 0 || timeRow >= 0).flatMap(({ term, target, timeRow }) => {
-                const expression = emitExpression(term.expression, instantSymbolTexts(term.symbols, 'python', 'values', 'step_time'), pythonOperators);
+                const expression = emitExpression(term.expression, instantSymbolTexts(term.symbols, 'python', 'values', 'row_time'), pythonOperators);
                 const value = term.negate ? `-(${expression})` : expression;
                 return target >= 0 ? [`        jacobian[${target}] += ${value}`]
                     : ['        if d_t is not None:', `            d_t[${timeRow}] += ${value}`];
@@ -4418,6 +4424,23 @@ function solverMemoryLines(fields) {
 // The conditions' latches, where events are located.
 const latchMemory = [['value', 'established_', 'bool'], ['list', 'latches_'], ['list', 'armed_', 'unsigned char'], ['list', 'scales_']];
 
+// The end of an FMU's global step under a whole-model method: the conditions' latches kept in the model's members for the next doStep, and
+// the step's end beside algebraic states (cppInstantStepEndLines) or the Updates. With parts whose conditions are latched, the step's end
+// comes first, while the solves still read the run's latches (instantLatched on the switching's), since it reads the conditions again and
+// may turn them (the engine's restage); the latches it leaves are then the ones kept.
+function cppFmuStepEndLines(model, providerInfo, { located, instant }) {
+    const latched = instant && model.instant.blocks.some((block) => block.latched);
+    const keep = located ? [
+        '        latches_ = switching.latches;',
+        '        armed_ = switching.armed;',
+        '        scales_ = switching.scales;',
+        '        established_ = true;',
+        ...(latched ? ['        instantLatched = &latches_;'] : [])
+    ] : [];
+    const end = instant ? cppInstantStepEndLines(model, providerInfo, true, null, { time: '(currentTime + globalTimeStep)' }) : cppWholeModelUpdateLines(model, providerInfo);
+    return located && latched ? [...end, ...keep] : [...keep, ...end];
+}
+
 export function cppStiffFmuPieces(model, providers, providerInfo, runConfiguration) {
     const method = methodOf(runConfiguration);
     const bdf = method === 'bdf';
@@ -4574,14 +4597,7 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
             `            fixedSteps ? std::vector<double>{} : breakpointsWithin(currentTime, endTime), {}, fixedSteps, readsTime, controller_, statistics_,${events ? ` ${events},` : ''}`,
             '            evaluateAdaptive, [](double, const std::vector<double>&) {});'
         ]),
-        ...(located ? [
-            '        latches_ = switching.latches;',
-            '        armed_ = switching.armed;',
-            '        scales_ = switching.scales;',
-            '        established_ = true;',
-            ...(instant && model.instant.blocks.some((block) => block.latched) ? ['        instantLatched = &latches_;'] : [])
-        ] : []),
-        ...(instant ? cppInstantStepEndLines(model, providerInfo, true, null, { time: '(currentTime + globalTimeStep)' }) : cppWholeModelUpdateLines(model, providerInfo))
+        ...cppFmuStepEndLines(model, providerInfo, { located, instant })
     ].filter((line) => line !== null);
     const memory = solverMemoryLines([
         ...(bdf ? [
@@ -4749,14 +4765,7 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
                     `            ${rungeKutta4Call('currentTime', 'globalTimeStep', 'stepsPerGlobalStep', 'evaluateStage')}`,
                     '        }'].join('\n')
                 : `        ${rungeKutta4Call('currentTime', 'globalTimeStep', 'stepsPerGlobalStep', 'evaluateStage')}`,
-        ...(located ? [
-            '        latches_ = switching.latches;',
-            '        armed_ = switching.armed;',
-            '        scales_ = switching.scales;',
-            '        established_ = true;',
-            ...(instant && model.instant.blocks.some((block) => block.latched) ? ['        instantLatched = &latches_;'] : [])
-        ] : []),
-        ...(instant ? cppInstantStepEndLines(model, providerInfo, true, null, { time: '(currentTime + globalTimeStep)' }) : cppWholeModelUpdateLines(model, providerInfo))
+        ...cppFmuStepEndLines(model, providerInfo, { located, instant })
     ].filter((line) => line !== null);
     const memory = solverMemoryLines([
         ...(adaptive ? [
@@ -5959,11 +5968,12 @@ function pythonInstantSubstepLines(model, plan, nodeIndex) {
 
 // A global step's end beside algebraic states, in Python: as cppInstantStepEndLines.
 function pythonInstantStepEndLines(model, providerInfo, whole, updateBlocks = []) {
+    const relatch = whole && model.instant.blocks.some((block) => block.latched);
     return [
         ...(model.instant.reduction ? ['        instant_project((step + 1) * global_time_step, global_state)'] : []),
         '        instant_accept(INSTANT_STAGE, (step + 1) * global_time_step, global_state, True)',
         ...(whole ? updateBlocks : []),
-        '        instant_accept(INSTANT_JUMP, (step + 1) * global_time_step, global_state, True)'
+        relatch ? '        resolve_constraints_after_jump((step + 1) * global_time_step, global_state)' : '        instant_accept(INSTANT_JUMP, (step + 1) * global_time_step, global_state, True)'
     ];
 }
 

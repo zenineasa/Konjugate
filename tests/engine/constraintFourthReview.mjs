@@ -34,6 +34,8 @@ const only = (process.env.KONJUGATE_REVIEW_ONLY ?? '').split(',').filter(Boolean
 const exp = (value) => value.toExponential(1);
 const valueAt = (sample, stateId) => sample.states.find((entry) => entry.stateId === stateId).value;
 let built = 0;
+// For a file importing these helpers (tests/engine/constraintFifthReview.mjs): this file's scratch folder removed once it is done.
+export const removeReviewWork = () => rm(work, { recursive: true, force: true });
 
 // The run's result, or { error, code } when the engine stops.
 async function run(document, configuration = {}) {

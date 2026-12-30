@@ -2125,7 +2125,8 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     // A file holding an FMU that keeps a start value lists "fmuStartValues", one keeping its archive "fmuAttachments", and one whose node
     // program settles "settlingNodePrograms", as the canvas writes them (documentRequires), resets with them.
     if (fmusChanged || programsChanged) {
-        const requires = documentRequires(document.requires, document.nodes, (implementation) => fmuPortsOf(implementation), [...document.edges, ...(document.relationshipArrays ?? []).map((record) => record.definition)], document.subsystems ?? []);
+        // The project's own component block counts as a subsystem around it (its numerics.settleRings), as the canvas's save has it.
+        const requires = documentRequires(document.requires, document.nodes, (implementation) => fmuPortsOf(implementation), [...document.edges, ...(document.relationshipArrays ?? []).map((record) => record.definition)], [...(document.subsystems ?? []), document.component]);
         if (requires.length) document.requires = requires;
         else delete document.requires;
     } else if (resetsChanged) {

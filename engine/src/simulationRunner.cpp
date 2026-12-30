@@ -5072,8 +5072,10 @@ void Simulation::compileStiffJacobian() {
             stiffSystem->exact = [this](double time, const Values& states, std::vector<double>& jacobian, std::vector<double>* dT) {
                 // With nodes with events' outputs worked out at the stages, those outputs as of this point first (the evaluation just
                 // made at it is not asked of the FMU again: it keeps its last evaluation).
+                // In the mass-matrix form the algebraic rows at the time the residuals are read at (residualTime), as withResidualValues reads them.
                 evaluateExactJacobian(executionPlan, wholeModel, jacobianPlan, time, massMatrixForm ? withResidualValues(states, time) : withStageValues(states, time), runControl.parameterValues,
-                    runControl.activeSchedules, switching ? &switching->latches : nullptr, jacobian, dT, providerRuntime.get());
+                    runControl.activeSchedules, switching ? &switching->latches : nullptr, jacobian, dT, providerRuntime.get(),
+                    massMatrixForm ? residualTime(time) : std::numeric_limits<double>::quiet_NaN());
             };
         }
         if (integration.jacobian == JacobianMethod::check) {

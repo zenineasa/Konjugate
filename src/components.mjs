@@ -1039,6 +1039,11 @@ export function projectComponentDocument(document, { name = null } = {}) {
     const held = heldRelationshipArrays(document);
     const result = Object.fromEntries(projectComponentKeys.filter((key) => held[key] !== undefined).map((key) => [key, clone(held[key])]));
     if (name?.trim()) result.component.name = name.trim();
+    // Rings of settling Updates solved at once say so, as componentDocumentOf has it: a node, a subsystem, or the component block itself.
+    const others = (result.requires ?? []).filter((entry) => entry !== solvedSettlingRingsRequirement);
+    const requires = modelSolvesRings(result.nodes, [...(result.subsystems ?? []), result.component]) ? [...others, solvedSettlingRingsRequirement] : others;
+    if (requires.length) result.requires = requires;
+    else delete result.requires;
     const points = (result.nodes ?? []).filter((node) => node.subsystemId == null).map((node) => node.position ?? [0, 0, 0])
         .concat((result.subsystems ?? []).filter((subsystem) => (subsystem.parentSubsystemId ?? null) === null).map((subsystem) => subsystem.position ?? [0, 0, 0]));
     const middle = layoutMiddle(points, { keepCentred: Boolean(result.relationshipArrays?.length) });

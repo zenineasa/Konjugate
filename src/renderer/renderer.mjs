@@ -16302,13 +16302,15 @@ function serializeProjectDocument() {
 function serializeModelParts() {
     const visibleNodes = model.nodes.filter((node) => !node.deleted);
     const visibleNodeIds = new Set(visibleNodes.map((node) => node.id));
+    const component = serializedComponentBlock(visibleNodeIds).component;
     return {
         format: 'konjugate',
         version: 1,
         metadata: { units: model.metadata.units },
         // What the model needs of the Konjugate that opens it (docs/projectSchema.md), with an FMU's start values (src/nodeProgram.mjs).
-        // With rootPortSignals while one of its in ports carries a test signal (docs/proposals/rootPorts.md, stage 6).
-        ...((requires) => (requires.length ? { requires } : {}))(rootPortRequires(documentRequires(model.requires, visibleNodes, fmuPortsFor, [...model.relationships.filter((edge) => !edge.deleted && visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)), ...arrayRepresentatives()], liveSubsystems()), serializedComponentBlock(visibleNodeIds).component)),
+        // With rootPortSignals while one of its in ports carries a test signal (docs/proposals/rootPorts.md, stage 6). The project's own
+        // component block counts as a subsystem around it: its numerics.settleRings alone says solvedSettlingRings, as componentDocumentOf has it.
+        ...((requires) => (requires.length ? { requires } : {}))(rootPortRequires(documentRequires(model.requires, visibleNodes, fmuPortsFor, [...model.relationships.filter((edge) => !edge.deleted && visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)), ...arrayRepresentatives()], [...liveSubsystems(), component]), component)),
         runConfigurations: structuredClone(model.runConfigurations),
         activeRunConfigurationId: model.activeRunConfigurationId,
         ...serializedSharedParameters(visibleNodeIds),

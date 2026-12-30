@@ -731,7 +731,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
 void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whole, const JacobianPlan& jacobianPlan, double time,
                            const std::vector<double>& states, const EntityValues& liveParameterValues,
                            const std::vector<ParameterSchedule>& activeSchedules, const std::vector<double>* latches,
-                           std::vector<double>& jacobian, std::vector<double>* dT, ProviderEvaluator* providers) {
+                           std::vector<double>& jacobian, std::vector<double>* dT, ProviderEvaluator* providers, double residualTime) {
     constexpr auto none = std::numeric_limits<std::size_t>::max();
     for (const auto entry : jacobianPlan.exactEntries) jacobian[entry] = 0.0;
     if (dT) std::fill(dT->begin(), dT->end(), 0.0);
@@ -929,15 +929,16 @@ void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whol
         if (dT && !chainTime.empty() && chainTime[term.chain] != 0.0) (*dT)[term.row] += value * chainTime[term.chain];
     }
     if (dT) for (const auto& term : jacobianPlan.timeTerms) (*dT)[term.target] += valueOf(term);
-    // The mass-matrix form: the algebraic states' rows, the derivatives of their residuals (with the latches under event location, as the
-    // residuals read them).
+    // The mass-matrix form: the algebraic states' rows, the derivatives of their residuals (with the latches under event location, and at
+    // the time, as the residuals read them).
     if (!jacobianPlan.algebraicRows.empty()) {
         const auto& system = *plan.instantSystem;
         const bool latched = latches && system.latchedResidualNodes;
+        const double rowTime = std::isnan(residualTime) ? time : residualTime;
         std::vector<RowDerivative> derivatives;
         for (const auto& rows : jacobianPlan.algebraicRows) {
             derivatives.clear();
-            constraintRowDerivatives(plan, system, system.blocks[rows.block], states, time, liveParameterValues, activeSchedules, providers, derivatives, latches);
+            constraintRowDerivatives(plan, system, system.blocks[rows.block], states, rowTime, liveParameterValues, activeSchedules, providers, derivatives, latches);
             const auto& targets = latched ? rows.latchedTargets : rows.targets;
             const auto& timeRows = latched ? rows.latchedTimeRows : rows.timeRows;
             if (derivatives.size() != targets.size()) throw std::runtime_error("An algebraic state's derivatives changed in number between the plan and the step.");

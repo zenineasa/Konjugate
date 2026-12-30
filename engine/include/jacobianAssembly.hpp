@@ -12,6 +12,7 @@
 #include "konjugate/integrators/stiffSystem.hpp"
 
 #include <functional>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -135,11 +136,14 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
 
 // Writes every exact column's entries of `jacobian` at (time, states), and with `dT`, df/dt at every position, from the stage terms'
 // derivatives, with the parameters as the stage terms resolve them and the conditions' latches. With nodes with events' outputs worked out
-// at the stages, `states` holds them as of (time, states) (applyStageValues).
+// at the stages, `states` holds them as of (time, states) (applyStageValues). In the mass-matrix form the algebraic states' rows are
+// differentiated at `residualTime` (the time their residuals are read at: a schedule's corner within a rounding of a global step's end
+// read on the step's side of it), the stage terms at `time`; NaN for `time` throughout.
 void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whole, const JacobianPlan& jacobianPlan, double time,
                            const std::vector<double>& states, const EntityValues& liveParameterValues,
                            const std::vector<ParameterSchedule>& activeSchedules, const std::vector<double>* latches,
-                           std::vector<double>& jacobian, std::vector<double>* dT, ProviderEvaluator* providers = nullptr);
+                           std::vector<double>& jacobian, std::vector<double>* dT, ProviderEvaluator* providers = nullptr,
+                           double residualTime = std::numeric_limits<double>::quiet_NaN());
 
 // A node with events' derivatives at `inputs` (its program's inputs in binding order) at `time`: `entries` gets one row per output of its
 // task (task.outputs' order), one column per binding, row-major. Its own (ProviderEvaluator::nodeJacobian) when it gives them; otherwise

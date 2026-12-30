@@ -610,7 +610,11 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
                 ...indented(programStepEnd, 8),
                 '                    }'
             ] : []),
-            ...(model.instant ? ['                    instantKeepAt(konjugate::integrators::InstantSolve::jump, startTime_ + static_cast<double>(step_ + 1) * globalTimeStep, state_, true);'] : []),
+            // Found again from what the Updates set; with parts whose conditions are latched, as after a jump (the engine's restage,
+            // resolveConstraintsAfterJump): a condition an Update turned read again, and each one the values found turn in turn, so the
+            // outputs and the point kept are on the branches the conditions now take.
+            ...(instantLatchedMember ? ['                    resolveConstraintsAfterJump(startTime_ + static_cast<double>(step_ + 1) * globalTimeStep, state_);']
+                : model.instant ? ['                    instantKeepAt(konjugate::integrators::InstantSolve::jump, startTime_ + static_cast<double>(step_ + 1) * globalTimeStep, state_, true);'] : []),
                 '                }',
             '                ++step_;',
             '                const double instant = startTime_ + static_cast<double>(step_) * globalTimeStep;',

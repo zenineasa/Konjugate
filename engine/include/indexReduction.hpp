@@ -47,6 +47,8 @@ struct IndexReduction {
     std::vector<HiddenConstraint> hidden;
     // Per level, the hidden constraints at it and the Rate states it moves: those it reads that no lower level reads (a pendulum's
     // positions at level 0, its speeds at level 1), so a projection sets positions onto the rod and speeds along it, as an impact does.
+    // A level reading only states lower levels read also holds, after its own, the lower constraints reaching what it moves (and what
+    // those read, until none join), and moves every state they read: projected, it keeps them met.
     std::vector<std::vector<std::size_t>> levelConstraints;
     std::vector<std::vector<std::size_t>> levelMoves;
     // Per reduced equation: what it is in words ("Rod's length condition", "Junction's pressure"), the plan state it is kept on, and how

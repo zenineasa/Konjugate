@@ -15261,6 +15261,15 @@ export async function runInteractionTests(driver) {
         await undo();
         await waitFor(window, `window.__debugProject.serialize().subsystems[0].numerics?.settleRings === undefined && window.__debugProject.serialize().requires === undefined`, 'Undo did not take Loop\'s setting back.');
         await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+
+        // A project whose own component block alone solves its rings (a component file opened as a project): saved, it still requires it.
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({ ...project(), requires: ['solvedSettlingRings'], component: { name: 'Wander', ports: [{ key: 'head', stateId: 21 }], numerics: { settleRings: 'solve' } } })}, 'Wander.kjt')`);
+        await waitFor(window, `Boolean(${tankLabel})`, 'The component project did not load.');
+        await settle(window, 'validation');
+        document_ = await saved();
+        assert.equal(document_.component?.numerics?.settleRings, 'solve', 'The component block\'s settleRings was not kept.');
+        assert.deepEqual(document_.requires, ['solvedSettlingRings'], 'The component block alone solving its rings is not required of the reader.');
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
     });
 
     await run('what is read a step late is marked under the equation and on the state\'s line, and a ring is shown on the canvas from its warning (docs/proposals/updateTiming.md, change 4)', async () => {

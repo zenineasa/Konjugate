@@ -415,18 +415,45 @@ std::shared_ptr<const IndexReduction> IndexReducer::finish() {
     reduction.levelConstraints.assign(levels, {});
     reduction.levelMoves.assign(levels, {});
     for (std::size_t index = 0; index < reduction.hidden.size(); ++index) reduction.levelConstraints[reduction.hidden[index].level].push_back(index);
+    // The Rate states a hidden constraint can move. A Rate state with no rate (a fixed pivot's position) is a constant of the motion: the
+    // projection never moves it.
+    const auto movable = [&](std::size_t index) {
+        std::set<std::size_t> read;
+        for (const auto& [state, derivative] : reduction.hidden[index].byState) {
+            if (!algebraic_[state] && !update_[state] && !stageValue_[state] && !held_[state] && rateOf(state).expression) read.insert(state);
+        }
+        return read;
+    };
     std::vector<unsigned char> lower(stateCount_, 0);
     for (std::size_t level = 0; level < levels; ++level) {
         std::set<std::size_t> read;
         for (const auto index : reduction.levelConstraints[level]) {
-            // A Rate state with no rate (a fixed pivot's position) is a constant of the motion: the projection never moves it.
-            for (const auto& [state, derivative] : reduction.hidden[index].byState) {
-                if (!algebraic_[state] && !update_[state] && !stageValue_[state] && !held_[state] && rateOf(state).expression) read.insert(state);
-            }
+            const auto own = movable(index);
+            read.insert(own.begin(), own.end());
         }
         for (const auto state : read) if (!lower[state]) reduction.levelMoves[level].push_back(state);
-        if (reduction.levelMoves[level].empty()) reduction.levelMoves[level].assign(read.begin(), read.end());
         for (const auto state : read) lower[state] = 1;
+        if (!reduction.levelMoves[level].empty()) continue;
+        // Every state this level reads is one a lower level moves already (a speed y = 0 below a tie y - w = 0 its position level holds):
+        // moved alone, it would break what the lower level met. The level is projected with those lower constraints held, as rows of its
+        // own: each lower constraint reading a state it moves joins it, and the states that constraint reads join the moves, until no more
+        // join. The least move then meets this level and keeps the lower ones met (moving y and w together along y - w = 0).
+        std::set<std::size_t> moves = read;
+        std::vector<std::size_t> held;
+        for (bool grew = true; grew;) {
+            grew = false;
+            for (std::size_t index = 0; index < reduction.hidden.size(); ++index) {
+                if (reduction.hidden[index].level >= level || std::find(held.begin(), held.end(), index) != held.end()) continue;
+                const auto own = movable(index);
+                if (std::none_of(own.begin(), own.end(), [&](std::size_t state) { return moves.count(state) != 0; })) continue;
+                held.push_back(index);
+                moves.insert(own.begin(), own.end());
+                grew = true;
+            }
+        }
+        std::sort(held.begin(), held.end());
+        reduction.levelConstraints[level].insert(reduction.levelConstraints[level].end(), held.begin(), held.end());
+        reduction.levelMoves[level].assign(moves.begin(), moves.end());
     }
     return reduction_;
 }

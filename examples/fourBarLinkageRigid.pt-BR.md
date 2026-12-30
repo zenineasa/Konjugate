@@ -14,7 +14,7 @@ A versão rígida do Four Bar Linkage, ao lado da versão com molas. A mesma geo
 - **Coupler rod:** de B a C, mantendo seu comprimento: a condição $(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2$ com $L_c$ = 3 m.
 - **Rocker rod:** de D a C, mantendo seu comprimento: a condição $(x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$ com $L_r$ = 2,5 m.
 
-As duas condições e os dois estados encontrados de C formam um grupo, dois encontrados e duas mantidas, resolvido em conjunto a cada avaliação; a lista **Condições** da barra superior o mostra. A configuração de simulação é a da versão com molas (Euler explícito, 0,002 s), então a comparação é em condições iguais.
+As duas condições e os dois estados encontrados de C formam um grupo, dois encontrados e duas mantidas, resolvido em conjunto a cada avaliação; a lista **Condições** da barra superior o mostra. A configuração de simulação é a da versão com molas (Euler nó a nó, 0,002 s, o pino da manivela semi-implícito), então a comparação é em condições iguais.
 
 ## Equações
 

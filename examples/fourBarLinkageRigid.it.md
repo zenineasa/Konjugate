@@ -14,7 +14,7 @@ La versione rigida di Four Bar Linkage, accanto alla versione a molle. La stessa
 - **Coupler rod:** da B a C, mantiene la propria lunghezza: la condizione $(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2$ con $L_c$ = 3 m.
 - **Rocker rod:** da D a C, mantiene la propria lunghezza: la condizione $(x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$ con $L_r$ = 2,5 m.
 
-Le due condizioni e i due stati determinati di C formano un gruppo, due determinati e due rispettate, risolto insieme a ogni valutazione; l’elenco **Condizioni** della barra superiore lo mostra. La configurazione di simulazione è quella della versione a molle (Eulero esplicito, 0,002 s), quindi il confronto è a parità di condizioni.
+Le due condizioni e i due stati determinati di C formano un gruppo, due determinati e due rispettate, risolto insieme a ogni valutazione; l’elenco **Condizioni** della barra superiore lo mostra. La configurazione di simulazione è quella della versione a molle (Eulero nodo per nodo, 0,002 s, il perno di manovella semi-implicito), quindi il confronto è a parità di condizioni.
 
 ## Equazioni
 

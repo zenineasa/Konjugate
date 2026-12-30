@@ -14,7 +14,7 @@ Die starre Version von Four Bar Linkage, neben der Federversion. Dieselbe Geomet
 - **Coupler rod:** von B nach C, hält seine Länge: die Bedingung $(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2$ mit $L_c$ = 3 m.
 - **Rocker rod:** von D nach C, hält seine Länge: die Bedingung $(x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$ mit $L_r$ = 2,5 m.
 
-Die beiden Bedingungen und die beiden bestimmten Zustände von C bilden eine Gruppe, zwei bestimmt und zwei gehalten, die bei jeder Auswertung gemeinsam gelöst wird; die Liste **Bedingungen** in der oberen Leiste zeigt sie. Die Simulationseinstellung ist die der Federversion (Explizites Euler-Verfahren, 0,002 s), sodass der Vergleich unter gleichen Bedingungen stattfindet.
+Die beiden Bedingungen und die beiden bestimmten Zustände von C bilden eine Gruppe, zwei bestimmt und zwei gehalten, die bei jeder Auswertung gemeinsam gelöst wird; die Liste **Bedingungen** in der oberen Leiste zeigt sie. Die Simulationseinstellung ist die der Federversion (Euler Knoten für Knoten, 0,002 s, der Kurbelzapfen halbimplizit), sodass der Vergleich unter gleichen Bedingungen stattfindet.
 
 ## Gleichungen
 

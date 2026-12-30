@@ -68,7 +68,13 @@
         {
             "recordedWith": "the engine of the third review of the instant system (after f5bd02eb: an implicit block accepted on its next correction worked out through the factorisation, not on its residual alone), not a release: no released engine solves algebraic states, and each refuses the file by name (requires: [\"algebraicStates\"])",
             "examples": [
-                "diodeClamp.kjt",
+                "diodeClamp.kjt"
+            ]
+        },
+        {
+            "recordedWith": "the engine built from e37bfd3f (its engine last changed in d1048006), not a release: Crank pin B integrated with semi-implicit Euler; the rigid version needs an engine that solves found states and conditions, which no release does, and each refuses the file by name (requires: [\"algebraicStates\"])",
+            "examples": [
+                "fourBarLinkage.kjt",
                 "fourBarLinkageRigid.kjt"
             ]
         }
@@ -90,8 +96,8 @@
         "dataSources/smartHouse.kjt": "f27afda4a4e110f74497a53515c278eea0ae2dcdf198ca5b4d239d16a5b9c3d0",
         "diodeClamp.kjt": "2eb72ab02e6c5224ce3538059566fc69f01280e004ae394107d741e8c906fb92",
         "excavator.kjt": "f8f38e26f85b8f17b990b8becc37efedaba78ebe62de5a13370db072beb4c339",
-        "fourBarLinkage.kjt": "3c79049bf0422af39c99543988657050d24435a0b17a3e2e7de1751d16860e83",
-        "fourBarLinkageRigid.kjt": "71e8b94cbe3f2b789eff602e9cfc38e263739820658d680e8f7ed01f58de9bd2",
+        "fourBarLinkage.kjt": "4deb92b983e6a350ee92805e4f92c1f3b9750d6deee82da4586712b97cc27776",
+        "fourBarLinkageRigid.kjt": "6f2539c537567936cd1d6c699b2e996e49f092111f4e4ef3ad30eaace10085ac",
         "heatedWaterTank.kjt": "06ede4a50042916dcf8cdf0573f9ba33d6c21c8cd0a80b67e394c5c9f9c283a5",
         "papers/braessPowerGrid.kjt": "bd392b4cac60d23dd7ff0834258fe1b529c5c8f090be2ed3938738533efebb6f",
         "papers/climateTippingCascade.kjt": "29cd4ac62ea2f48c329dd72e3456a5cc73a758ba16a9369a9b3bd52ee53e4a2e",

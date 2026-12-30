@@ -14,7 +14,7 @@ La version rigide de Four Bar Linkage, à côté de sa version à ressorts. La m
 - **Coupler rod :** de B à C, maintenant sa longueur : la condition $(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2$ avec $L_c$ = 3 m.
 - **Rocker rod :** de D à C, maintenant sa longueur : la condition $(x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$ avec $L_r$ = 2,5 m.
 
-Les deux conditions et les deux états déterminés de C forment un groupe, deux déterminés et deux vérifiées, résolu ensemble à chaque évaluation ; la liste **Conditions** de la barre supérieure le montre. La configuration de simulation est celle de la version à ressorts (Euler explicite, 0,002 s), la comparaison se fait donc à conditions égales.
+Les deux conditions et les deux états déterminés de C forment un groupe, deux déterminés et deux vérifiées, résolu ensemble à chaque évaluation ; la liste **Conditions** de la barre supérieure le montre. La configuration de simulation est celle de la version à ressorts (Euler nœud par nœud, 0,002 s, le maneton semi-implicite), la comparaison se fait donc à conditions égales.
 
 ## Équations
 

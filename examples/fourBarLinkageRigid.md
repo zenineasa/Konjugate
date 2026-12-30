@@ -14,7 +14,7 @@ The rigid version of Four Bar Linkage, beside its spring version. The same crank
 - **Coupler rod:** from B to C, holding its length: the condition $(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2$ with $L_c$ = 3 m.
 - **Rocker rod:** from D to C, holding its length: the condition $(x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$ with $L_r$ = 2.5 m.
 
-The two conditions and C's two found states make one group, two found and two held, solved together at every evaluation; the top bar's **Conditions** list shows it. The run configuration is the spring version's (Explicit Euler, 0.002 s), so the comparison is like for like.
+The two conditions and C's two found states make one group, two found and two held, solved together at every evaluation; the top bar's **Conditions** list shows it. The run configuration is the spring version's (Euler node by node, 0.002 s, the crank pin semi-implicit), so the comparison is like for like.
 
 ## Equations
 

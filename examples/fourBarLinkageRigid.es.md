@@ -14,7 +14,7 @@ La versión rígida de Four Bar Linkage, junto a su versión con resortes. La mi
 - **Coupler rod:** de B a C, mantiene su longitud: la condición $(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2$ con $L_c$ = 3 m.
 - **Rocker rod:** de D a C, mantiene su longitud: la condición $(x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$ con $L_r$ = 2,5 m.
 
-Las dos condiciones y los dos estados hallados de C forman un grupo, dos hallados y dos cumplidas, que se resuelve en conjunto en cada evaluación; la lista **Condiciones** de la barra superior lo muestra. La configuración de simulación es la de la versión con resortes (Euler explícito, 0,002 s), así que la comparación es en igualdad de condiciones.
+Las dos condiciones y los dos estados hallados de C forman un grupo, dos hallados y dos cumplidas, que se resuelve en conjunto en cada evaluación; la lista **Condiciones** de la barra superior lo muestra. La configuración de simulación es la de la versión con resortes (Euler nodo por nodo, 0,002 s, el pasador de la manivela semiimplícito), así que la comparación es en igualdad de condiciones.
 
 ## Ecuaciones
 

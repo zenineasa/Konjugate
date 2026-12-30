@@ -977,7 +977,7 @@ export async function runInteractionTests(driver) {
         assert.ok(bytes, 'The FMU for every platform was not written.');
         const entries = unzipSync(bytes);
         assert.deepEqual(Object.keys(entries).filter((name) => name.startsWith('binaries/') && !name.endsWith('/')).map((name) => name.split('/')[1]).sort(),
-            ['aarch64-linux', 'aarch64-windows', 'darwin64', 'linux64', 'win64'], 'One binary per platform, both Macs in one universal file.');
+            ['aarch64-darwin', 'aarch64-linux', 'aarch64-windows', 'darwin64', 'linux64', 'win64'], 'One binary per platform, both Macs in one universal file, under darwin64 and again under aarch64-darwin, where fmusim looks for FMI 2.0 on Apple silicon.');
         assert.deepEqual(Object.keys(entries).filter((name) => name.startsWith('documentation/licenses/')).sort(),
             ['README.txt', 'mingwW64.txt', 'musl.txt', 'zig.txt'].map((file) => `documentation/licenses/${file}`));
         assert.deepEqual(await evaluate(window, `window.__everySteps`), [1, 2, 3, 4, 5, 6], 'Each platform was said as it was built.');
@@ -10794,6 +10794,9 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `${growthRow}.querySelector('.intendedGrowthForm').requestSubmit()`);
         await waitFor(window, noted, 'Marked again, the growth did not become a note.');
         assert.deepEqual(await kept(), { reason, rate: 0.987 });
+        // The validation panel this opened is closed again, so it doesn't cover the canvas for the scenarios after it.
+        await evaluate(window, `if (!document.querySelector('#validationPanel').hidden) document.querySelector('#closeValidationPanel').click()`);
+        await waitFor(window, `document.querySelector('#validationPanel').hidden`, 'The validation panel did not close.');
     });
 
     await run('the two papers that grow on purpose open as valid, their growth a note with the reason their file gives', async () => {
@@ -16737,9 +16740,14 @@ class Heater(Node):
     // junctions is its node, its four pins and their parts, one undoable step; a library junction is drawn as a dot.
     await run('placing a Resistor between two junctions from the Acausal electrical section makes it, its pins and their parts in one undo step, the junctions drawn as dots', async () => {
         await loadKinds([]);
-        await evaluate(window, `if (document.querySelector('#componentLibraryPanel').hidden) document.querySelector('#componentLibraryButton').click()`);
+        // Opened afresh, so a type or domain filter an earlier scenario left on the open panel doesn't hide the sections.
+        await evaluate(window, `if (!document.querySelector('#componentLibraryPanel').hidden) document.querySelector('#componentLibraryButton').click()`);
+        await waitFor(window, `document.querySelector('#componentLibraryPanel').hidden`, 'The component library did not close.');
+        await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
         await waitFor(window, `document.querySelectorAll('.componentLibraryItem').length > 0`, 'Component library did not load any templates.');
         const section = `document.querySelector('[data-library-section="Acausal electrical"]')`;
+        // The list is read again as the panel opens (from IndexedDB on the web), and until then the panel still shows what it showed last.
+        await waitFor(window, `Boolean(${section})`, 'The Acausal electrical section was not listed.');
         assert.equal(await evaluate(window, `${section}?.querySelector('h3')?.textContent`), tr('library.bundledSection.acausalElectrical'));
         assert.deepEqual(await evaluate(window, `[...${section}.querySelectorAll('.componentLibraryItem b')].map((name) => name.textContent).sort()`),
             ['Capacitor', 'Current source', 'Diode', 'Ground', 'Inductor', 'Junction', 'Resistor', 'Voltage source']);

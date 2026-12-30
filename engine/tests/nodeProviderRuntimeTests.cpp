@@ -519,7 +519,8 @@ void validatorAcceptsACompleteComputationalNodeProvider() {
         "The execution plan did not preserve the node provider's declared outputs.");
     require(task.outputs[0].stateIndex == 0 && task.outputs[1].stateIndex == 1,
         "The execution plan resolved node provider output states to the wrong local index.");
-    require(task.providerProcessKeyCache == "py:provider source",
+    // A one-line source is given a line end of its own, so it is never taken for a file path (programSource, executionPlan.cpp).
+    require(task.providerProcessKeyCache == "py:provider source\n",
         "The execution plan did not derive the expected provider process key.");
 }
 
@@ -550,7 +551,7 @@ void validatorAcceptsACppComputationalNodeProvider() {
     const auto& task = *plan.nodes.front().nodeProvider;
     require(task.implementation == konjugate::ContributionImplementation::cppProvider,
         "The execution plan did not preserve the cpp computational-node implementation kind.");
-    require(task.providerProcessKeyCache == "cpp:provider source",
+    require(task.providerProcessKeyCache == "cpp:provider source\n",
         "The execution plan did not derive the expected provider process key for a cpp node provider.");
 }
 

@@ -81,7 +81,8 @@ try {
     const flat = stripEdgeGroups(executionProjectDocument(model));
     const engineOptions = { applicationPath: root, resourcesPath: '', packaged: false };
     const expectedFolders = {
-        '2.0': { win64: 'x86_64', 'aarch64-windows': 'aarch64', linux64: 'x86_64', 'aarch64-linux': 'aarch64', darwin64: 'universal' },
+        // FMI 2.0's Macs: one universal binary under darwin64 (FMPy's folder), and the Apple silicon one again under aarch64-darwin (fmusim's).
+        '2.0': { win64: 'x86_64', 'aarch64-windows': 'aarch64', linux64: 'x86_64', 'aarch64-linux': 'aarch64', 'aarch64-darwin': 'aarch64', darwin64: 'universal' },
         '3.0': { 'x86_64-windows': 'x86_64', 'aarch64-windows': 'aarch64', 'x86_64-linux': 'x86_64', 'aarch64-linux': 'aarch64', 'x86_64-darwin': 'x86_64', 'aarch64-darwin': 'aarch64' }
     };
     const built = {};

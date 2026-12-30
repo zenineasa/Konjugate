@@ -16671,6 +16671,20 @@ class Heater(Node):
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === ${count}`, 'The model did not load.');
     };
     const stateMark = (nodeId) => `document.querySelector('.node-label-container[data-node="${nodeId}"] .stateKindMark')?.textContent ?? null`;
+    // How a ring or block shown on the canvas is marked (syncShownBlockMarks): its nodes' labels ringed in the selection's colour, its
+    // relationships' labels too, and a band along each of its relationships; none of it once the selection moves on.
+    const blockMarks = () => evaluate(window, `(() => {
+        const label = document.querySelector('.node-label-container.blockShown .objectLabel');
+        const style = label ? getComputedStyle(label) : null;
+        return {
+            nodes: [...document.querySelectorAll('.node-label-container.blockShown')].map((item) => Number(item.dataset.node)).sort((left, right) => left - right),
+            ring: style ? [style.outlineStyle, style.outlineWidth, style.outlineColor].join(' ') : null,
+            relationshipLabels: document.querySelectorAll('.bundleLabel.blockShown').length,
+            bands: window.__debugTransform.shownBlockBands().map((band) => [band.edgeId, band.visible, band.color.toString(16)].join(':'))
+        };
+    })()`);
+    const blockRing = 'solid 2px rgb(98, 225, 213)';
+    const unmarked = { nodes: [], ring: null, relationshipLabels: 0, bands: [] };
 
     await run('choosing 0 = makes a state found at every instant: its line says so, the canvas marks it, "solved together with ›" shows its block and opens the others, and one undo takes it back', async () => {
         await loadProject(junctionsProject('rate'), 2);
@@ -16698,6 +16712,10 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('${card} .solvedTogetherShow').click()`);
         await waitFor(window, `document.querySelector('#statusText').textContent === ${pageLiteral(tr('cards.node.solvedTogetherShown', { states: 2, nodes: 2, relationships: 1 }))}`,
             `The block was not shown on the canvas. Status: ${await evaluate(window, `document.querySelector('#statusText').textContent`)}`);
+        // Plainly marked: both nodes' labels ringed, the link's label too, and a band along the link.
+        assert.deepEqual(await blockMarks(), { nodes: [1, 10], ring: blockRing, relationshipLabels: 1, bands: ['20:true:62e1d5'] }, 'The block shown is not marked on the canvas.');
+        await evaluate(window, `window.__debugTransform.selectExactly([])`);
+        assert.deepEqual(await blockMarks(), unmarked, 'The block stays marked after the selection moved on.');
         // One undo takes the choice back whole, one redo brings it again.
         await undoRedo('undo');
         assert.deepEqual(await savedProject(), asLoaded, 'One undo did not put the model back as it was loaded.');
@@ -16706,6 +16724,15 @@ class Heater(Node):
         assert.equal((await savedProject()).nodes[0].states[0].kind, 'algebraic', 'Redo did not make Left\'s voltage algebraic again.');
     });
 
+    // How the Run dialog's Use Stiff looks: shown, within a few lines under Method, in the actions' colours, its words bold.
+    const useStiffLook = `(() => {
+        const button = document.querySelector('#runConstraintsUseStiff');
+        const style = getComputedStyle(button);
+        const place = button.getBoundingClientRect();
+        const method = document.querySelector('#runMethod').getBoundingClientRect();
+        return { shown: place.width > 0 && place.height > 0 && style.visibility !== 'hidden', nearMethod: place.top > method.bottom && place.top - method.bottom < 200,
+            color: style.color, border: style.borderTopColor, bold: Number(style.fontWeight) >= 600 };
+    })()`;
     await run('a model with algebraic states says so under Method in the Run dialog, offers Stiff in one click, and its run\'s summary counts what was found', async () => {
         await loadProject(diodeClamp().document, 2);
         await openRunDialog(window);
@@ -16713,6 +16740,9 @@ class Heater(Node):
         assert.equal(await evaluate(window, `document.querySelector('#runConstraintsNote span').textContent`), tr('run.constraintsNote'));
         await evaluate(window, `(() => { const method = document.querySelector('#runMethod'); method.value = 'rungeKutta4'; method.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         assert.equal(await evaluate(window, `document.querySelector('#runConstraintsUseStiff').hidden`), false, 'Use Stiff is not offered under Runge–Kutta 4.');
+        // A plain button just under Method, in the colours the issues list gives its Use Stiff, not a bare link lost in the line.
+        assert.deepEqual(await evaluate(window, useStiffLook), { shown: true, nearMethod: true, color: 'rgb(124, 217, 204)', border: 'rgb(63, 138, 128)', bold: true },
+            'Use Stiff in the Run dialog is not plainly visible under Method.');
         await evaluate(window, `document.querySelector('#runConstraintsUseStiff').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#runMethod').value`), 'rodas4', 'Use Stiff did not choose Stiff.');
         assert.equal(await evaluate(window, `document.querySelector('#runConstraintsUseStiff').hidden`), true, 'Use Stiff is still offered with Stiff chosen.');
@@ -16842,6 +16872,17 @@ class Heater(Node):
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(${said})`,
             `The model check did not say the constraints make the model stiff: ${await evaluate(window, `[...document.querySelectorAll('#validationIssues .validationIssue')].map((item) => item.textContent).join(' | ')`)}`, 20000);
         assert.ok((await evaluate(window, `${said}.textContent`)).includes(tr('canvas.validation.constraintsMakeStiffState', { node: 'Fast capacitor', state: 'Voltage across' })), 'It does not name the states the constraints meet.');
+        // The Run dialog says it too, right under Method, above a plainly visible Use Stiff, which chooses Stiff there (Cancel keeps the model's).
+        await openRunDialog(window);
+        assert.equal(await evaluate(window, `document.querySelector('#runConstraintsStiff').hidden`), false, 'The Run dialog does not say the constraints make the model stiff.');
+        assert.equal(await evaluate(window, `document.querySelector('#runConstraintsStiff').textContent`), await evaluate(window, `${said}.querySelector('strong').textContent`));
+        assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#runConstraintsStiff')).color`), 'rgb(224, 181, 111)', 'The finding is not in the warnings\' colour.');
+        assert.deepEqual(await evaluate(window, useStiffLook), { shown: true, nearMethod: true, color: 'rgb(124, 217, 204)', border: 'rgb(63, 138, 128)', bold: true },
+            'Use Stiff in the Run dialog is not plainly visible under Method.');
+        await evaluate(window, `document.querySelector('#runConstraintsUseStiff').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('#runMethod').value`), 'rodas4', 'Use Stiff did not choose Stiff in the dialog.');
+        assert.deepEqual(await evaluate(window, `[document.querySelector('#runConstraintsStiff').hidden, document.querySelector('#runConstraintsUseStiff').hidden]`), [true, true], 'With Stiff chosen the finding or Use Stiff is still said.');
+        await evaluate(window, `document.querySelector('#runLaunchCancel').click()`);
         assert.equal(await evaluate(window, `[...document.querySelectorAll('#validationIssues .validationIssue')].some((item) => item.textContent.includes(${pageLiteral(tr('engine.issue.numericsPotentiallyUnstable.fixedSteps', { method: 'rungeKutta4', step: '\u0000', amplification: '', requiredSteps: '', largestStep: '', named: 'false', judged: 'false', symbol: '', stateCount: '' }).split('\u0000')[0])}))`), false, 'The engine\'s own finding is said beside it.');
         await evaluate(window, `document.querySelector('#validationSummary').click()`);
         const offered = `${said}?.closest('.issueWithAction, li, div')?.parentElement?.querySelector('.useStiffMethod') ?? document.querySelector('#validationIssues .useStiffMethod')`;
@@ -17010,6 +17051,9 @@ class Heater(Node):
         await waitFor(window, `!document.querySelector('#conditionsPanel').hidden && document.querySelectorAll('.conditionsPanelGroup').length === 1`, 'The Conditions list did not open with one group.');
         assert.equal(await evaluate(window, `document.querySelector('.conditionsPanelGroup .conditionCount').textContent`), tr('cards.conditions.count.balanced', { found: 1, held: 1 }));
         assert.equal(await evaluate(window, `document.querySelectorAll('.conditionsPanelRow').length`), 1);
+        // Its Highlight marks the group on the canvas as a block is marked: the bead (whose x it finds) and the rod.
+        await evaluate(window, `document.querySelector('.conditionsPanelGroup .conditionHighlight').click()`);
+        assert.deepEqual(await blockMarks(), { nodes: [10], ring: blockRing, relationshipLabels: 1, bands: ['20:true:62e1d5'] }, 'Highlight does not mark the group on the canvas.');
         await evaluate(window, `document.querySelector('.conditionsPanelRow').click()`);
         await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === 'Rod'`, 'The row did not open the rod\'s card.');
         await evaluate(window, `document.querySelector('#closeConditionsPanel').click()`);

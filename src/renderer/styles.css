@@ -1399,6 +1399,12 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .node-label-container.validationWarning .objectLabel { border-color: #8a683f; }
 .bundleLabel.validationError { border-color: #97545b; }
 .bundleLabel.validationWarning { border-color: #8a683f; }
+/* A ring or a block shown on the canvas (renderer.mjs, syncShownBlockMarks): its nodes' and relationships' labels ringed and glowing in the
+   selection's colour, pulsing twice as it is shown so the eye goes there, held still for less motion. */
+.node-label-container.blockShown .objectLabel, .bundleLabel.blockShown { border-color: #62e1d5; outline: 2px solid #62e1d5; outline-offset: 2px; box-shadow: 0 0 0 5px rgb(98 225 213 / 26%), 0 0 22px rgb(98 225 213 / 55%); animation: blockShownPulse .7s ease-in-out 2; }
+.bundleLabel.blockShown { opacity: 1; }
+@keyframes blockShownPulse { 50% { box-shadow: 0 0 0 9px rgb(98 225 213 / 36%), 0 0 32px rgb(98 225 213 / 75%); } }
+@media (prefers-reduced-motion: reduce) { .node-label-container.blockShown .objectLabel, .bundleLabel.blockShown { animation: none; } }
 .canvas.pickingEndpoint .node-label-container { opacity: .32; transition: opacity .14s; }
 .canvas.pickingEndpoint .node-label-container.endpointEligible { opacity: 1; }
 .canvas.pickingEndpoint .node-label-container.endpointEligible .objectLabel { border-color: #58a69f; box-shadow: 0 0 0 1px rgb(66 201 188 / 20%), 0 8px 22px rgb(0 0 0 / 30%); }
@@ -2171,6 +2177,13 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .runFmuNote[hidden] { display: none; }
 .runFmuNote button { margin-left: 4px; padding: 2px 8px; color: #7cd9cc; background: #17262f; border: 1px solid #2f5850; border-radius: 4px; cursor: pointer; font-size: inherit; }
 .runConfigurationScope.runFmuWarning, .runConfigurationScope.runToleranceWarning { color: #c9a86a; }
+/* The Run dialog's line for a model with algebraic states (docs/proposals/algebraicConstraints.md, The Run dialog): its constraintsMakeStiff
+   finding in the warnings' colour, and Use Stiff a plain button in the actions' colour, as the issues list offers it (.useStiffMethod). */
+.runConstraintsNote[hidden], .runConstraintsStiff[hidden], .runUseStiff[hidden] { display: none; }
+.runConstraintsNote .runConstraintsStiff { position: relative; margin-top: 6px; padding-left: 12px; color: #e0b56f; }
+.runConstraintsNote .runConstraintsStiff::before { position: absolute; top: .45em; left: 0; width: 6px; height: 6px; background: #ed9f52; border-radius: 50%; content: ""; }
+.runUseStiff { display: inline-block; margin-top: 8px; padding: 5px 12px; color: #7cd9cc; font-size: 9px; font-weight: 650; background: #17262f; border: 1px solid #3f8a80; border-radius: 4px; cursor: pointer; }
+.runUseStiff:hover { color: #a6f0e6; background: #1e313b; border-color: #62e1d5; }
 /* The export dialog's word on what a host gets from the FMU, and the notices that lead on from an export (stage 7). */
 .exportFmuSummary { margin: 4px 0 10px; padding-left: 16px; color: #9fb4bd; font-size: 9px; line-height: 1.5; }
 .exportFmuSummary[hidden], #exportCodeLanguageField[hidden] { display: none; }

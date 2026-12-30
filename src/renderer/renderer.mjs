@@ -1571,6 +1571,8 @@ window.__debugTransform = {
         return object ? [object[property].x, object[property].y, object[property].z] : null;
     },
     allNodeIds: () => [...nodeObjects.keys()],
+    // The relationships a ring or block shown on the canvas marks with a band (syncShownBlockMarks), and each band's colour and opacity.
+    shownBlockBands: () => [...shownBlockHalos.entries()].map(([edgeId, halo]) => ({ edgeId, visible: halo.visible && halo.parent === scene, color: halo.material.color.getHex(), opacity: halo.material.opacity })),
     // Adds a node to the selection the same way a real Shift-click does (selectNode's own
     // additive path), without needing a real screen-coordinate mouse event -- which handle or
     // label ends up under the cursor for a Shift-click is a real-mouse/CSS2D-layout concern the
@@ -3007,6 +3009,13 @@ model.relationships.forEach(createRelationship);
 
 const relationshipBundleObjects = new Map();
 
+// The ring shown on the canvas (Show on canvas): its nodes selected, its relationships drawn as selected while those nodes are.
+let shownRing = null;
+// What marks it (syncShownBlockMarks): a band along each of its relationships, and whether its labels are ringed.
+const shownBlockHalos = new Map();
+let blockMarksShown = false;
+const shownBlockHaloMaterial = new THREE.MeshBasicMaterial({ color: 0x62e1d5, transparent: true, opacity: 0.5, depthWrite: false });
+
 function updateRelationships() {
     requestFrame();
     syncSubsystemBoundaries();
@@ -3033,6 +3042,8 @@ function updateRelationships() {
 
     syncContextualOverlays();
     updateProgramReads();
+    // A block shown on the canvas follows its relationships' lines and labels as they move or are made again.
+    if (shownRing || blockMarksShown) syncShownBlockMarks();
 }
 
 // ---- What a program or an FMU reads from another node, drawn (docs/proposals/fmuImportWorkflow.md, stage 5) -------------------
@@ -4024,6 +4035,48 @@ function updateRelationshipSelection() {
         if (id !== selectedRelationship?.id) clearWaypointHandles(id);
     });
     if (selectedRelationship) syncWaypointHandles(selectedRelationship.id);
+    syncShownBlockMarks();
+}
+
+// A ring or a block shown on the canvas (showRingOnCanvas) is marked so it is found at a glance, whichever asked for it (a settling ring's
+// Show on canvas, "solved together with ›", the Conditions list's Highlight): a glowing band along each of its relationships, and its
+// nodes' and relationships' labels ringed in the selection's colour. Marked while its nodes are the selection; gone with it.
+function shownRingActive() {
+    return Boolean(shownRing && shownRing.nodeIds.size === selectedNodeIds.size && [...shownRing.nodeIds].every((id) => selectedNodeIds.has(id)));
+}
+function syncShownBlockMarks() {
+    const active = shownRingActive();
+    const shownEdges = active ? shownRing.edgeIds : new Set();
+    shownBlockHalos.forEach((halo, edgeId) => {
+        const relationship = relationshipObjects.get(edgeId);
+        const curve = relationship?.line.userData.curve;
+        const visible = relationship && nodeObjects.get(relationship.definition.source)?.visible && nodeObjects.get(relationship.definition.target)?.visible;
+        if (shownEdges.has(edgeId) && visible && halo.userData.curve === curve) return;
+        scene.remove(halo);
+        halo.geometry.dispose();
+        shownBlockHalos.delete(edgeId);
+    });
+    shownEdges.forEach((edgeId) => {
+        if (shownBlockHalos.has(edgeId)) return;
+        const relationship = relationshipObjects.get(edgeId);
+        const curve = relationship?.line.userData.curve;
+        if (!curve || !nodeObjects.get(relationship.definition.source)?.visible || !nodeObjects.get(relationship.definition.target)?.visible) return;
+        const halo = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.09, 8, false), shownBlockHaloMaterial);
+        halo.renderOrder = 6;
+        halo.userData = { kind: 'shownBlockHalo', curve };
+        halo.raycast = () => {};
+        scene.add(halo);
+        shownBlockHalos.set(edgeId, halo);
+    });
+    // Nothing marked and nothing to mark: a selection change in a large model reads no labels.
+    if (!active && !blockMarksShown) return;
+    blockMarksShown = active;
+    $$('.node-label-container').forEach((label) => label.classList.toggle('blockShown', active && shownRing.nodeIds.has(Number(label.dataset.node))));
+    const bundles = active ? new Map(activeRelationshipBundles().map((bundle) => [bundle.key, bundle])) : new Map();
+    relationshipBundleObjects.forEach((overlay, key) => {
+        overlay.element.classList.toggle('blockShown', Boolean(bundles.get(key)?.relationships.some((relationship) => shownEdges.has(relationship.id))));
+    });
+    requestFrame();
 }
 
 function hideCards(except) {
@@ -10063,6 +10116,8 @@ function modelHasAlgebraicStates() {
 
 // What validation last wrote on the status line, to tell it from what an action wrote since.
 let lastValidationStatusText = null;
+// The constraintsMakeStiff finding validation last said (src/constraintsStiffness.mjs), or null: for the Run dialog.
+let constraintsStiffFinding = null;
 function renderValidationStatus() {
     // Growth marked as intended is a note, not a warning (src/intendedGrowth.mjs): it counts as neither, and is listed with its reason.
     const fromEngine = $('#validationSummary').dataset.validationSource === 'engine';
@@ -10074,6 +10129,9 @@ function renderValidationStatus() {
         : currentValidation.issues;
     const issues = withIntendedGrowth([...(capturedProgramWarnings.length && fromEngine
         ? [...engineIssues, ...programWarningIssues(capturedProgramWarnings, serializeProjectDocument())] : engineIssues), ...unitIssues], projectIntendedGrowth);
+    // The constraints' stiffness finding, said in the Run dialog too, above its Use Stiff (updateRunConstraintsStiff).
+    constraintsStiffFinding = issues.find((item) => item.code === 'constraintsMakeStiff') ?? null;
+    if ($('#runLaunchDialog').open) updateRunConstraintsStiff();
     const errors = issues.filter((item) => item.severity === 'error').length;
     const warnings = issues.filter((item) => item.severity === 'warning').length;
     const summary = $('#validationSummary');
@@ -10407,8 +10465,6 @@ function ringOfIssue(document_, issue) {
         .sort((left, right) => named(right) - named(left))[0] ?? null;
 }
 
-// The ring shown on the canvas (Show on canvas): its nodes selected, its relationships drawn as selected while those nodes are.
-let shownRing = null;
 
 // Shows a ring of Updates on the canvas (docs/proposals/updateTiming.md, change 4): selects its nodes, going into the subsystem
 // they are all in when they are not in view, and draws its relationships as selected.
@@ -14286,6 +14342,7 @@ function updateRunMethodFields() {
     // A model with algebraic states says that every method meets them, and offers Stiff, usually fastest for circuits, when it is not chosen.
     $('#runConstraintsNote').hidden = !modelHasAlgebraicStates();
     $('#runConstraintsUseStiff').hidden = stiff;
+    updateRunConstraintsStiff();
     $('#runStepsPerGlobalStepField').hidden = !method.stepsPerGlobalStep;
     $('#runStepsPerGlobalStep').disabled = !method.stepsPerGlobalStep;
     for (const field of ['Relative', 'Absolute']) {
@@ -14363,6 +14420,16 @@ function updateRunMethodFields() {
     $('#runMethodParticipation').replaceChildren(document.createTextNode(lines.join(' ')), ...(links.length ? [document.createElement('br'), ...links] : []));
     $('#runMethodParticipation').hidden = !lines.length;
 }
+// Where the constraints make the model stiff under the method the model was checked with (constraintsMakeStiff), and that method is the one
+// chosen in the dialog, the finding is said right under Method, above Use Stiff, so the way out is beside what it is about.
+function updateRunConstraintsStiff() {
+    const chosen = integrationMethod($('#runMethod').value)?.id ?? null;
+    const checked = dialogMethodOf(methodOf(activeRunConfiguration()));
+    const shown = Boolean(constraintsStiffFinding) && modelHasAlgebraicStates() && chosen === checked && chosen !== stiffIntegrationMethod;
+    $('#runConstraintsStiff').hidden = !shown;
+    $('#runConstraintsStiff').textContent = shown ? issueMessage(constraintsStiffFinding) : ''; // i18n-ignore: the finding's words are from t() (constraintsStiffness.mjs)
+}
+$('#runConstraintsUseStiff').title = t(`run.methods.${stiffIntegrationMethod}.description`);
 $('#runConstraintsUseStiff').addEventListener('click', () => {
     $('#runMethod').value = stiffIntegrationMethod;
     $('#runMethod').dispatchEvent(new Event('change'));

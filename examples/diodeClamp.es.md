@@ -4,7 +4,7 @@
 
 ## Descripción general
 
-El modelo más pequeño que necesita una condición que se cumpla en cada instante. Una fuente sinusoidal de 5 V y 50 Hz alimenta un punto de unión a través de una resistencia R1; un diodo va de la unión a tierra, y una segunda resistencia R2 de la unión a un condensador. La unión no almacena carga, así que su tensión no es algo que cambie a una cierta tasa: es el valor que hace que las corrientes que llegan a ella sumen cero, en cada instante. La corriente exponencial del diodo impide escribir ese valor como «tensión = …», así que la tensión de la unión es un estado algebraico (escrito **0 =** en su tarjeta) que Konjugate halla por el método de Newton en cada paso. Se abre listo para simular.
+El modelo más pequeño que necesita una condición que se cumpla en cada instante. Una fuente sinusoidal de 5 V y 50 Hz alimenta un punto de unión a través de una resistencia R1; un diodo va de la unión a tierra, y una segunda resistencia R2 de la unión a un condensador. La unión no almacena carga, así que su tensión no es algo que cambie a una cierta tasa: es el valor que hace que las corrientes que llegan a ella sumen cero, en cada instante. La corriente exponencial del diodo impide escribir ese valor como «tensión = …», así que la tensión de la unión es un balance (escrito **0 =** en su tarjeta, «la suma de lo que le llega es cero») que Konjugate halla por el método de Newton en cada paso. Se abre listo para simular.
 
 ## Estructura del modelo
 

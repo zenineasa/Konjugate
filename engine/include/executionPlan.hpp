@@ -969,6 +969,10 @@ struct ExecutionPlan {
     // stage values are worked out (applyInstantSystem). Held here, not in NodeExecutionPlan, so that the nodes every step reads keep their
     // size and layout (models without algebraic states run exactly as fast as before).
     std::unordered_map<EntityId, std::vector<ContributionTask>> residualTasks;
+    // Conditions (docs/proposals/algebraicConstraints.md, Conditions and found states; engine/include/conditionPlan.hpp): per plan state a
+    // condition's residual is kept on (a found state the matching gives it), the condition's name in words ("Coupler rod's length condition"),
+    // so a message about that residual names the condition. Empty for every model without conditions.
+    std::unordered_map<std::size_t, std::string> conditionLabels;
 };
 
 struct EvaluatedContribution {

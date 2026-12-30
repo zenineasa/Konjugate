@@ -252,9 +252,36 @@ test('a bundle may place a node of its own between its endpoints, and a state ma
     rejects((template) => { template.node.id = 'p'; }, /id that none of its endpoints has/);
     rejects((template) => { delete template.node.name; }, /id that none of its endpoints has/);
     rejects((template) => { template.node.states = []; }, /at least one state/);
-    rejects((template) => { template.node.states[0].kind = 'implicit'; }, /"rate", "update" or "algebraic"/);
+    rejects((template) => { template.node.states[0].kind = 'implicit'; }, /"rate", "update", "found" or "algebraic"/);
     rejects((template) => { template.edges[0].to = 'nowhere'; }, /two different declared endpoints/);
     assert.equal(validateComponentTemplate({ id: 'junction', kind: 'node', name: 'Junction', domains: ['electrical'], states: [{ symbol: 'voltage', label: 'Voltage', kind: 'algebraic' }] }).states[0].kind, 'algebraic');
+});
+
+// Conditions and found states: a node template's state may be found, and the template may carry conditions, each a name and two sides, with
+// parameters of its own that neither repeat a symbol nor reuse a state's.
+test('a node template may have found states and conditions, each with a name, both sides and parameters of its own', () => {
+    const resistor = () => ({
+        id: 'twoTerminal', kind: 'bundle', name: 'Element', domains: ['electrical'],
+        endpoints: [{ id: 'p', label: 'Junction at pin p' }, { id: 'n', label: 'Junction at pin n' }],
+        node: {
+            id: 'element', name: 'Element',
+            states: [{ symbol: 'current', label: 'Current', kind: 'found' }, { symbol: 'voltageAcross', label: 'Voltage across', kind: 'algebraic' }],
+            sourceTerms: [{ state: 'voltageAcross', expression: '-\\mathrm{voltageAcross}' }],
+            conditions: [{ name: "Ohm's law", left: '\\mathrm{resistance}\\cdot \\mathrm{current}', right: '\\mathrm{voltageAcross}', parameters: [{ name: 'Resistance', symbol: 'resistance', value: 100 }] }]
+        },
+        edges: [{ name: 'Pin p voltage', from: 'p', to: 'element', ports: { source: 'voltage', target: 'voltageAcross' }, output: { role: 'target', state: 'voltageAcross' }, latex: '\\mathrm{sourceVoltage}' }]
+    });
+    assert.deepEqual(validateComponentTemplate(resistor()), resistor());
+    const rejects = (mutate, pattern) => {
+        const template = resistor();
+        mutate(template);
+        assert.throws(() => validateComponentTemplate(template), pattern);
+    };
+    rejects((template) => { delete template.node.conditions[0].name; }, /needs a name and both its sides/);
+    rejects((template) => { template.node.conditions[0].right = ' '; }, /needs a name and both its sides/);
+    rejects((template) => { template.node.conditions[0].parameters[0].symbol = 'current'; }, /condition "Ohm's law" has a parameter "current"/);
+    rejects((template) => { template.node.conditions[0].parameters[0].value = Number.NaN; }, /condition "Ohm's law" has a parameter "resistance"/);
+    rejects((template) => { template.node.conditions[0].parameters.push({ name: 'Again', symbol: 'resistance', value: 1 }); }, /parameter "resistance"/);
 });
 
 test('the library has the acausal electrical and hydraulic network sections the proposal names', async () => {
@@ -271,4 +298,13 @@ test('the library has the acausal electrical and hydraulic network sections the 
         assert.ok(template.edges.every((edge) => edge.from === template.node.id || edge.to === template.node.id), `${template.id}'s pins all reach its node.`);
     }
     for (const template of templates.filter((candidate) => candidate.section && candidate.name === 'Junction')) assert.equal(template.shape, 'dot');
+    // Every equation that is not a balance is a condition on its owner (Conditions and found states): a found state has no own part, a
+    // balance's own part is only minus itself or what it balances, and every part with a found state comes with a condition.
+    for (const template of templates.filter((candidate) => candidate.section)) {
+        const node = template.node ?? template;
+        const found = new Set(node.states.filter((state) => state.kind === 'found').map((state) => state.symbol));
+        assert.ok(!(node.sourceTerms ?? []).some((term) => found.has(term.state)), `${template.id}: nothing adds to a found state.`);
+        assert.equal(found.size > 0, (node.conditions ?? []).length > 0, `${template.id}: found states come with conditions.`);
+        assert.ok(!(template.edges ?? []).some((edge) => found.has(edge.output.state) && edge.to === node.id), `${template.id}: no pin adds to a found state.`);
+    }
 });

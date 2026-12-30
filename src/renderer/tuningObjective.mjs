@@ -48,6 +48,7 @@ export function objectiveVocabulary(document, measuredColumns = []) {
         for (const term of node.sourceTerms ?? []) {
             for (const parameter of term.parameters ?? []) if (!parameter.sharedParameterId) owned.push({ owner: node.name, parameter, label: `${node.name} · ${parameter.name}` });
         }
+        for (const parameter of (node.conditions ?? []).flatMap((condition) => condition.parameters ?? [])) if (!parameter.sharedParameterId) owned.push({ owner: node.name, parameter, label: `${node.name} · ${parameter.name}` });
     }
     const numeric = owned.filter(({ parameter }) => Number.isFinite(Number(parameter.value)) && parameter.symbol);
     const symbolCounts = new Map();

@@ -150,6 +150,8 @@
     "assistant.elsewhere.arrayResets.where": "数组的卡片 › 重新存为单独的关系，然后每个关系的卡片 › 方程 › 重置",
     "assistant.elsewhere.componentBlock.what": "模型作为库中组件的名称和描述",
     "assistant.elsewhere.componentBlock.where": "端口 › 保存到我的库中的名称和描述",
+    "assistant.elsewhere.conditions.what": "条件，即在每个时刻都成立的方程",
+    "assistant.elsewhere.conditions.where": "节点或关系的卡片 › 方程 › 在每个时刻都成立 › ＋ 条件，或顶部栏的条件列表",
     "assistant.elsewhere.displaySymbol.what": "符号的排版方式",
     "assistant.elsewhere.displaySymbol.where": "参数在其卡片的“参数”选项卡中的行 › 显示为（状态始终以其符号显示）",
     "assistant.elsewhere.documents.what": "让助手指向某份文档,或更改文档可以发送到哪里",

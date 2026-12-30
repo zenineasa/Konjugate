@@ -4,7 +4,7 @@
 
 ## Panoramica
 
-Il più piccolo modello che richiede una condizione valida a ogni istante. Una sorgente sinusoidale da 5 V e 50 Hz alimenta un punto di giunzione attraverso un resistore R1; un diodo va dalla giunzione a massa, e un secondo resistore R2 dalla giunzione a un condensatore. La giunzione non accumula carica, quindi la sua tensione non è qualcosa che cambia con un certo tasso: è il valore che fa sommare a zero le correnti che vi arrivano, a ogni istante. La corrente esponenziale del diodo impedisce di scrivere quel valore come «tensione = …», quindi la tensione della giunzione è uno stato algebrico (scritto **0 =** nella sua scheda) che Konjugate trova con il metodo di Newton a ogni passo. Si apre pronto per la simulazione.
+Il più piccolo modello che richiede una condizione valida a ogni istante. Una sorgente sinusoidale da 5 V e 50 Hz alimenta un punto di giunzione attraverso un resistore R1; un diodo va dalla giunzione a massa, e un secondo resistore R2 dalla giunzione a un condensatore. La giunzione non accumula carica, quindi la sua tensione non è qualcosa che cambia con un certo tasso: è il valore che fa sommare a zero le correnti che vi arrivano, a ogni istante. La corrente esponenziale del diodo impedisce di scrivere quel valore come «tensione = …», quindi la tensione della giunzione è un bilancio (scritto **0 =** nella sua scheda, «la somma di ciò che lo raggiunge è zero») che Konjugate trova con il metodo di Newton a ogni passo. Si apre pronto per la simulazione.
 
 ## Struttura del modello
 

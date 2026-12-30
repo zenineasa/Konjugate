@@ -31,6 +31,8 @@
     "componentTemplate.fragment.uncarried": "Eine Fragmentvorlage verweist auf den gemeinsamen Parameter {id}, den sie nicht mitbringt.",
     "componentTemplate.id": "Eine Vorlage braucht eine gültige ID.",
     "componentTemplate.kind": "Eine Vorlage muss die Art (kind) „node“, „edge“, „bundle“, „fragment“ oder „component“ haben.",
+    "componentTemplate.node.condition": "Eine Bedingung einer Vorlage braucht einen Namen und ihre beiden Seiten, links und rechts.",
+    "componentTemplate.node.conditionParameter": "Die Bedingung „{condition}“ hat einen Parameter „{symbol}“ ohne Namen, mit einem schon verwendeten Symbol oder ohne endlichen Wert.",
     "componentTemplate.node.integration": "Bei einer Knotenvorlage muss numerics.integration „explicit“ oder „semiImplicit“ sein.",
     "componentTemplate.node.parameterFinite": "Der Quellterm für „{state}“ braucht einen endlichen Wert für den Parameter „{symbol}“.",
     "componentTemplate.node.parameterNameSymbol": "Der Quellterm für „{state}“ hat einen Parameter ohne Namen und Symbol.",

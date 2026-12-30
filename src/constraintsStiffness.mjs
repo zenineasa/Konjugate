@@ -11,7 +11,7 @@
 // a finding naming no state is kept as it is.
 
 import { t } from './i18n.mjs';
-import { isAlgebraicState } from './algebraicStates.mjs';
+import { conditionsOf, conditionStateReads, isInstantState } from './conditions.mjs';
 
 // The engine's findings this speaks for: stiff (Adaptive, or fixed steps), or unstable at its fixed step where a smaller one would hold it.
 // A model that grows whatever the step is not a matter of method, and keeps its own finding.
@@ -39,6 +39,8 @@ function partsOf(document) {
             const state = (node.states ?? []).find((candidate) => candidate.symbol === term.state) ?? null;
             if (state) parts.push({ writes: [Number(state.id)], reads: read(term.expressionModel) });
         }
+        // A condition writes no state; whatever it reads is met by the constraints.
+        for (const condition of conditionsOf(node)) parts.push({ writes: [], reads: conditionStateReads(condition), condition: true });
     }
     for (const edge of document?.edges ?? []) {
         if (!enabled(edge) || edge.sentinel !== undefined || !nodeIds.has(edge.source?.nodeId) || !nodeIds.has(edge.target?.nodeId)) continue;
@@ -49,26 +51,29 @@ function partsOf(document) {
             if (edge.directionality === 'bidirectional') writes.push(Number((role === 'target' ? edge.source : edge.target)?.stateId));
             parts.push({ writes: writes.filter(Number.isFinite), reads: read(model) });
         }
+        for (const condition of conditionsOf(edge)) parts.push({ writes: [], reads: conditionStateReads(condition), condition: true });
     }
     return parts;
 }
 
 // Every Rate state of the model's enabled nodes: [{ id, symbol }].
 const rateStates = (document) => (document?.nodes ?? []).filter(enabled).flatMap((node) => (node.states ?? [])
-    .filter((state) => !isAlgebraicState(state) && (state.kind ?? 'rate') === 'rate').map((state) => ({ id: Number(state.id), symbol: state.symbol })));
+    .filter((state) => !isInstantState(state) && (state.kind ?? 'rate') === 'rate').map((state) => ({ id: Number(state.id), symbol: state.symbol })));
 
-// The Rate states the model's algebraic states meet: [{ node, state, symbol }], in the model's order.
+// The Rate states the model's balances, found states and conditions meet: [{ node, state, symbol }], in the model's order.
 export function statesMeetingConstraints(document) {
     const nodes = (document?.nodes ?? []).filter(enabled);
     const algebraic = new Set();
     const rate = new Map();
     for (const node of nodes) for (const state of node.states ?? []) {
-        if (isAlgebraicState(state)) algebraic.add(Number(state.id));
+        if (isInstantState(state)) algebraic.add(Number(state.id));
         else if ((state.kind ?? 'rate') === 'rate') rate.set(Number(state.id), { id: Number(state.id), node: node.name, state: state.name ?? state.symbol, symbol: state.symbol });
     }
-    if (!algebraic.size) return [];
+    const parts = partsOf(document);
+    if (!algebraic.size && !parts.some((part) => part.condition)) return [];
     const meeting = new Set();
-    for (const part of partsOf(document)) {
+    for (const part of parts) {
+        if (part.condition) part.reads.forEach((id) => { if (rate.has(id)) meeting.add(id); });
         const writesAlgebraic = part.writes.some((id) => algebraic.has(id));
         const readsAlgebraic = part.reads.some((id) => algebraic.has(id));
         if (writesAlgebraic) part.reads.forEach((id) => { if (rate.has(id)) meeting.add(id); });

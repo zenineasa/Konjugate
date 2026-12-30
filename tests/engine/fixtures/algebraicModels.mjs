@@ -101,50 +101,53 @@ export function fourBar({ name = 'Four-bar linkage, kinematic', offset = 0.05 } 
     const model = createModel(name);
     const start = linkageClosedForm(0);
     const node = model.node('Linkage', { type: 'Linkage', states: [
-        ['a', 'Crank angle', 0, 'rad'], ['b', 'Coupler angle', start.coupler + offset, 'rad', 'algebraic'], ['c', 'Rocker angle', start.rocker - offset, 'rad', 'algebraic']
+        ['a', 'Crank angle', 0, 'rad'], ['b', 'Coupler angle', start.coupler + offset, 'rad', 'found'], ['c', 'Rocker angle', start.rocker - offset, 'rad', 'found']
     ] });
     const lengths = () => ({ ground: parameter('Ground', linkage.ground, 'm'), crank: parameter('Crank', linkage.crank, 'm'),
         coupler: parameter('Coupler', linkage.coupler, 'm'), rocker: parameter('Rocker', linkage.rocker, 'm') });
     const angles = { a: state(node, 'a'), b: state(node, 'b'), c: state(node, 'c') };
     model.sourceTerm(node, 'a', 'omega', { omega: parameter('Crank speed', linkage.omega, 'rad/s') });
     const { ground, crank, coupler, rocker } = lengths();
-    model.sourceTerm(node, 'b', sum(product('crank', ['Cos', 'a']), product('coupler', ['Cos', 'b']), negate(product('rocker', ['Cos', 'c'])), negate('ground')),
+    // The loop closes: the crank and coupler reach where the rocker does, along x and along y (two conditions of the linkage's own, which
+    // find the coupler's and rocker's angles, both found states).
+    model.condition(node, 'loop closes along x', sum(product('crank', ['Cos', 'a']), product('coupler', ['Cos', 'b'])), sum(product('rocker', ['Cos', 'c']), 'ground'),
         { crank, coupler, rocker, ground, ...angles });
     const second = lengths();
-    model.sourceTerm(node, 'c', sum(product('crank', ['Sin', 'a']), product('coupler', ['Sin', 'b']), negate(product('rocker', ['Sin', 'c']))),
+    model.condition(node, 'loop closes along y', sum(product('crank', ['Sin', 'a']), product('coupler', ['Sin', 'b'])), product('rocker', ['Sin', 'c']),
         { crank: second.crank, coupler: second.coupler, rocker: second.rocker, ...angles });
     const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.01, outputInterval: 0.05 } });
     return { document, a: node.stateIds.a, b: node.stateIds.b, c: node.stateIds.c };
 }
 
-// Robertson's kinetics as a DAE: a' = -k1 a + k3 b c, b' = k1 a - k3 b c - k2 b^2, and c algebraic, 1 - a - b - c = 0 (Hairer and Wanner's
-// index-1 form), checked against benchmarks/chemistry/robertson/reference.json.
+// Robertson's kinetics as a DAE: a' = -k1 a + k3 b c, b' = k1 a - k3 b c - k2 b^2, and c found by the condition a + b + c = 1 (Hairer and
+// Wanner's index-1 form), checked against benchmarks/chemistry/robertson/reference.json.
 export function robertsonDae() {
     const rates = { k1: 0.04, k2: 3e7, k3: 1e4 };
     const model = createModel('Robertson kinetics, c algebraic');
-    const reactor = model.node('Reactor', { type: 'Reaction vessel', states: [['a', 'Species A', 1, 'mol/L'], ['b', 'Species B', 0, 'mol/L'], ['c', 'Species C', 0, 'mol/L', 'algebraic']] });
+    const reactor = model.node('Reactor', { type: 'Reaction vessel', states: [['a', 'Species A', 1, 'mol/L'], ['b', 'Species B', 0, 'mol/L'], ['c', 'Species C', 0, 'mol/L', 'found']] });
     const s = { a: state(reactor, 'a'), b: state(reactor, 'b'), c: state(reactor, 'c') };
     const k = (name, value) => parameter(name, value, '1/s');
     model.sourceTerm(reactor, 'a', sum(negate(product('k1', 'a')), product('k3', 'b', 'c')), { k1: k('A to B', rates.k1), k3: k('B + C to A + C', rates.k3), a: s.a, b: s.b, c: s.c });
     model.sourceTerm(reactor, 'b', difference(difference(product('k1', 'a'), product('k3', 'b', 'c')), product('k2', ['Power', 'b', 2])),
         { k1: k('A to B', rates.k1), k2: k('B + B to C + B', rates.k2), k3: k('B + C to A + C', rates.k3), a: s.a, b: s.b, c: s.c });
-    model.sourceTerm(reactor, 'c', difference(difference(difference(1, 'a'), 'b'), 'c'), { a: s.a, b: s.b, c: s.c });
+    model.condition(reactor, 'mass is kept', sum('a', 'b', 'c'), 1, { a: s.a, b: s.b, c: s.c });
     const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.4, outputInterval: 0.4 } });
     const tolerances = { a: 1e-12, b: 1e-18, c: 1e-12 };
     for (const species of document.nodes[0].states) species.numerics = { absoluteTolerance: tolerances[species.symbol] };
     return { document, ids: [reactor.stateIds.a, reactor.stateIds.b, reactor.stateIds.c] };
 }
 
-// Fractions summing to one: p' = -p q with q the rest, q = 1 - p, so p = p0 e^-t / (1 - p0 + p0 e^-t). `as` "algebraic" (0 = 1 - p - q)
-// or "update" (q set to 1 - p, the node settling), for the order study.
+// Fractions summing to one: p' = -p q with q the rest, q = 1 - p, so p = p0 e^-t / (1 - p0 + p0 e^-t). `as` "algebraic" (q found by the
+// condition p + q = 1) or "update" (q set to 1 - p, the node settling), for the order study.
 export const fractionStart = 0.9;
 export const fractionExact = (t) => fractionStart * Math.exp(-t) / (1 - fractionStart + fractionStart * Math.exp(-t));
 
 export function fractions(as) {
     const model = createModel(`Fractions summing to one, the rest ${as}`);
-    const node = model.node('Mixture', { type: 'Mixture', states: [['p', 'Fraction', fractionStart, ''], ['q', 'Rest', 1 - fractionStart, '', as === 'algebraic' ? 'algebraic' : 'update']] });
+    const node = model.node('Mixture', { type: 'Mixture', states: [['p', 'Fraction', fractionStart, ''], ['q', 'Rest', 1 - fractionStart, '', as === 'algebraic' ? 'found' : 'update']] });
     model.sourceTerm(node, 'p', negate(product('p', 'q')), { p: state(node, 'p'), q: state(node, 'q') });
-    model.sourceTerm(node, 'q', as === 'algebraic' ? difference(difference(1, 'p'), 'q') : difference(1, 'p'), as === 'algebraic' ? { p: state(node, 'p'), q: state(node, 'q') } : { p: state(node, 'p') });
+    if (as === 'algebraic') model.condition(node, 'fractions sum to one', sum('p', 'q'), 1, { p: state(node, 'p'), q: state(node, 'q') });
+    else model.sourceTerm(node, 'q', difference(1, 'p'), { p: state(node, 'p') });
     const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
     if (as !== 'algebraic') {
         document.nodes[0].sourceTerms[1].setsValue = true;

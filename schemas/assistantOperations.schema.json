@@ -103,7 +103,7 @@
                 "quote": { "type": "string", "minLength": 1, "maxLength": 300 }
             }
         },
-        "elsewhereTopics": { "type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true, "items": { "enum": ["units", "projectName", "ownership", "intendedGrowth", "python", "nodeDescription", "shortName", "importedShape", "nodeTurn", "displaySymbol", "edgeDescription", "relationshipLook", "severalEquations", "liveRange", "tuning", "arrayResets", "arrayDetached", "edgeGroups", "terminalPositions", "componentBlock", "runConfigurations", "twin", "documents", "scenarios"] } },
+        "elsewhereTopics": { "type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true, "items": { "enum": ["units", "projectName", "ownership", "intendedGrowth", "python", "nodeDescription", "shortName", "importedShape", "nodeTurn", "displaySymbol", "edgeDescription", "relationshipLook", "severalEquations", "liveRange", "tuning", "arrayResets", "conditions", "arrayDetached", "edgeGroups", "terminalPositions", "componentBlock", "runConfigurations", "twin", "documents", "scenarios"] } },
         "ref": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
         "entityRef": {
             "oneOf": [

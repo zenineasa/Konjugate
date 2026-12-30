@@ -9,7 +9,7 @@
     "section": [
         "Hydraulic network"
     ],
-    "description": "A pump between a suction and a discharge junction, following its curve: the head it adds is Shutoff head (m, default 20) minus Curve coefficient (s²/m⁵, default 20000) × Flow × |Flow|, so the discharge pressure is the suction's plus Density (kg/m³, default 1000) × Gravity (m/s², default 9.81) × that head; its Flow (m³/s, starting near 0.01) is found at every instant so that this holds. Select the suction and discharge junctions (or a Tank) and click it: it is placed between them with its four pins in one step, Suction pressure and Discharge pressure bringing the junctions' pressures into its equation, Suction flow and Discharge flow taking its flow out of the suction junction and into the discharge one.",
+    "description": "A pump between a suction and a discharge junction, following its curve: its Pressure rise (Pa) is the discharge pressure minus the suction pressure, and its Flow (m³/s, starting near 0.01) is found at every instant by its pump curve condition: the Pressure rise equals Density (kg/m³, default 1000) × Gravity (m/s², default 9.81) × the head it adds, Shutoff head (m, default 20) minus Curve coefficient (s²/m⁵, default 20000) × Flow × |Flow|. Select the suction and discharge junctions (or a Tank) and click it: it is placed between them with its four pins in one step, Suction pressure and Discharge pressure bringing the junctions' pressures into its Pressure rise, Suction flow and Discharge flow taking its flow out of the suction junction and into the discharge one.",
     "color": "#d07a3a",
     "endpoints": [
         {
@@ -32,13 +32,27 @@
                 "label": "Flow",
                 "initialValue": 0.01,
                 "unit": "m³/s",
+                "kind": "found"
+            },
+            {
+                "symbol": "pressureRise",
+                "label": "Pressure rise",
+                "initialValue": 0,
+                "unit": "Pa",
                 "kind": "algebraic"
             }
         ],
         "sourceTerms": [
             {
-                "state": "flow",
-                "expression": "\\mathrm{density}\\cdot \\mathrm{gravity}\\cdot \\left(\\mathrm{shutoffHead}-\\mathrm{curveCoefficient}\\cdot \\mathrm{flow}\\cdot \\left|\\mathrm{flow}\\right|\\right)",
+                "state": "pressureRise",
+                "expression": "-\\mathrm{pressureRise}"
+            }
+        ],
+        "conditions": [
+            {
+                "name": "pump curve",
+                "left": "\\mathrm{pressureRise}",
+                "right": "\\mathrm{density}\\cdot \\mathrm{gravity}\\cdot \\left(\\mathrm{shutoffHead}-\\mathrm{curveCoefficient}\\cdot \\mathrm{flow}\\cdot \\left|\\mathrm{flow}\\right|\\right)",
                 "parameters": [
                     {
                         "name": "Density",
@@ -75,14 +89,14 @@
             "to": "pump",
             "ports": {
                 "source": "pressure",
-                "target": "flow"
+                "target": "pressureRise"
             },
             "output": {
                 "role": "target",
-                "state": "flow"
+                "state": "pressureRise"
             },
-            "latex": "\\mathrm{sourcePressure}",
-            "description": "The suction junction's pressure enters the element's equation on its Flow with a plus sign."
+            "latex": "-\\mathrm{sourcePressure}",
+            "description": "The suction junction's pressure is subtracted from the pump's Pressure rise (0 = the sum of what reaches it, its own part minus the Pressure rise)."
         },
         {
             "name": "Discharge pressure",
@@ -90,14 +104,14 @@
             "to": "pump",
             "ports": {
                 "source": "pressure",
-                "target": "flow"
+                "target": "pressureRise"
             },
             "output": {
                 "role": "target",
-                "state": "flow"
+                "state": "pressureRise"
             },
-            "latex": "-\\mathrm{sourcePressure}",
-            "description": "The discharge junction's pressure enters it with a minus sign, so the two give the pressure difference along the element."
+            "latex": "\\mathrm{sourcePressure}",
+            "description": "The discharge junction's pressure is added to the pump's Pressure rise, so the Pressure rise is the discharge's pressure minus the suction's."
         },
         {
             "name": "Suction flow",

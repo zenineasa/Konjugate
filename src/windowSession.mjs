@@ -209,7 +209,8 @@ export class WindowSession {
         const parameters = [
             ...(prepared.sharedParameters ?? []),
             ...prepared.edges.flatMap((edge) => edge.parameters ?? []),
-            ...prepared.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))
+            ...prepared.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? [])),
+            ...prepared.nodes.flatMap((node) => (node.conditions ?? []).flatMap((condition) => condition.parameters ?? []))
         ];
         for (const parameterId of this.estimator.parameters) {
             const parameter = parameters.find((candidate) => candidate.id === parameterId);
@@ -1368,7 +1369,8 @@ export class WindowSession {
             ...plan.document.edges.flatMap((edge) => (edge.parameters ?? []).filter((parameter) => parameter.tuning).map((parameter) => ({ kind: 'parameter', id: parameter.id }))),
             ...plan.document.nodes.flatMap((node) => [
                 ...(node.states ?? []).filter((state) => state.tuning).map((state) => ({ kind: 'state', id: state.id })),
-                ...(node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).filter((parameter) => parameter.tuning).map((parameter) => ({ kind: 'parameter', id: parameter.id })))
+                ...(node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).filter((parameter) => parameter.tuning).map((parameter) => ({ kind: 'parameter', id: parameter.id }))),
+                ...(node.conditions ?? []).flatMap((condition) => condition.parameters ?? []).filter((parameter) => parameter.tuning).map((parameter) => ({ kind: 'parameter', id: parameter.id }))
             ])
         ];
         if (!tunable.length) throw new ReplayError('twin.replay.markTunable');
@@ -1390,7 +1392,8 @@ export class WindowSession {
             const parameters = [
                 ...(document.sharedParameters ?? []),
                 ...document.edges.flatMap((edge) => edge.parameters ?? []),
-                ...document.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))
+                ...document.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? [])),
+                ...document.nodes.flatMap((node) => (node.conditions ?? []).flatMap((condition) => condition.parameters ?? []))
             ];
             const stateIdsInModel = new Set(document.nodes.flatMap((node) => (node.states ?? []).map((state) => state.id)));
             const states = {};

@@ -696,6 +696,12 @@ private:
         std::ostringstream message;
         message << std::setprecision(6) << "A part of " << name << "'s equation gave a value that is not a number at t = " << time_ << " s.";
         auto arguments = MessageArguments().text("state", name).number("time", time_);
+        // A condition's residual kept on a found state (conditionPlan.hpp) is said as the condition's.
+        if (const auto condition = plan_.conditionLabels.find(state); condition != plan_.conditionLabels.end()) {
+            message.str("");
+            message << condition->second << " gave a value that is not a number at t = " << time_ << " s.";
+            arguments.text("condition", condition->second).variant("condition");
+        }
         if (rejectNonFinite_) throw ProgramOutOfDomain(message.str(), "algebraicPartNonFinite", std::move(arguments));
         throw CodedError("algebraicPartNonFinite", message.str(), std::move(arguments));
     }
@@ -737,6 +743,18 @@ private:
             std::ostringstream message;
             message << std::setprecision(6);
             auto arguments = stateListArguments(plan_, states).text("state", which).number("residual", std::abs(r[worst])).number("tries", static_cast<double>(tries));
+            // The residual furthest from zero a condition's (conditionPlan.hpp): said as that condition.
+            if (const auto condition = plan_.conditionLabels.find(equation.state); condition != plan_.conditionLabels.end()) {
+                arguments.text("condition", condition->second).variant("condition");
+                if (kind == InstantSolve::start) {
+                    message << "Konjugate could not meet " << condition->second << " at the start: it was still " << std::abs(r[worst]) << " off after "
+                            << tries << (tries == 1 ? " try" : " tries") << ", moving " << names << ". Check the start values, which are where the search begins.";
+                    throw CodedError("constraintStartFailed", message.str(), std::move(arguments));
+                }
+                message << condition->second << " could not be met at t = " << time_ << " s: it was still " << std::abs(r[worst]) << " off after " << tries
+                        << (tries == 1 ? " try" : " tries") << ", moving " << names << ". The model may have no solution here, or it may need smaller steps.";
+                throw ProgramOutOfDomain(message.str(), "constraintDidNotConverge", std::move(arguments.number("time", time_)));
+            }
             if (kind == InstantSolve::start) {
                 message << "Konjugate could not find " << names << " at the start: " << which << "'s equation was still " << std::abs(r[worst]) << " off after "
                         << tries << (tries == 1 ? " try" : " tries") << ". Check the start values, which are where the search begins.";

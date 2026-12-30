@@ -4,7 +4,7 @@
 
 ## Vue d’ensemble
 
-Le plus petit modèle qui exige une condition vérifiée à chaque instant. Une source sinusoïdale de 5 V à 50 Hz alimente un point de jonction à travers une résistance R1 ; une diode relie la jonction à la masse, et une seconde résistance R2 relie la jonction à un condensateur. La jonction ne retient aucune charge, sa tension n’est donc pas une grandeur qui varie avec un certain taux : c’est la valeur pour laquelle la somme des courants qui y arrivent est nulle, à chaque instant. Le courant exponentiel de la diode empêche d’écrire cette valeur sous la forme « tension = … », la tension de la jonction est donc un état algébrique (noté **0 =** dans sa carte) que Konjugate détermine par la méthode de Newton à chaque pas. Le modèle s’ouvre prêt à être simulé.
+Le plus petit modèle qui exige une condition vérifiée à chaque instant. Une source sinusoïdale de 5 V à 50 Hz alimente un point de jonction à travers une résistance R1 ; une diode relie la jonction à la masse, et une seconde résistance R2 relie la jonction à un condensateur. La jonction ne retient aucune charge, sa tension n’est donc pas une grandeur qui varie avec un certain taux : c’est la valeur pour laquelle la somme des courants qui y arrivent est nulle, à chaque instant. Le courant exponentiel de la diode empêche d’écrire cette valeur sous la forme « tension = … », la tension de la jonction est donc un bilan (noté **0 =** dans sa carte, « la somme de ce qui l’atteint est nulle ») que Konjugate détermine par la méthode de Newton à chaque pas. Le modèle s’ouvre prêt à être simulé.
 
 ## Structure du modèle
 

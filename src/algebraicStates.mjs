@@ -15,6 +15,7 @@
 import { algebraicStatesNotice, algebraicStatesSentinelName, sentinelEdge } from './projectRequirements.mjs';
 import { modelRelationships } from './modelRelationships.mjs';
 import { sayKinds, saysKinds, termsReachingStates } from './ratesAndUpdates.mjs';
+import { conditionStateReads, conditionsOf, hasConditions, isFoundState, isInstantState } from './conditions.mjs';
 
 export const algebraicStatesRequirement = 'algebraicStates';
 // The sentinel's name and the notice a component's description starts with: src/projectRequirements.mjs keeps them, so that relationship
@@ -22,6 +23,10 @@ export const algebraicStatesRequirement = 'algebraicStates';
 export { algebraicStatesNotice, algebraicStatesSentinelName };
 
 export const isAlgebraicState = (state) => state?.kind === 'algebraic';
+// Found states and conditions (src/conditions.mjs) need what a balance needs, so every check here counts them: a node holding a found state or
+// a balance, or a node or relationship holding a condition.
+const holdsInstantStates = (node) => (node?.states ?? []).some(isInstantState);
+const ownsConditions = (document) => (document?.nodes ?? []).some(hasConditions) || (document?.edges ?? []).some((edge) => edge?.sentinel === undefined && hasConditions(edge));
 
 const isAlgebraicSentinel = (edge) => edge?.sentinel === algebraicStatesRequirement;
 
@@ -29,8 +34,13 @@ const isAlgebraicSentinel = (edge) => edge?.sentinel === algebraicStatesRequirem
 // holds (a subsystem's or a placed component's document, at any depth). What a refusal names (an export, until stage 5).
 export function firstAlgebraicState(document) {
     for (const node of document?.nodes ?? []) {
-        const state = (node?.states ?? []).find(isAlgebraicState);
+        const state = (node?.states ?? []).find(isInstantState);
         if (state) return { node: node.name, state: state.name ?? state.symbol };
+    }
+    // A condition with no found state or balance in the model (which the model check refuses): named by its owner and its own name.
+    for (const owner of [...(document?.nodes ?? []), ...(document?.edges ?? []).filter((edge) => edge?.sentinel === undefined)]) {
+        const condition = conditionsOf(owner)[0];
+        if (condition) return { node: owner.name, state: condition.name ?? '' };
     }
     for (const definition of document?.subsystemDefinitions ?? []) {
         const found = firstAlgebraicState(definition?.document);
@@ -75,13 +85,13 @@ function largestId(document) {
 // `requirement: false` (a definition document) leaves `requires` as it is.
 export function markAlgebraicStates(document, { requirement = true } = {}) {
     if (!document || typeof document !== 'object') return document;
-    const own = (document.nodes ?? []).some((node) => (node?.states ?? []).some(isAlgebraicState));
+    const own = (document.nodes ?? []).some(holdsInstantStates) || ownsConditions(document);
     const needed = own || hasAlgebraicStates(document);
     const edges = document.edges ?? [];
     const hasSentinel = edges.some(isAlgebraicSentinel);
     const required = Array.isArray(document.requires) ? document.requires : [];
     const lists = !requirement || required.includes(algebraicStatesRequirement) === needed;
-    const kindsSaid = !own || saysKinds(withoutAlgebraicKinds(document.nodes ?? []));
+    const kindsSaid = !own || !(document.nodes ?? []).some(holdsInstantStates) || saysKinds(withoutAlgebraicKinds(document.nodes ?? []));
     const noticed = !document.component || typeof document.component !== 'object' || hasNotice(document.component) === needed;
     const definitions = markedDefinitions(document);
     if (needed === hasSentinel && lists && kindsSaid && noticed && definitions === document.subsystemDefinitions) return document;
@@ -130,7 +140,7 @@ function sentinelsFor(document) {
         return { ...edge, source: { nodeId, stateId: algebraicStatesSentinelStateId }, target: { nodeId, stateId: algebraicStatesSentinelStateId } };
     };
     const nodes = document.nodes ?? [];
-    const holding = nodes.filter((item) => (item?.states ?? []).some(isAlgebraicState));
+    const holding = nodes.filter((item) => holdsInstantStates(item) || hasConditions(item));
     const first = holding[0] ?? nodes[0];
     if (first?.id == null) return [made(0, null)];
     const at = [first.id];
@@ -174,7 +184,7 @@ function markedDefinitions(document) {
 
 function withoutAlgebraicKinds(nodes) {
     return nodes.map((node) => ({ ...node, states: (node.states ?? []).map((state) => {
-        if (!isAlgebraicState(state)) return state;
+        if (!isInstantState(state)) return state;
         const { kind, ...rest } = state;
         return rest;
     }) }));
@@ -182,11 +192,11 @@ function withoutAlgebraicKinds(nodes) {
 
 // The nodes saying every state's kind as the engine read them before their algebraic states were chosen, those kept algebraic.
 function sayKindsAround(nodes, edges) {
-    const algebraic = new Set();
-    for (const node of nodes) for (const state of node.states ?? []) if (isAlgebraicState(state)) algebraic.add(state.id);
+    const kept = new Map();
+    for (const node of nodes) for (const state of node.states ?? []) if (isInstantState(state)) kept.set(state.id, state.kind);
     const copies = structuredClone(withoutAlgebraicKinds(nodes));
     sayKinds(copies, edges);
-    for (const node of copies) for (const state of node.states ?? []) if (algebraic.has(state.id)) state.kind = 'algebraic';
+    for (const node of copies) for (const state of node.states ?? []) if (kept.has(state.id)) state.kind = kept.get(state.id);
     return copies;
 }
 
@@ -206,11 +216,44 @@ function sayKindsAround(nodes, edges) {
 // members touching a node with an algebraic state are made, since only they reach a residual. An FMU's output depends on every input it is
 // bound to unless `outputDependsOn(node, output)` gives the keys of those it depends on (its model description's dependencies, which the
 // document does not hold).
+// The bindings a part reaching a state reads: a node's own term's, its program's or a relationship's (an entry of termsReachingStates).
+function partBindings(entry, nodesById, edgesById) {
+    if (entry.type === 'sourceTerm') {
+        const term = (nodesById.get(entry.nodeId)?.sourceTerms ?? []).find((candidate) => candidate.id === entry.termId);
+        return term?.implementation && term.implementation.kind !== 'equation' ? term.implementation.bindings : term?.expressionModel?.bindings;
+    }
+    if (entry.type === 'program') return nodesById.get(entry.nodeId)?.implementation?.bindings;
+    if (entry.type === 'relationship') {
+        const edge = edgesById.get(entry.edgeId);
+        return edge?.implementation && edge.implementation.kind !== 'equation' ? edge.implementation.bindings : edge?.equationModel?.bindings;
+    }
+    return [];
+}
+
+// What each balance's parts read (state ids), for conditionGroups (src/conditions.mjs): a function of a balance's state id.
+export function balanceReads(nodes, edges) {
+    const counted = (item) => item && item.enabled !== false && !item.deleted;
+    const live = (nodes ?? []).filter(counted);
+    const relationships = (edges ?? []).filter((edge) => counted(edge) && edge.sentinel === undefined);
+    const reaching = termsReachingStates(live, relationships);
+    const nodesById = new Map(live.map((node) => [node.id, node]));
+    const edgesById = new Map(relationships.map((edge) => [edge.id, edge]));
+    return (stateId) => [...new Set((reaching.get(Number(stateId)) ?? []).flatMap((entry) => (partBindings(entry, nodesById, edgesById) ?? [])
+        .filter((binding) => binding?.kind === 'state').map((binding) => Number(binding.stateId))))];
+}
+
 export function algebraicBlocks(nodes, edges, { relationshipArrays = null, membersTouching = null, outputDependsOn = null } = {}) {
     const counted = (item) => item && item.enabled !== false && !item.deleted;
     const live = (nodes ?? []).filter(counted);
     const ownerOf = new Map();
-    for (const node of live) for (const state of node.states ?? []) if (isAlgebraicState(state)) ownerOf.set(Number(state.id), node.id);
+    const foundStates = new Set();
+    for (const node of live) {
+        for (const state of node.states ?? []) {
+            if (!isInstantState(state)) continue;
+            ownerOf.set(Number(state.id), node.id);
+            if (isFoundState(state)) foundStates.add(Number(state.id));
+        }
+    }
     if (!ownerOf.size) return [];
     const own = (edges ?? []).filter((edge) => counted(edge) && edge.sentinel === undefined);
     const touching = membersTouching ?? (relationshipArrays?.length
@@ -247,8 +290,17 @@ export function algebraicBlocks(nodes, edges, { relationshipArrays = null, membe
     const nodesById = new Map(live.map((node) => [node.id, node]));
     const edgesById = new Map(relationships.map((edge) => [edge.id, edge]));
     const stateBindings = (bindings) => (bindings ?? []).filter((binding) => binding?.kind === 'state' && isUnknown(Number(binding.stateId))).map((binding) => Number(binding.stateId));
-    const residuals = [...ownerOf.keys()].filter((stateId) => !explicitReads.has(stateId)).sort((a, b) => a - b);
-    const equations = [...ownerOf.keys()].sort((a, b) => a - b);
+    const residuals = [...ownerOf.keys()].filter((stateId) => !explicitReads.has(stateId) && !foundStates.has(stateId)).sort((a, b) => a - b);
+    // Each condition (src/conditions.mjs) an equation too, by its key `c<id>`: a node's on its node, a relationship's on its two ends.
+    const conditionOwners = new Map();
+    const liveIds = new Set(live.map((node) => node.id));
+    for (const node of live) for (const condition of conditionsOf(node)) conditionOwners.set(`c${condition.id}`, { condition, ownerKind: 'node', ownerId: node.id, nodeIds: [node.id] });
+    for (const edge of own) {
+        const ends = [edge.source?.nodeId ?? edge.source, edge.target?.nodeId ?? edge.target];
+        if (!ends.every((id) => liveIds.has(id))) continue;
+        for (const condition of conditionsOf(edge)) conditionOwners.set(`c${condition.id}`, { condition, ownerKind: 'relationship', ownerId: edge.id, nodeIds: ends });
+    }
+    const equations = [...[...ownerOf.keys()].filter((stateId) => !foundStates.has(stateId)).sort((a, b) => a - b), ...conditionOwners.keys()];
     // What each equation reads, and through which relationship.
     const reads = new Map();
     const through = new Map();
@@ -256,17 +308,7 @@ export function algebraicBlocks(nodes, edges, { relationshipArrays = null, membe
     for (const equation of residuals) {
         const read = new Set();
         for (const entry of reaching.get(equation) ?? []) {
-            let bindings = [];
-            if (entry.type === 'sourceTerm') {
-                const term = (nodesById.get(entry.nodeId)?.sourceTerms ?? []).find((candidate) => candidate.id === entry.termId);
-                bindings = term?.implementation && term.implementation.kind !== 'equation' ? term.implementation.bindings : term?.expressionModel?.bindings;
-            } else if (entry.type === 'program') {
-                bindings = nodesById.get(entry.nodeId)?.implementation?.bindings;
-            } else if (entry.type === 'relationship') {
-                const edge = edgesById.get(entry.edgeId);
-                bindings = edge?.implementation && edge.implementation.kind !== 'equation' ? edge.implementation.bindings : edge?.equationModel?.bindings;
-            }
-            for (const unknown of stateBindings(bindings)) {
+            for (const unknown of stateBindings(partBindings(entry, nodesById, edgesById))) {
                 read.add(unknown);
                 if (entry.type !== 'relationship') continue;
                 const key = `${equation}:${unknown}`;
@@ -275,6 +317,15 @@ export function algebraicBlocks(nodes, edges, { relationshipArrays = null, membe
             }
         }
         reads.set(equation, [...read].sort((a, b) => a - b));
+    }
+    for (const [key, owned] of conditionOwners) {
+        const read = conditionStateReads(owned.condition).filter(isUnknown).sort((a, b) => a - b);
+        reads.set(key, read);
+        if (owned.ownerKind !== 'relationship') continue;
+        for (const unknown of read) {
+            if (!through.has(`${key}:${unknown}`)) through.set(`${key}:${unknown}`, new Set());
+            through.get(`${key}:${unknown}`).add(owned.ownerId);
+        }
     }
     // A maximum matching of residuals to algebraic states (augmenting paths, residuals and states in ascending order, so the same model gives
     // the same blocks), each residual preferring the state it is written on; each FMU output is its own.
@@ -298,7 +349,7 @@ export function algebraicBlocks(nodes, edges, { relationshipArrays = null, membe
         }
         return false;
     };
-    for (const equation of residuals) augment(equation, new Set());
+    for (const equation of [...residuals, ...conditionOwners.keys()]) augment(equation, new Set());
     // The equations a matched equation needs first: those matched to the unknowns it reads. Strongly connected sets (Tarjan's algorithm, kept
     // iterative for large models) come out each after every set it needs.
     const needs = (equation) => reads.get(equation).filter((unknown) => equationOf.has(unknown) && equationOf.get(unknown) !== equation).map((unknown) => equationOf.get(unknown));
@@ -336,9 +387,12 @@ export function algebraicBlocks(nodes, edges, { relationshipArrays = null, membe
     return sets.map((members) => {
         const states = members.map((equation) => matchedTo.get(equation)).sort((a, b) => a - b);
         const inBlock = new Set(states);
-        const nodeIds = [...new Set([...states, ...members].map((stateId) => ownerOf.get(stateId)))].sort((a, b) => a - b);
+        const held = members.filter((equation) => conditionOwners.has(equation)).map((equation) => conditionOwners.get(equation));
+        const nodeIds = [...new Set([...states, ...members.filter((equation) => !conditionOwners.has(equation))].map((stateId) => ownerOf.get(stateId))
+            .concat(held.filter((owned) => owned.ownerKind === 'node').map((owned) => owned.ownerId)))].sort((a, b) => a - b);
         const edgeIds = new Set();
         for (const equation of members) for (const unknown of reads.get(equation)) if (inBlock.has(unknown)) for (const edgeId of through.get(`${equation}:${unknown}`) ?? []) edgeIds.add(edgeId);
-        return { states, nodeIds, links: [...edgeIds].sort((a, b) => a - b).map((edgeId) => ({ edgeId })) };
+        const conditions = held.map((owned) => ({ ownerKind: owned.ownerKind, ownerId: owned.ownerId, conditionId: owned.condition.id }));
+        return { states, nodeIds, links: [...edgeIds].sort((a, b) => a - b).map((edgeId) => ({ edgeId })), ...(conditions.length ? { conditions } : {}) };
     });
 }

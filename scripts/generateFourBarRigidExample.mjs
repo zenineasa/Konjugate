@@ -2,12 +2,12 @@
 
 // Writes examples/fourBarLinkageRigid.kjt: the Four Bar Linkage example with rigid rods (docs/proposals/algebraicConstraints.md, A driven
 // linkage, rigid), beside its spring version. It is the spring version's file (examples/fourBarLinkage.kjt) with two changes: the
-// coupler-rocker pin C's x and y are found at every instant ($0 =$, algebraic states, so C's own x' = vx and y' = vy are gone), and its four
-// spring-damper rods are two rods written as conditions, one on each of C's coordinates:
-//   0 = (x_C - x_B)^2 + (y_C - y_B)^2 - L_BC^2   (Coupler rod, Crank pin B -> C, on x_C)
-//   0 = (x_C - x_D)^2 + (y_C - y_D)^2 - L_DC^2   (Rocker rod, Ground pivot D -> C, on y_C)
-// Which equation sits on which coordinate is bookkeeping: both are solved together for both. The crank still drives B on its circle, as a
-// Rate, and C starts where the spring version starts, on the linkage's upper assembly branch, which Newton then follows. Run it with:
+// coupler-rocker pin C's x and y are found states (Conditions and found states: no equation of their own, so C's own x' = vx and y' = vy are
+// gone), and its four spring-damper rods are two rigid rods, each a relationship that only holds its length, a condition of its own:
+//   (x_C - x_B)^2 + (y_C - y_B)^2 = L_BC^2   (Coupler rod, Crank pin B -> C)
+//   (x_C - x_D)^2 + (y_C - y_D)^2 = L_DC^2   (Rocker rod, Ground pivot D -> C)
+// The two conditions find x_C and y_C together. The crank still drives B on its circle, as a Rate, and C starts where the spring version
+// starts, on the linkage's upper assembly branch, which Newton then follows. Run it with:
 //   node scripts/generateFourBarRigidExample.mjs
 
 import { readFile, writeFile } from 'node:fs/promises';
@@ -32,15 +32,16 @@ export async function fourBarRigidProject() {
     document.ownership = exampleOwnership('Four Bar Linkage Rigid');
     const pin = document.nodes.find((node) => node.id === fourBarIds.pin);
     const stateOf = (node, symbol) => node.states.find((state) => state.symbol === symbol);
-    for (const symbol of ['x', 'y']) stateOf(pin, symbol).kind = 'algebraic';
+    for (const symbol of ['x', 'y']) stateOf(pin, symbol).kind = 'found';
     // Every other state says its kind as the engine read it before (a Rate), since one state saying its kind makes the file say them all.
     for (const node of document.nodes) for (const state of node.states) state.kind ??= 'rate';
     pin.sourceTerms = pin.sourceTerms.filter((term) => !['x', 'y'].includes(term.state));
-    pin.description = 'The coupler-rocker pin. Its x and y are found at every instant so that both rods keep their lengths: each rod is a condition, 0 = (distance)² − (length)², and the two are solved together, by Newton, wherever the model is evaluated.';
-    const rod = (id, name, from, restLength, symbol) => {
+    pin.description = 'The coupler-rocker pin. Its x and y are found at every instant so that both rods keep their lengths: each rod holds a condition, (distance)² = (length)², and the two are met together, by Newton, wherever the model is evaluated.';
+    const rod = (id, name, from, restLength) => {
         const source = document.nodes.find((node) => node.id === from);
         const parameters = [{ id: id + 1, name: 'Rod length', symbol: 'restLength', displaySymbol: 'L', value: restLength, unit: 'm', mode: 'constant' }];
-        const latex = '\\left(\\mathrm{targetX}-\\mathrm{sourceX}\\right)^{2}+\\left(\\mathrm{targetY}-\\mathrm{sourceY}\\right)^{2}-\\mathrm{restLength}^{2}';
+        const left = '\\left(\\mathrm{targetX}-\\mathrm{sourceX}\\right)^{2}+\\left(\\mathrm{targetY}-\\mathrm{sourceY}\\right)^{2}';
+        const right = '\\mathrm{restLength}^{2}';
         const bindings = [
             ...['x', 'y'].flatMap((axis) => [
                 { kind: 'state', role: 'source', nodeId: source.id, stateId: stateOf(source, axis).id, symbol: `source${axis.toUpperCase()}` },
@@ -48,17 +49,19 @@ export async function fourBarRigidProject() {
             ]),
             { kind: 'parameter', parameterId: id + 1, symbol: 'restLength' }
         ];
-        const target = stateOf(pin, symbol);
         return {
-            id, name, source: { nodeId: source.id, stateId: stateOf(source, 'x').id }, target: { nodeId: pin.id, stateId: target.id },
-            directionality: 'directed', enabled: true, equation: latex,
-            description: `A rigid rod of ${restLength} m from ${source.name} to ${pin.name}: the squared distance between them less the squared length, held at zero. It is written on C's ${symbol}, which is only where it is kept: the rods find x and y together.`,
-            equationModel: { latex, output: { role: 'target', stateId: target.id }, bindings, mathJson: read(latex, bindings) },
-            parameters, appearance: { color: '#c4915d', offset: 0 }
+            // In the order the app saves a relationship, so opening and saving the example changes nothing.
+            id, name,
+            description: `A rigid rod of ${restLength} m from ${source.name} to ${pin.name}. It adds nothing to either pin's equations: it only holds its length, a condition met at every instant by moving pin C's found x and y.`,
+            source: { nodeId: source.id, stateId: stateOf(source, 'x').id }, target: { nodeId: pin.id, stateId: stateOf(pin, 'x').id },
+            directionality: 'directed', enabled: true, equation: '',
+            parameters,
+            conditions: [{ id: id + 2, name: 'length', left: { latex: left, mathJson: read(left, bindings) }, right: { latex: right, mathJson: read(right, bindings) }, bindings }],
+            appearance: { color: '#c4915d', offset: 0, waypoints: [] }
         };
     };
     const kept = document.edges.filter((edge) => edge.name.startsWith('Crank drive'));
-    document.edges = [...kept, rod(fourBarIds.couplerRod, 'Coupler rod', fourBarIds.crankPin, 3, 'x'), rod(fourBarIds.rockerRod, 'Rocker rod', fourBarIds.pivotD, 2.5, 'y')];
+    document.edges = [...kept, rod(fourBarIds.couplerRod, 'Coupler rod', fourBarIds.crankPin, 3), rod(fourBarIds.rockerRod, 'Rocker rod', fourBarIds.pivotD, 2.5)];
     return markAlgebraicStates(document);
 }
 

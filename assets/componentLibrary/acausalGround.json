@@ -9,7 +9,7 @@
     "section": [
         "Acausal electrical"
     ],
-    "description": "The circuit's reference, 0 V. Its Voltage is found at every instant to be zero, and its Current to earth is whatever balances the currents its pins bring in, so Kirchhoff's current law holds here as at any junction. Every circuit needs one: without it nothing decides the junctions' voltages. Connect elements to it as to a Junction.",
+    "description": "The circuit's reference, 0 V. Its reference condition holds its Voltage at zero, and its Current to earth is found at every instant to be whatever balances the currents its pins bring in, so Kirchhoff's current law holds here as at any junction. Every circuit needs one: without it nothing decides the junctions' voltages. Connect elements to it as to a Junction.",
     "shape": "dot",
     "color": "#4b5560",
     "numerics": {
@@ -28,17 +28,20 @@
             "label": "Current to earth",
             "initialValue": 0,
             "unit": "A",
-            "kind": "algebraic"
+            "kind": "found"
         }
     ],
     "sourceTerms": [
         {
             "state": "voltage",
             "expression": "-\\mathrm{current}"
-        },
+        }
+    ],
+    "conditions": [
         {
-            "state": "current",
-            "expression": "-\\mathrm{voltage}"
+            "name": "reference",
+            "left": "\\mathrm{voltage}",
+            "right": "0"
         }
     ]
 }

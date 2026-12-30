@@ -150,6 +150,8 @@
     "assistant.elsewhere.arrayResets.where": "O cartão do array › Salvar de novo como relações separadas, depois o cartão de cada relação › Equações › Reinicializações",
     "assistant.elsewhere.componentBlock.what": "O nome e a descrição do modelo como componente na biblioteca",
     "assistant.elsewhere.componentBlock.where": "Portas › Salvar na minha biblioteca, com seu Nome e Descrição",
+    "assistant.elsewhere.conditions.what": "Uma condição, uma equação que vale a cada instante",
+    "assistant.elsewhere.conditions.where": "O cartão do nó ou da relação › Equações › Vale a cada instante › ＋ Condição, ou a lista Condições da barra superior",
     "assistant.elsewhere.displaySymbol.what": "Como um símbolo é composto",
     "assistant.elsewhere.displaySymbol.where": "A linha do parâmetro na aba Parâmetros do seu cartão › Exibido como (um estado é sempre exibido pelo seu símbolo)",
     "assistant.elsewhere.documents.what": "Apontar o assistente para um documento ou mudar para onde um documento pode ser enviado",

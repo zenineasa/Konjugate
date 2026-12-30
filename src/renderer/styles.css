@@ -3450,3 +3450,66 @@ td > .valueSourceLine { font-size: 10px; }
 .pluginNodeSettingPath { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .pluginNodeSettingPath > span { flex: 1; min-width: 0; overflow: hidden; color: #aab9c1; font-size: 8px; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .pluginNodeSettingPath > button { padding: 2px 8px; color: #7cd9cc; background: #17262f; border: 1px solid #2f5850; border-radius: 4px; font-size: 8px; cursor: pointer; }
+
+/* Conditions and found states (docs/proposals/algebraicConstraints.md, Conditions and found states): each card's Equations tab in two
+   groups with their own add buttons, a condition's row (its name, left = right in equation fields, what it moves), the form before one is
+   added, found states' rows, and the top bar's Conditions list. */
+.equationGroupHeading { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 4px; color: #7d939c; font-size: 8.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; }
+.equationGroupHeading .groupAddButton { margin: 0; text-transform: none; letter-spacing: 0; font-size: 9px; font-weight: 500; }
+.conditionGroup { margin-top: 10px; }
+.conditionGroup:empty { display: none; }
+.conditionNone, .conditionHeldBy, .edgeAddsNothing { margin: 2px 0 4px; }
+.conditionHolder { font-size: 9px; }
+.conditionLine { margin: 4px 0; padding: 3px 0 3px 6px; border-left: 2px solid #3b6f69; }
+.conditionLine.invalid { border-left-color: var(--orange); }
+.conditionLine.conditionReached { animation: stateCardReached 1.2s ease; }
+.conditionHead { display: flex; align-items: center; gap: 4px; }
+.conditionName { flex: 1 1 auto; min-width: 0; padding: 1px 4px; color: #dce8ec; background: transparent; border: 1px solid transparent; border-radius: 4px; font-size: 10px; font-weight: 600; }
+.conditionName:hover, .conditionName:focus { border-color: #36515c; }
+.conditionRemove { padding: 0 5px; color: #7d939c; background: none; border: 0; cursor: pointer; }
+.conditionRemove:hover { color: #e06c75; }
+.conditionMath { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; }
+.conditionMath math-field.equationMathField { display: inline-block; flex: 0 1 auto; width: auto; min-width: 48px; max-width: 100%; min-height: 0; margin-top: 0; padding: 0 6px; border-radius: 4px; font-size: 13px; }
+.conditionMath math-field.equationMathField::part(virtual-keyboard-toggle), .conditionMath math-field.equationMathField::part(menu-toggle) { display: none; }
+.conditionEquals { color: #9fb4bd; font-family: 'Times New Roman', serif; font-size: 14px; }
+.conditionMoves { margin: 1px 0 0 2px; color: #7d939c; font-size: 8.5px; }
+.conditionIssue { margin: 1px 0 0 2px; color: var(--orange); font-size: 8.5px; }
+.conditionMoves:empty, .conditionIssue:empty { display: none; }
+.conditionGroupStatus { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; font-size: 9px; }
+.conditionCount { color: #9fb4bd; }
+.conditionCount.balanced { color: #7ed6a0; }
+.conditionCount.unbalanced { color: var(--orange); }
+.conditionHighlight, .foundByLink, .foundByCondition { padding: 0 2px; color: #8fb2cf; background: none; border: 0; font-size: 9px; cursor: pointer; text-decoration: underline dotted; }
+.conditionHighlight:hover, .foundByLink:hover, .foundByCondition:hover { color: #ffffff; }
+.foundBy { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.foundByList { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin-left: 6px; }
+.stateKindWord { font-style: italic; font-size: 11px; color: #9fd3cd; }
+.conditionForm { display: grid; gap: 6px; margin: 6px 0; padding: 8px; background: rgb(255 255 255 / 3%); border: 1px solid #2f4651; border-radius: 6px; }
+.conditionFormTitle { font-size: 10px; color: #dce8ec; }
+.conditionFormHolds > span { color: #7d939c; font-size: 9px; }
+.conditionFormMoves { margin: 0; padding: 4px 6px; border: 1px solid #2f4651; border-radius: 4px; }
+.conditionFormMoves legend { color: #7d939c; font-size: 9px; }
+.conditionFormStates { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.conditionFormState { color: #9fb4bd; font-size: 9px; }
+.conditionFormState.read { color: #dce8ec; }
+.conditionFormPreview { margin: 0; color: var(--orange); font-size: 9px; }
+.conditionFormPreview.balanced { color: #7ed6a0; }
+.conditionFormActions { display: flex; justify-content: flex-end; gap: 6px; }
+.conditionFormChips { display: flex; flex-wrap: wrap; gap: 3px; }
+/* A relationship that only holds: its landing folded away, not display:none'd, so its equation field still takes focus once opened. */
+.termLanding.holdsOnly { max-height: 0; margin: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+.objectLabel dt .stateFoundMark { margin-left: 3px; color: #9fd3cd; font-size: .85em; font-style: italic; }
+.labelControls #conditionsButton .conditionsCount { color: #5f7481; font-style: normal; font-size: 9px; }
+.labelControls { position: relative; }
+.conditionsPanel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 300px; max-height: 60vh; overflow: auto; padding: 8px 10px; color: #c8d6dc;
+    background: #14212a; border: 1px solid #2f4651; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 45%); font-size: 10px; }
+.conditionsPanel > header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.conditionsPanel > header strong { flex: 1 1 auto; }
+.conditionsPanel > header .addLinkButton { font-size: 10px; }
+.conditionsPanel > header button:last-child { color: #7d939c; background: none; border: 0; cursor: pointer; }
+.conditionsPanelGroup { margin: 6px 0; padding: 4px 0; border-top: 1px solid #22343e; }
+.conditionsPanelGroup > header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 3px; }
+.conditionsPanelRow { display: block; width: 100%; padding: 2px 4px; color: #dce8ec; text-align: left; background: none; border: 0; border-radius: 4px; font-size: 10px; cursor: pointer; }
+.conditionsPanelRow:hover { background: rgb(255 255 255 / 5%); }
+.conditionsPanelFinds, .conditionsPanelHint { margin: 2px 4px; color: #7d939c; font-size: 9px; }
+.conditionOwnerList { display: grid; max-height: 50vh; overflow: auto; }

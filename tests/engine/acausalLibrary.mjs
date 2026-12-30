@@ -2,7 +2,8 @@
 
 // The component library's acausal sections (docs/proposals/algebraicConstraints.md, stage 3, Kirchhoff on the graph): circuits and a pipe
 // network built from the templates as the canvas places them (fixtures/acausalLibrary.mjs), every junction's voltage, every element's
-// current and every pipe's flow and friction factor found at every instant.
+// current and every pipe's flow and friction factor found at every instant, each element's law a condition on its node (Conditions and found
+// states).
 //
 //   - A resistor charging a capacitor from a voltage source, Ground, two Junctions: the capacitor's voltage against 1 - e^(-t/RC), the
 //     resistor's current against Ohm's law, every junction's balance within the solve's tolerance, under Euler, Runge–Kutta 4 and Rodas5P.
@@ -70,12 +71,13 @@ function configurationFor(method, { step, stop, interval, relative = 1e-10, abso
         }
         assert.ok(worst <= bound[method], `RC under ${method}: the capacitor's voltage is ${worst} V off 1 - e^(-t/RC).`);
         assert.ok(ohm <= 1e-9 && balance <= 1e-9, `RC under ${method}: Ohm's law ${ohm} V, a balance ${balance} off.`);
-        // Seven unknowns (two junctions, Ground's two, three currents), which the matching orders into blocks of one: no Newton ring at all.
-        assert.equal(result.constraints?.states, 7, `RC under ${method}: ${JSON.stringify(result.constraints)}`);
+        // Ten unknowns (two junctions, Ground's voltage and its found current, three found currents and the three elements' voltages
+        // between their pins), which the matching orders into blocks of one: no Newton ring at all.
+        assert.equal(result.constraints?.states, 10, `RC under ${method}: ${JSON.stringify(result.constraints)}`);
         assert.equal(result.constraints.largest, 1, `RC under ${method}: ${JSON.stringify(result.constraints)}`);
         found.push(`${method} ${exp(worst)}`);
     }
-    lines.push(`A resistor charging a capacitor from the library: the capacitor's voltage against 1 - e^(-t/RC) (${found.join(', ')}); Ohm's law and every balance within 1e-9 at every sample; its seven unknowns ordered into blocks of one.`);
+    lines.push(`A resistor charging a capacitor from the library: the capacitor's voltage against 1 - e^(-t/RC) (${found.join(', ')}); Ohm's law and every balance within 1e-9 at every sample; its ten unknowns ordered into blocks of one.`);
 }
 
 // ---- A series RLC --------------------------------------------------------------------------------------------------------------------

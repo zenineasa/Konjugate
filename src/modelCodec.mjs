@@ -25,12 +25,12 @@ import { t } from './i18n.mjs';
 // anyone has taught the canvas about it.
 const nodeDocumentKeys = new Set([
     'id', 'name', 'shortName', 'type', 'description', 'subsystemId', 'enabled', 'numerics', 'position', 'rotation', 'scale',
-    'states', 'sourceTerms', 'resets', 'implementation', 'appearance', 'updates', 'updatesLimit'
+    'states', 'sourceTerms', 'resets', 'conditions', 'implementation', 'appearance', 'updates', 'updatesLimit'
 ]);
 const stateDocumentKeys = new Set(['id', 'name', 'symbol', 'initialValue', 'unit', 'tuning', 'kind', 'numerics', 'source']);
 const relationshipDocumentKeys = new Set([
     'id', 'arrayId', 'groupId', 'name', 'description', 'source', 'target', 'directionality', 'enabled', 'equation', 'equationModel',
-    'implementation', 'parameters', 'resets', 'appearance'
+    'implementation', 'parameters', 'resets', 'conditions', 'appearance'
 ]);
 
 function unknownFields(document, knownKeys) {
@@ -72,6 +72,9 @@ export function nodeFromDocument(node, context, { subsystemId } = {}) {
         sourceTerms: (node.sourceTerms ?? []).map((term) => ({ ...term, parameters: term.parameters ?? [] })),
         // Its resets (docs/proposals/resetAtEvent.md), kept as the file has them; absent from a node with none.
         ...(Array.isArray(node.resets) && node.resets.length ? { resets: structuredClone(node.resets) } : {}),
+        // Its conditions (docs/proposals/algebraicConstraints.md, Conditions and found states), kept as the file has them; absent from a node
+        // with none.
+        ...(Array.isArray(node.conditions) && node.conditions.length ? { conditions: structuredClone(node.conditions) } : {}),
         // The node's own program: a computational-node provider, or an installed FMU's reference (edited under
         // Program in the node editor).
         implementation: node.implementation ? structuredClone(node.implementation) : null,
@@ -146,6 +149,8 @@ export function nodeToDocument(definition, context) {
         })),
         // Written only when the node has a reset, so every other node saves exactly as before.
         ...(definition.resets?.length ? { resets: structuredClone(definition.resets) } : {}),
+        // Written only when the node has a condition, so every other node saves exactly as before.
+        ...(definition.conditions?.length ? { conditions: structuredClone(definition.conditions) } : {}),
         ...(definition.implementation ? { implementation: structuredClone(implementationForFile(withProgramVersion(definition.implementation))) } : {}),
         appearance: {
             ...(definition.importedGeometry
@@ -191,6 +196,8 @@ export function relationshipFromDocument(edge, { pasted = false } = {}) {
         parameters: edge.parameters ?? [],
         // Its resets (docs/proposals/resetAtEvent.md, stage 3), kept as the file has them; absent from a relationship with none.
         ...(Array.isArray(edge.resets) && edge.resets.length ? { resets: structuredClone(edge.resets) } : {}),
+        // Its conditions (docs/proposals/algebraicConstraints.md), kept as the file has them; absent from a relationship with none.
+        ...(Array.isArray(edge.conditions) && edge.conditions.length ? { conditions: structuredClone(edge.conditions) } : {}),
         color: colorToNumber(edge.appearance?.color, '#9c83c4'),
         offset: Number(edge.appearance?.offset) || 0,
         waypoints: !pasted && Array.isArray(edge.appearance?.waypoints) ? edge.appearance.waypoints.map((point) => point.map(Number)) : [],
@@ -199,6 +206,12 @@ export function relationshipFromDocument(edge, { pasted = false } = {}) {
         ...unknownFields(edge, relationshipDocumentKeys)
     };
 }
+
+// A relationship that only holds (conditions and no equation, program or several equations, as a rigid rod) writes no equation model: it
+// adds nothing, and the file says so by leaving it out (src/conditions.mjs, relationshipHoldsOnly).
+const holdsOnly = (definition) => Array.isArray(definition.conditions) && definition.conditions.length > 0
+    && !definition.implementation && !Array.isArray(definition.equationModel?.outputs)
+    && !String(definition.equationModel?.latex ?? '').trim() && !String(definition.equation ?? '').trim();
 
 export function relationshipToDocument(definition, context) {
     return {
@@ -213,11 +226,13 @@ export function relationshipToDocument(definition, context) {
         directionality: definition.directionality,
         enabled: definition.enabled !== false,
         equation: definition.equationModel?.latex ?? definition.equation ?? '',
-        equationModel: context.relationshipEquationModel(definition),
+        ...(holdsOnly(definition) ? {} : { equationModel: context.relationshipEquationModel(definition) }),
         ...(definition.implementation ? { implementation: withProgramVersion(definition.implementation) } : {}),
         parameters: definition.parameters ?? [],
         // Written only when the relationship has a reset, so every other relationship saves exactly as before.
         ...(definition.resets?.length ? { resets: structuredClone(definition.resets) } : {}),
+        // Written only when the relationship has a condition.
+        ...(definition.conditions?.length ? { conditions: structuredClone(definition.conditions) } : {}),
         appearance: {
             color: colorToText(definition.color),
             offset: definition.offset,

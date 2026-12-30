@@ -4,7 +4,7 @@
 
 ## Visão geral
 
-O menor modelo que precisa de uma condição válida a cada instante. Uma fonte senoidal de 5 V e 50 Hz alimenta um ponto de junção através de um resistor R1; um diodo vai da junção ao terra, e um segundo resistor R2 da junção a um capacitor. A junção não armazena carga, então sua tensão não é algo que muda a uma certa taxa: é o valor que faz as correntes que chegam a ela somarem zero, a cada instante. A corrente exponencial do diodo impede escrever esse valor como “tensão = …”, então a tensão da junção é um estado algébrico (escrito **0 =** no cartão dele) que o Konjugate encontra pelo método de Newton a cada passo. Ele abre pronto para simular.
+O menor modelo que precisa de uma condição válida a cada instante. Uma fonte senoidal de 5 V e 50 Hz alimenta um ponto de junção através de um resistor R1; um diodo vai da junção ao terra, e um segundo resistor R2 da junção a um capacitor. A junção não armazena carga, então sua tensão não é algo que muda a uma certa taxa: é o valor que faz as correntes que chegam a ela somarem zero, a cada instante. A corrente exponencial do diodo impede escrever esse valor como “tensão = …”, então a tensão da junção é um equilíbrio (escrito **0 =** no cartão dele, “a soma do que chega a ele é zero”) que o Konjugate encontra pelo método de Newton a cada passo. Ele abre pronto para simular.
 
 ## Estrutura do modelo
 

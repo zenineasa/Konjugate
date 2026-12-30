@@ -3,13 +3,14 @@
 // Circuits and pipe networks built from the component library's acausal sections (assets/componentLibrary, docs/proposals/
 // algebraicConstraints.md, stage 3) as the canvas places them: a node template as a node, and a two-terminal element (a bundle with a node
 // of its own) as its node and its pins between the two ends given, each equation read from the template's LaTeX by the app's own reader
-// (validateEquationLatex), its parameters the template's unless a placement overrides them. The result is a project document the engine
+// (validateEquationLatex), its conditions as the card reads them, its parameters the template's unless a placement overrides them. The result is a project document the engine
 // runs, marked as a file with algebraic states is (markAlgebraicStates).
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validateEquationLatex } from '../../../src/equationModel.mjs';
 import { markAlgebraicStates } from '../../../src/algebraicStates.mjs';
+import { nodeConditionFromFields } from '../../../src/conditions.mjs';
 import { exampleOwnership } from '../../../scripts/exampleOwnership.mjs';
 
 const libraryDirectory = join(import.meta.dirname, '..', '..', '..', 'assets', 'componentLibrary');
@@ -53,6 +54,12 @@ export function createLibraryCircuit(title) {
                 expressionModel: { latex: term.expression, bindings, output: { stateId: stateIds[term.state] }, mathJson: read(term.expression, bindings) },
                 ...(parameters.length ? { parameters } : {}) };
         });
+        // Its conditions, each reading its node's states, its own parameters and the time, as the canvas places them (src/conditions.mjs).
+        const conditions = (template.conditions ?? []).map((condition) => {
+            const parameters = (condition.parameters ?? []).map((parameter) => ({ id: allocate(), name: parameter.name, symbol: parameter.symbol, value: values[parameter.symbol] ?? parameter.value, unit: parameter.unit ?? '', mode: 'constant' }));
+            return nodeConditionFromFields(node, { id: allocate(), parameters }, { name: condition.name, left: condition.left, right: condition.right });
+        });
+        if (conditions.length) node.conditions = conditions;
         nodes.push(node);
         return { id, stateIds, node };
     }

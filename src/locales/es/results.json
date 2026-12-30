@@ -66,6 +66,7 @@
     "results.execution.closeExecutionSummaryLabel": "Cerrar resumen de ejecución",
     "results.execution.communicationCut": "Corte de comunicación",
     "results.execution.computeImbalance": "Desequilibrio de cálculo",
+    "results.execution.conditionsHeld": "{count, plural, one {# condición cumplida} many {# condiciones cumplidas} other {# condiciones cumplidas}} en cada instante.",
     "results.execution.constraints": "{count, plural, one {# valor se determina} many {# de valores se determinan} other {# valores se determinan}} en cada instante, en {blocks, plural, one {# sistema resuelto} many {# de sistemas resueltos} other {# sistemas resueltos}} en bloque en cada etapa (el mayor, de {largest, plural, one {# ecuación} many {# de ecuaciones} other {# ecuaciones}}; {tries} intentos cada uno de media).",
     "results.execution.constraintsAtSteps": "{count, plural, one {# valor se determina} many {# de valores se determinan} other {# valores se determinan}} en cada instante, en {blocks, plural, one {# sistema resuelto} many {# de sistemas resueltos} other {# sistemas resueltos}} en bloque al final de cada paso de tiempo global (el mayor, de {largest, plural, one {# ecuación} many {# de ecuaciones} other {# ecuaciones}}; {tries} intentos cada uno de media).",
     "results.execution.cutValue": "{selected} · round robin {roundRobin}",

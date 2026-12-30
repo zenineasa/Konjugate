@@ -66,6 +66,7 @@
     "results.execution.closeExecutionSummaryLabel": "実行の概要を閉じる",
     "results.execution.communicationCut": "通信カット",
     "results.execution.computeImbalance": "計算の不均衡",
+    "results.execution.conditionsHeld": "{count, plural, other {# 個の条件}}が各瞬間に成り立ちました。",
     "results.execution.constraints": "{count, plural, other {# 個の値}}が各瞬間に求められ、{blocks, plural, other {# 個の系}}として各ステージでまとめて解かれます（最大の系は{largest, plural, other {# 本の式}}、1 回あたり平均 {tries} 回の試行）。",
     "results.execution.constraintsAtSteps": "{count, plural, other {# 個の値}}が各瞬間に求められ、{blocks, plural, other {# 個の系}}として各グローバルタイムステップの終わりにまとめて解かれます（最大の系は{largest, plural, other {# 本の式}}、1 回あたり平均 {tries} 回の試行）。",
     "results.execution.cutValue": "{selected} · ラウンドロビン {roundRobin}",

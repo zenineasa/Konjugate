@@ -4,7 +4,7 @@
 
 ## Überblick
 
-Das kleinste Modell, das eine zu jedem Zeitpunkt geltende Bedingung braucht. Eine sinusförmige Quelle mit 5 V und 50 Hz speist über einen Widerstand R1 einen Knotenpunkt; eine Diode führt vom Knotenpunkt nach Masse und ein zweiter Widerstand R2 vom Knotenpunkt zu einem Kondensator. Der Knotenpunkt speichert keine Ladung, seine Spannung ist also nichts, was sich mit einer Rate ändert: Sie ist zu jedem Zeitpunkt genau der Wert, bei dem sich die in ihn fließenden Ströme zu null addieren. Wegen des exponentiellen Diodenstroms lässt sich dieser Wert nicht als „Spannung = …“ schreiben, deshalb ist die Spannung des Knotenpunkts ein algebraischer Zustand (in seiner Karte als **0 =** geschrieben), den Konjugate in jedem Schritt mit dem Newton-Verfahren bestimmt. Das Modell ist beim Öffnen sofort startbereit.
+Das kleinste Modell, das eine zu jedem Zeitpunkt geltende Bedingung braucht. Eine sinusförmige Quelle mit 5 V und 50 Hz speist über einen Widerstand R1 einen Knotenpunkt; eine Diode führt vom Knotenpunkt nach Masse und ein zweiter Widerstand R2 vom Knotenpunkt zu einem Kondensator. Der Knotenpunkt speichert keine Ladung, seine Spannung ist also nichts, was sich mit einer Rate ändert: Sie ist zu jedem Zeitpunkt genau der Wert, bei dem sich die in ihn fließenden Ströme zu null addieren. Wegen des exponentiellen Diodenstroms lässt sich dieser Wert nicht als „Spannung = …“ schreiben, deshalb ist die Spannung des Knotenpunkts eine Bilanz (in seiner Karte als **0 =** geschrieben, „die Summe dessen, was ihn erreicht, ist null“), den Konjugate in jedem Schritt mit dem Newton-Verfahren bestimmt. Das Modell ist beim Öffnen sofort startbereit.
 
 ## Modellstruktur
 

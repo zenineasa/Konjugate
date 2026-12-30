@@ -4,17 +4,17 @@
 
 ## Überblick
 
-Die starre Version von Four Bar Linkage, neben der Federversion. Dieselbe Geometrie der Kurbelschwinge, dieselbe Kurbel mit live einstellbarer Drehzahl, aber die beiden Stäbe sind exakt: Der Koppel-Schwingen-Zapfen C wird zu jedem Zeitpunkt dort platziert, wo beide Stablängen gelten, statt von steifen Feder-Dämpfern dorthin gezogen zu werden. Die Position von C besteht aus zwei algebraischen Zuständen (in seiner Karte als **0 =** geschrieben), und jeder Stab ist eine Beziehung, deren Anteil der Längenfehler des Stabs ist, den Konjugate in jedem Schritt mit dem Newton-Verfahren auf null bringt. Öffnen Sie beide und vergleichen Sie die Stäbe: Die der Federversion weichen um einige Prozent ab; diese halten auf die Toleranz der Lösung genau.
+Die starre Version von Four Bar Linkage, neben der Federversion. Dieselbe Geometrie der Kurbelschwinge, dieselbe Kurbel mit live einstellbarer Drehzahl, aber die beiden Stäbe sind exakt: Der Koppel-Schwingen-Zapfen C wird zu jedem Zeitpunkt dort platziert, wo beide Stablängen gelten, statt von steifen Feder-Dämpfern dorthin gezogen zu werden. $x$ und $y$ von C sind zwei bestimmte Zustände (in seiner Karte als **bestimmt** geschrieben, „bestimmt durch 2 Bedingungen“), und jeder Stab ist eine Beziehung, die zu keinem der beiden Zapfen etwas beiträgt und nur ihre Länge hält, eine Bedingung, die auf ihrer Karte unter **Gilt zu jedem Zeitpunkt** steht und die Konjugate in jedem Schritt mit dem Newton-Verfahren erfüllt. Öffnen Sie beide und vergleichen Sie die Stäbe: Die der Federversion weichen um einige Prozent ab; diese halten auf die Toleranz der Lösung genau.
 
 ## Modellstruktur
 
 - **Ground pivot A, Ground pivot D:** fest, wie in der Federversion.
 - **Crank pin B:** angetrieben von **Crank drive X/Y** um A mit der live einstellbaren Winkelgeschwindigkeit (standardmäßig 2 rad/s), wie in der Federversion.
-- **Coupler-rocker pin C:** seine $x$ und $y$ sind algebraische Zustände ohne eigene Anteile; seine Geschwindigkeitszustände bleiben auf der Karte, werden aber nicht verwendet.
-- **Coupler rod:** von B nach C, in das $x$ von C: der Fehler $(x_C-x_B)^2+(y_C-y_B)^2-L_c^2$ mit $L_c$ = 3 m.
-- **Rocker rod:** von D nach C, in das $y$ von C: der Fehler $(x_C-x_D)^2+(y_C-y_D)^2-L_r^2$ mit $L_r$ = 2,5 m.
+- **Coupler-rocker pin C:** seine $x$ und $y$ sind bestimmte Zustände, ohne eigene Gleichung und ohne eigene Anteile; seine Geschwindigkeitszustände bleiben auf der Karte, werden aber nicht verwendet.
+- **Coupler rod:** von B nach C, hält seine Länge: die Bedingung $(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2$ mit $L_c$ = 3 m.
+- **Rocker rod:** von D nach C, hält seine Länge: die Bedingung $(x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$ mit $L_r$ = 2,5 m.
 
-Die beiden Stäbe bilden zusammen einen Block mit zwei Unbekannten, der bei jeder Auswertung gelöst wird. Die Simulationseinstellung ist die der Federversion (Explizites Euler-Verfahren, 0,002 s), sodass der Vergleich unter gleichen Bedingungen stattfindet.
+Die beiden Bedingungen und die beiden bestimmten Zustände von C bilden eine Gruppe, zwei bestimmt und zwei gehalten, die bei jeder Auswertung gemeinsam gelöst wird; die Liste **Bedingungen** in der oberen Leiste zeigt sie. Die Simulationseinstellung ist die der Federversion (Explizites Euler-Verfahren, 0,002 s), sodass der Vergleich unter gleichen Bedingungen stattfindet.
 
 ## Gleichungen
 
@@ -26,11 +26,11 @@ $$|P_C - P_B| = L_c, \qquad |P_C - P_D| = L_r$$
 
 Quadriert, sodass keine Wurzel nötig ist:
 
-$$0 = (x_C-x_B)^2+(y_C-y_B)^2-L_c^2, \qquad 0 = (x_C-x_D)^2+(y_C-y_D)^2-L_r^2$$
+$$(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2, \qquad (x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$$
 
 ### Als Beiträge von Beziehungen und Quelltermen
 
-Jede Stab-Beziehung trägt ihren Fehler als Anteil einer Koordinate von C bei: die des Coupler rod zu $x_C$, die des Rocker rod zu $y_C$. Welche Koordinate welche Gleichung erhält, spielt für die Lösung keine Rolle, da das Newton-Verfahren beide gemeinsam bestimmt. Die Kurbel ist wie in der Federversion:
+Keiner der beiden Stäbe trägt zu einer Gleichung bei: Jede Beziehung hält ihre Länge als Bedingung, und die beiden Bedingungen bestimmen zusammen $x_C$ und $y_C$ mit dem Newton-Verfahren, ohne dass eine von ihnen zu einer der beiden Koordinaten gehört. Die Kurbel ist wie in der Federversion:
 
 $$\dot{x}_B=-\omega(y_B-y_A), \qquad \dot{y}_B=\omega(x_B-x_A)$$
 

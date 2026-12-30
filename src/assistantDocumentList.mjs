@@ -47,6 +47,7 @@ export function citedValues(document) {
         for (const state of node.states ?? []) if (state.source) found.push({ kind: 'state', id: state.id, owner: node.name, symbol: state.symbol, value: state.initialValue, unit: state.unit ?? '', source: state.source, documentId: state.source.documentId });
         for (const term of node.sourceTerms ?? []) for (const item of term.parameters ?? []) parameter(item, node.name);
         for (const reset of node.resets ?? []) for (const item of reset.parameters ?? []) parameter(item, node.name);
+        for (const item of (node.conditions ?? []).flatMap((condition) => condition.parameters ?? [])) parameter(item, node.name);
     }
     for (const edge of document?.edges ?? []) {
         for (const item of edge.parameters ?? []) parameter(item, edge.name);

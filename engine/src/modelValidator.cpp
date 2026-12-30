@@ -2,6 +2,7 @@
 
 #include "modelValidator.hpp"
 #include "instantSystem.hpp"
+#include "conditionPlan.hpp"
 #include "relationshipArrays.hpp"
 #include "executionPlan.hpp"
 #include "fittedParts.hpp"
@@ -1085,6 +1086,74 @@ ValidationResult validateModel(const ModelSource& source) {
         else if (!allIds.insert(numericId).second) add(result, "duplicateId", "error", label + " reuses an existing id.", kind, entityId, "id").arguments.text("what", what).text("name", name);
     };
 
+    // A node's or relationship's conditions (docs/proposals/algebraicConstraints.md, Conditions and found states): each an id, a name and two
+    // sides that can be worked out from its bindings -- a node's: its own states, its own parameters and the time; a relationship's: its two
+    // ends' states, its parameters and the time. `ends` the nodes its states may be read from (a node's own first, for a binding that says
+    // no node). Their structure (too few, too many) is the plan's compile's to say, by owner (conditionPlan.hpp).
+    bool modelHasConditions = false;
+    const auto validateConditions = [&](const boost::property_tree::ptree& owner, const std::string& kind, const std::string& id, bool enabled,
+                                        const std::vector<std::string>& ends, const std::set<std::string>& ownerParameterIds) {
+        const auto conditions = owner.get_child_optional("conditions");
+        if (!conditions) return;
+        for (const auto& entry : *conditions) {
+            const auto& condition = entry.second;
+            const auto name = value(condition, "name");
+            // Said by its owner and its own name, as every message about a condition says it: "Coupler rod's length condition".
+            const auto said = value(owner, "name") + "'s " + name + " condition";
+            registerId(value(condition, "id"), kind, id, "Condition \"" + name + "\"", "condition", name);
+            std::set<std::string> parameterIds = ownerParameterIds;
+            if (const auto parameters = condition.get_child_optional("parameters")) for (const auto& parameterEntry : *parameters) {
+                const auto& parameter = parameterEntry.second;
+                registerId(value(parameter, "id"), kind, id, "Condition parameter \"" + value(parameter, "name") + "\"", "sourceTermParameter", value(parameter, "name"));
+                parameterIds.insert(value(parameter, "id"));
+            }
+            if (!enabled) continue;
+            modelHasConditions = true;
+            std::set<std::string> symbols;
+            bool readsElsewhere = false;
+            bool missingParameter = false;
+            if (const auto bindings = condition.get_child_optional("bindings")) for (const auto& bindingEntry : *bindings) {
+                const auto& binding = bindingEntry.second;
+                symbols.insert(value(binding, "symbol"));
+                const auto bindingKind = value(binding, "kind");
+                if (bindingKind == "parameter") {
+                    if (!parameterIds.contains(value(binding, "parameterId"))) missingParameter = true;
+                } else if (bindingKind != "time") {
+                    auto node = value(binding, "nodeId");
+                    if (node.empty()) node = ends.front();
+                    if (std::find(ends.begin(), ends.end(), node) == ends.end() || !stateIds[node].contains(value(binding, "stateId"))) readsElsewhere = true;
+                }
+            }
+            if (readsElsewhere) {
+                add(result, "conditionInvalid", "error", kind == "edge" ? said + " may read only its relationship's two ends' states, its parameters and the time."
+                    : said + " may read only its node's own states, its parameters and the time.", kind, id, "conditions")
+                    .arguments.text("condition", said).variant(kind == "edge" ? "notEnds" : "otherNode");
+                continue;
+            }
+            if (missingParameter) {
+                add(result, "conditionInvalid", "error", said + " reads a parameter its owner does not have.", kind, id, "conditions")
+                    .arguments.text("condition", said).variant("parameter");
+                continue;
+            }
+            for (const std::string side : {"left", "right"}) {
+                const auto expression = condition.get_child_optional(side + ".mathJson");
+                if (!hasMathJson(expression, symbols)) {
+                    add(result, "conditionInvalid", "error", said + " needs its " + side + " side written in a form that can be worked out.",
+                        kind, id, "conditions").arguments.text("condition", said).variant(side);
+                    break;
+                }
+                std::vector<ExpressionProblem> errors;
+                validateMathJson(*expression, symbols, errors);
+                if (!errors.empty()) {
+                    auto& issue = add(result, "conditionInvalid", "error", said + ": " + errors.front().message, kind, id, "conditions");
+                    issue.arguments.text("condition", said).variant("problem");
+                    problemArguments(issue.arguments, {errors.front()});
+                    break;
+                }
+            }
+        }
+    };
+
     // Project-level shared parameters: one definition that any number of relationship or
     // source-term parameters link to (via sharedParameterId), so a single value or live control
     // drives all of them. Their ids share the project-wide id space.
@@ -1325,10 +1394,10 @@ ValidationResult validateModel(const ModelSource& source) {
                 stateOwners[stateId] = id;
                 stateLabels[stateId] = value(node, "name") + " · " + value(state, "name");
                 if (const auto kind = state.get_optional<std::string>("kind")) {
-                    if (*kind == "rate" || *kind == "update" || *kind == "algebraic") declaredKinds[stateId] = *kind;
+                    if (*kind == "rate" || *kind == "update" || *kind == "algebraic" || *kind == "found") declaredKinds[stateId] = *kind;
                     else add(result, "stateKindInvalid", "error", "State \"" + value(state, "name") + "\" has kind \"" + *kind +
-                        "\": a state is a rate (it changes over time by what reaches it), an update (what reaches it is its next value) or algebraic "
-                        "(found at every instant so that what reaches it sums to zero).", "node", id, "states")
+                        "\": a state is a rate (it changes over time by what reaches it), an update (what reaches it is its next value), found (by "
+                        "conditions elsewhere) or algebraic (found at every instant so that what reaches it sums to zero).", "node", id, "states")
                         .arguments.entity("state", "state", stateId, value(state, "name")).text("kind", *kind);
                 }
                 // A state's own absolute tolerance for the adaptive method (docs/proposals/integrators.md): a finite positive number.
@@ -1341,7 +1410,7 @@ ValidationResult validateModel(const ModelSource& source) {
                     }
                 }
                 // An algebraic state's start is only where its search begins (docs/proposals/algebraicConstraints.md): tuning it moves nothing.
-                if (state.get_child_optional("tuning") && state.get<std::string>("kind", "") == "algebraic") {
+                if (state.get_child_optional("tuning") && (state.get<std::string>("kind", "") == "algebraic" || state.get<std::string>("kind", "") == "found")) {
                     const auto label = value(node, "name") + "'s " + (value(state, "symbol").empty() ? value(state, "name") : value(state, "symbol"));
                     add(result, "algebraicStartTuned", "warning", label + " is found at every instant; its start value is only where the search begins. "
                         "Tune what it depends on instead.", "node", id, "states").arguments.entity("state", "state", stateId, label);
@@ -1592,6 +1661,7 @@ ValidationResult validateModel(const ModelSource& source) {
             }
             validateResetExpressions(result, reset, resetSymbols, "node", id);
         }
+        validateConditions(node, "node", id, nodeEnabled, {id}, {});
         // A value set at the same instant (a setsValue term into a state that does not say its kind) may not read itself; an
         // Update may (a counter reads its value from the step's start). Rings of them are no longer refused: an Update reads
         // others from the step's start, and a settling node sweeps a ring (docs/proposals/ratesAndUpdates.md).
@@ -1946,9 +2016,10 @@ ValidationResult validateModel(const ModelSource& source) {
             }
             validateResetExpressions(result, reset, resetSymbols, "edge", id);
         }
+        validateConditions(edge, "edge", id, edgeEnabled, {sourceNode, targetNode}, parameterIds);
         if (!edgeEnabled) return;
-        // A relationship that only resets (a collision): no equation to check, and no term reaching a state.
-        if (relationshipResetsOnly(edge)) return;
+        // A relationship that only resets (a collision), or only holds (a rigid rod): no equation to check, and no term reaching a state.
+        if (relationshipResetsOnly(edge) || relationshipHoldsOnly(edge)) return;
         // A relationship with several equations, each setting a state of one of its endpoints from
         // the bindings and the definitions (named intermediate quantities) before it.
         if (const auto outputs = edge.get_child_optional("equationModel.outputs")) {
@@ -2114,7 +2185,8 @@ ValidationResult validateModel(const ModelSource& source) {
     source.forEachRelationshipArray([&](const boost::property_tree::ptree& array) {
         hasArrays = true;
         const auto definition = array.get_child_optional("definition");
-        if (!definition || !relationshipResetsOnly(*definition)) allResetsOnly = false;
+        // As the plan compiles them (executionPlan.cpp): an array whose members hold conditions is checked member by member.
+        if (!definition || !relationshipResetsOnly(*definition) || hasConditions(*definition)) allResetsOnly = false;
     });
     const bool resetsOnly = hasArrays && allResetsOnly;
     // "member+k" as k, or 0 for anything else.
@@ -2490,7 +2562,7 @@ ValidationResult validateModel(const ModelSource& source) {
     }
     for (const auto& stateId : updates) {
         // An algebraic state set by something is algebraicStateSet's (the plan's compile), not a rate into an Update.
-        if (declaredKind(stateId) == "rate" || declaredKind(stateId) == "algebraic") continue;
+        if (declaredKind(stateId) == "rate" || declaredKind(stateId) == "algebraic" || declaredKind(stateId) == "found") continue;
         // Into a state that says it is an Update only a program's rate is a rate; into one that is an Update only because
         // something sets it, any term that does not say it sets a value is.
         const auto rates = declaredKind(stateId) == "update" ? programRateCounts[stateId] : plainRateCounts[stateId] + programRateCounts[stateId];
@@ -2516,7 +2588,9 @@ ValidationResult validateModel(const ModelSource& source) {
     const bool usesFittedParts = modelUsesFittedParts(source);
     // Algebraic states (docs/proposals/algebraicConstraints.md): their structure is checked as the plan is compiled, each finding said by
     // its own code (analyseConstraintStructure), as is a part or a reset setting one.
-    const bool hasAlgebraicStates = std::any_of(declaredKinds.begin(), declaredKinds.end(), [](const auto& entry) { return entry.second == "algebraic"; });
+    const bool hasAlgebraicStates = modelHasConditions || std::any_of(declaredKinds.begin(), declaredKinds.end(), [](const auto& entry) {
+        return entry.second == "algebraic" || entry.second == "found";
+    });
     if ((!relationshipStateIds.empty() || hasVerletNode || usesFittedParts || hasAlgebraicStates) && std::none_of(result.issues.begin(), result.issues.end(), [](const auto& item) { return item.severity == "error"; })) {
         try {
             compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(source));

@@ -4,17 +4,17 @@
 
 ## Overview
 
-The rigid version of Four Bar Linkage, beside its spring version. The same crank-rocker geometry, the same live-speed crank, but the two rods are exact: the coupler-rocker pin C is placed at every instant where both rods' lengths hold, rather than pulled there by stiff spring-dampers. C's position is two algebraic states (written **0 =** in its card), and each rod is a relationship whose part is the rod's length error, which Konjugate drives to zero by Newton's method at every step. Open both and compare the rods: the spring version's stray by a few percent; these hold to the solve's tolerance.
+The rigid version of Four Bar Linkage, beside its spring version. The same crank-rocker geometry, the same live-speed crank, but the two rods are exact: the coupler-rocker pin C is placed at every instant where both rods' lengths hold, rather than pulled there by stiff spring-dampers. C's $x$ and $y$ are two found states (written **found** in its card, "found by 2 conditions"), and each rod is a relationship that adds nothing to either pin and only holds its length, a condition listed under **Holds at every instant** on its card, which Konjugate meets by Newton's method at every step. Open both and compare the rods: the spring version's stray by a few percent; these hold to the solve's tolerance.
 
 ## Model structure
 
 - **Ground pivot A, Ground pivot D:** fixed, as in the spring version.
 - **Crank pin B:** driven by **Crank drive X/Y** about A at the live angular velocity (2 rad/s by default), as in the spring version.
-- **Coupler-rocker pin C:** its $x$ and $y$ are algebraic states, with no parts of their own; its velocity states remain on the card but are not used.
-- **Coupler rod:** from B to C, into C's $x$: the error $(x_C-x_B)^2+(y_C-y_B)^2-L_c^2$ with $L_c$ = 3 m.
-- **Rocker rod:** from D to C, into C's $y$: the error $(x_C-x_D)^2+(y_C-y_D)^2-L_r^2$ with $L_r$ = 2.5 m.
+- **Coupler-rocker pin C:** its $x$ and $y$ are found states, with no equation and no parts of their own; its velocity states remain on the card but are not used.
+- **Coupler rod:** from B to C, holding its length: the condition $(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2$ with $L_c$ = 3 m.
+- **Rocker rod:** from D to C, holding its length: the condition $(x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$ with $L_r$ = 2.5 m.
 
-The two rods together make one block of two unknowns, solved at every evaluation. The run configuration is the spring version's (Explicit Euler, 0.002 s), so the comparison is like for like.
+The two conditions and C's two found states make one group, two found and two held, solved together at every evaluation; the top bar's **Conditions** list shows it. The run configuration is the spring version's (Explicit Euler, 0.002 s), so the comparison is like for like.
 
 ## Equations
 
@@ -26,11 +26,11 @@ $$|P_C - P_B| = L_c, \qquad |P_C - P_D| = L_r$$
 
 Squared, so that no square root is needed:
 
-$$0 = (x_C-x_B)^2+(y_C-y_B)^2-L_c^2, \qquad 0 = (x_C-x_D)^2+(y_C-y_D)^2-L_r^2$$
+$$(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2, \qquad (x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$$
 
 ### As edge and source-term contributions
 
-Each rod relationship contributes its error as the part of one of C's coordinates: the Coupler rod's to $x_C$, the Rocker rod's to $y_C$. Which coordinate takes which equation does not matter to the solve, since Newton's method finds both together. The crank is as in the spring version:
+Neither rod contributes to any equation: each relationship holds its length as a condition, and the two conditions together find $x_C$ and $y_C$, neither belonging to either coordinate, by Newton's method. The crank is as in the spring version:
 
 $$\dot{x}_B=-\omega(y_B-y_A), \qquad \dot{y}_B=\omega(x_B-x_A)$$
 

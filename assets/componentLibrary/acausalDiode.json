@@ -9,7 +9,7 @@
     "section": [
         "Acausal electrical"
     ],
-    "description": "A diode between two junctions, conducting from pin p (anode) to pin n (cathode): its Current (A) is Saturation current (A, default 1e-14) times (e^(Voltage across / Thermal voltage) − 1), Thermal voltage in V (default 0.025852, at 27 °C), and its Voltage across (V) is found at every instant to be the voltage from p to n, so both are found together, by Newton, at every instant. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its four pins in one step, Pin p voltage and Pin n voltage bringing the junctions' voltages into its equation, Pin p current and Pin n current taking its current out of the junction at pin p and into the junction at pin n.",
+    "description": "A diode between two junctions, conducting from pin p (anode) to pin n (cathode): its Voltage across (V) is the voltage from p to n, and its Current (A) is found at every instant by its diode law condition: Current equals Saturation current (A, default 1e-14) times (e^(Voltage across / Thermal voltage) − 1), Thermal voltage in V (default 0.025852, at 27 °C), so the two are found together, by Newton, at every instant. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its four pins in one step, Pin p voltage and Pin n voltage bringing the junctions' voltages into its Voltage across, Pin p current and Pin n current taking its current out of the junction at pin p and into the junction at pin n.",
     "color": "#8a9a3a",
     "endpoints": [
         {
@@ -35,7 +35,7 @@
                 "label": "Current",
                 "initialValue": 0,
                 "unit": "A",
-                "kind": "algebraic"
+                "kind": "found"
             },
             {
                 "symbol": "voltageAcross",
@@ -47,8 +47,15 @@
         ],
         "sourceTerms": [
             {
-                "state": "current",
-                "expression": "\\mathrm{saturationCurrent}\\cdot \\left(\\exp\\left(\\frac{\\mathrm{voltageAcross}}{\\mathrm{thermalVoltage}}\\right)-1\\right)-\\mathrm{current}",
+                "state": "voltageAcross",
+                "expression": "-\\mathrm{voltageAcross}"
+            }
+        ],
+        "conditions": [
+            {
+                "name": "diode law",
+                "left": "\\mathrm{current}",
+                "right": "\\mathrm{saturationCurrent}\\cdot \\left(\\exp\\left(\\frac{\\mathrm{voltageAcross}}{\\mathrm{thermalVoltage}}\\right)-1\\right)",
                 "parameters": [
                     {
                         "name": "Saturation current",
@@ -63,10 +70,6 @@
                         "unit": "V"
                     }
                 ]
-            },
-            {
-                "state": "voltageAcross",
-                "expression": "-\\mathrm{voltageAcross}"
             }
         ]
     },

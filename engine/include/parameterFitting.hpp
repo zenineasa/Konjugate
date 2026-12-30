@@ -41,6 +41,9 @@ struct TunableParameter {
     bool shared = false;
     std::size_t sharedIndex = 0;
     bool sourceTerm = false;
+    // A parameter of one of a node's conditions (docs/proposals/algebraicConstraints.md, Conditions and found states): located as a source
+    // term's is, sourceTermIndex its condition's place in the node's "conditions".
+    bool condition = false;
     // A state's initial value rather than a parameter (docs/proposals/predictionActualWindow.md, step 5): located by nodeIndex and
     // stateIndex, and parameterId holds the state's id (ids are unique across the whole document).
     bool state = false;

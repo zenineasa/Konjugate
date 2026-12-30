@@ -15,6 +15,9 @@
 //      first pass did.
 //   9. A start guess whose full Newton step leaves a logarithm's domain is backtracked, not refused.
 //  10. Euler, node by node: a reset at a global step's start is followed by the algebraic states found again.
+//
+// Every equation that is not a balance is a condition on its node, its state found (docs/proposals/algebraicConstraints.md, Conditions and
+// found states); the balances of currents (cases 3 and 4) and the sum a program term adds to (case 7) stay balances.
 
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -48,9 +51,9 @@ const tolerances = (method, relative, absolute) => (method === 'euler' ? {} : me
 // 1. x' = 1 from 999.99; 0 = x - Min(1000 w, 1000 + 0.001 (w - 1)): w = x / 1000 up to x = 1000, then w = 1 + (x - 1000) / 0.001.
 async function kink() {
     const model = createModel('Kink');
-    const node = model.node('Node', { states: [['x', 'X', 999.99, ''], ['w', 'W', 0.99999, '', 'algebraic']] });
+    const node = model.node('Node', { states: [['x', 'X', 999.99, ''], ['w', 'W', 0.99999, '', 'found']] });
     model.sourceTerm(node, 'x', 1, {});
-    model.sourceTerm(node, 'w', difference('x', ['Min', product(1000, 'w'), sum(1000, product(0.001, difference('w', 1)))]), { x: state(node, 'x'), w: state(node, 'w') });
+    model.condition(node, 'kink', 'x', ['Min', product(1000, 'w'), sum(1000, product(0.001, difference('w', 1)))], { x: state(node, 'x'), w: state(node, 'w') });
     const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.001, outputInterval: 0.001 } });
     const exact = (x) => (x <= 1000 ? x / 1000 : 1 + (x - 1000) / 0.001);
     const found = [];
@@ -70,9 +73,9 @@ async function kink() {
 // 2. 0 = x - w², x' = 1. Back at t = 0.5 with x = -0.05 there is no w: refused, and the session runs on from t = 1 as one never asked.
 async function refusedRestore() {
     const model = createModel('Root');
-    const node = model.node('Node', { states: [['x', 'X', 1, ''], ['w', 'W', 1, '', 'algebraic']] });
+    const node = model.node('Node', { states: [['x', 'X', 1, ''], ['w', 'W', 1, '', 'found']] });
     model.sourceTerm(node, 'x', 1, {});
-    model.sourceTerm(node, 'w', difference('x', product('w', 'w')), { x: state(node, 'x'), w: state(node, 'w') });
+    model.condition(node, 'root', 'x', product('w', 'w'), { x: state(node, 'x'), w: state(node, 'w') });
     const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
     for (const method of ['euler', 'rungeKutta4', 'dormandPrince54']) {
         const configuration = { globalTimeStep: 0.1, outputInterval: 0.1, checkpointInterval: 0.1, ...tolerances(method, 1e-6, 1e-9) };
@@ -205,10 +208,10 @@ async function conditionalJump() {
 // 5. a: 0 = 4 + x - a, its start guess -1; b: 0 = sqrt(a) - b, in the same node. sqrt(a) is no number at a's guess, which b's block alone reads.
 async function laterBlockPart() {
     const model = createModel('Two blocks');
-    const node = model.node('Node', { states: [['x', 'X', 0, ''], ['a', 'A', -1, '', 'algebraic'], ['b', 'B', 1, '', 'algebraic']] });
+    const node = model.node('Node', { states: [['x', 'X', 0, ''], ['a', 'A', -1, '', 'found'], ['b', 'B', 1, '', 'found']] });
     model.sourceTerm(node, 'x', 1, {});
-    model.sourceTerm(node, 'a', difference(sum(4, 'x'), 'a'), { x: state(node, 'x'), a: state(node, 'a') });
-    model.sourceTerm(node, 'b', difference(['Sqrt', 'a'], 'b'), { a: state(node, 'a'), b: state(node, 'b') });
+    model.condition(node, 'shift', 'a', sum(4, 'x'), { x: state(node, 'x'), a: state(node, 'a') });
+    model.condition(node, 'root', 'b', ['Sqrt', 'a'], { a: state(node, 'a'), b: state(node, 'b') });
     const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
     const found = [];
     for (const method of ['rungeKutta4', 'dormandPrince54', 'rodas5p']) {
@@ -228,11 +231,11 @@ async function resetAtEvent() {
     const found = [];
     for (const interval of [0.5, 0.1]) {
         const model = createModel('Reset reads an algebraic state');
-        const node = model.node('Node', { states: [['x', 'X', 0, ''], ['w', 'W', 0, '', 'algebraic'], ['z', 'Z', 0, ''], ['r', 'R', 0, '']] });
+        const node = model.node('Node', { states: [['x', 'X', 0, ''], ['w', 'W', 0, '', 'found'], ['z', 'Z', 0, ''], ['r', 'R', 0, '']] });
         model.sourceTerm(node, 'x', 1, {});
         model.sourceTerm(node, 'z', 0, {});
         model.sourceTerm(node, 'r', 0, {});
-        model.sourceTerm(node, 'w', difference(product(10, 'x'), 'w'), { x: state(node, 'x'), w: state(node, 'w') });
+        model.condition(node, 'tenfold', 'w', product(10, 'x'), { x: state(node, 'x'), w: state(node, 'w') });
         model.reset(node, 'z', ['Greater', 'x', 0.55], 'w', { x: state(node, 'x'), w: state(node, 'w') });
         model.reset(node, 'r', ['Greater', 'x', 0.55], 'x', { x: state(node, 'x') });
         const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: interval, outputInterval: interval } });
@@ -285,10 +288,10 @@ async function programPart() {
 // 8. x' = 0.1 from -1; 0 = x - w + (w > 0 ? 2 : 0): for -2 < x < 0 both w = x and w = x + 2 hold, and the start value chooses.
 function hysteresis({ start, x0 = -1, rate = 0.1, mirrored = false }) {
     const model = createModel('Hysteresis');
-    const node = model.node('Node', { states: [['x', 'X', x0, ''], ['w', 'W', start, '', 'algebraic']] });
+    const node = model.node('Node', { states: [['x', 'X', x0, ''], ['w', 'W', start, '', 'found']] });
     model.sourceTerm(node, 'x', rate, {});
     const branch = mirrored ? cases(['Less', 'w', 0], 0, 'True', 2) : cases(['Greater', 'w', 0], 2, 'True', 0);
-    model.sourceTerm(node, 'w', sum(difference('x', 'w'), branch), { x: state(node, 'x'), w: state(node, 'w') });
+    model.condition(node, 'branch', 'w', sum('x', branch), { x: state(node, 'x'), w: state(node, 'w') });
     return { document: model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } }), ids: node.stateIds };
 }
 
@@ -335,9 +338,9 @@ async function startChoosesBranch() {
 async function domainBacktrack() {
     for (const guess of [0.06, 0.5, 5]) {
         const model = createModel('Logarithm');
-        const node = model.node('Node', { states: [['x', 'X', -3, ''], ['w', 'W', guess, '', 'algebraic']] });
+        const node = model.node('Node', { states: [['x', 'X', -3, ''], ['w', 'W', guess, '', 'found']] });
         model.sourceTerm(node, 'x', 1, {});
-        model.sourceTerm(node, 'w', difference('x', ['Ln', 'w']), { x: state(node, 'x'), w: state(node, 'w') });
+        model.condition(node, 'logarithm', ['Ln', 'w'], 'x', { x: state(node, 'x'), w: state(node, 'w') });
         const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });
         const result = await samplesOf(document, { targetTime: 0.2, globalTimeStep: 0.1, outputInterval: 0.1, method: 'rungeKutta4' }, `ln w = x from the start guess ${guess}`);
         const w = valueAt(result.samples[0], node.stateIds.w);
@@ -345,22 +348,22 @@ async function domainBacktrack() {
     }
     // No start guess helps when the equation has no solution at all: refused at the start by name, not as a part that gave no number.
     const model = createModel('No logarithm');
-    const node = model.node('Node', { states: [['x', 'X', 0, ''], ['w', 'W', 5, '', 'algebraic']] });
+    const node = model.node('Node', { states: [['x', 'X', 0, ''], ['w', 'W', 5, '', 'found']] });
     model.sourceTerm(node, 'x', 1, {});
-    model.sourceTerm(node, 'w', sum(['Ln', 'w'], ['Sqrt', negate('w')]), { w: state(node, 'w') });
+    model.condition(node, 'logarithm', sum(['Ln', 'w'], ['Sqrt', negate('w')]), 0, { w: state(node, 'w') });
     const refused = await run(model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } }), { targetTime: 0.2, globalTimeStep: 0.1, outputInterval: 0.1, method: 'rungeKutta4' });
-    assert.match(refused.error ?? '', /Node's w/, `An equation with no number anywhere near its guess is refused naming its state (${refused.error}).`);
-    return '9. A start guess whose full Newton step leaves a logarithm\'s domain (0 = x - ln w from w = 0.5 and 5) is backtracked to w = e^-3; an equation with no number near its guess is refused naming its state.';
+    assert.match(refused.error ?? '', /Node's logarithm condition/, `An equation with no number anywhere near its guess is refused naming its condition (${refused.error}).`);
+    return '9. A start guess whose full Newton step leaves a logarithm\'s domain (0 = x - ln w from w = 0.5 and 5) is backtracked to w = e^-3; an equation with no number near its guess is refused naming its condition.';
 }
 
 // 10. Euler, node by node: x' = 1, an Update u = t, 0 = 10 x - w, y' = w, and a reset "when u > 0.25: x := x + 1", which an Update makes
 //     true at a global step's start. The algebraic state is found again after it, so the step from t = 0.3 reads w = 13, not w = 3.
 async function eulerBoundaryReset() {
     const model = createModel('Reset at a global step');
-    const node = model.node('Node', { states: [['x', 'X', 0, ''], ['u', 'U', 0, '', 'update'], ['w', 'W', 0, '', 'algebraic'], ['y', 'Y', 0, '']] });
+    const node = model.node('Node', { states: [['x', 'X', 0, ''], ['u', 'U', 0, '', 'update'], ['w', 'W', 0, '', 'found'], ['y', 'Y', 0, '']] });
     model.sourceTerm(node, 'x', 1, {});
     model.sourceTerm(node, 'u', 't', { t: time });
-    model.sourceTerm(node, 'w', difference(product(10, 'x'), 'w'), { x: state(node, 'x'), w: state(node, 'w') });
+    model.condition(node, 'tenfold', 'w', product(10, 'x'), { x: state(node, 'x'), w: state(node, 'w') });
     model.sourceTerm(node, 'y', 'w', { w: state(node, 'w') });
     model.reset(node, 'x', ['Greater', 'u', 0.25], sum('x', 1), { u: state(node, 'u'), x: state(node, 'x') });
     const document = model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } });

@@ -150,6 +150,8 @@
     "assistant.elsewhere.arrayResets.where": "Die Karte des Arrays › Wieder als einzelne Beziehungen speichern, dann die Karte jeder Beziehung › Gleichungen › Rücksetzungen",
     "assistant.elsewhere.componentBlock.what": "Name und Beschreibung des Modells als Komponente in der Bibliothek",
     "assistant.elsewhere.componentBlock.where": "Anschlüsse › In meiner Bibliothek speichern, dort Name und Beschreibung",
+    "assistant.elsewhere.conditions.what": "Eine Bedingung, eine Gleichung, die zu jedem Zeitpunkt gilt",
+    "assistant.elsewhere.conditions.where": "Die Karte des Knotens oder der Beziehung › Gleichungen › Gilt zu jedem Zeitpunkt › ＋ Bedingung, oder die Liste Bedingungen in der oberen Leiste",
     "assistant.elsewhere.displaySymbol.what": "Wie ein Symbol gesetzt wird",
     "assistant.elsewhere.displaySymbol.where": "Die Zeile des Parameters auf dem Tab Parameter seiner Karte › Angezeigt als (ein Zustand wird immer durch sein Symbol angezeigt)",
     "assistant.elsewhere.documents.what": "Den Assistenten auf ein Dokument hinweisen oder ändern, wohin eines gesendet werden darf",

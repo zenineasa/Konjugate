@@ -4,12 +4,14 @@
 // so its parts must be in one unit, the residual's (a junction's voltage carries a balance of currents, in amperes). The engine checks no
 // units, so the app works each part's dimensions out from its equation and the units of what it reads (src/units.mjs) and says where two
 // differ, as a warning in the model check. A part whose dimensions cannot be worked out (a program, a unit the catalogue does not know, a
-// power of a dimensioned value by a symbol) is left out: only parts known to differ are said.
+// power of a dimensioned value by a symbol) is left out: only parts known to differ are said. A condition's two sides (Conditions and found
+// states) are checked alike, as conditionUnitsDiffer.
 
 import { t } from './i18n.mjs';
 import { parseUnit, quantityName } from './units.mjs';
 import { sourceTermStateId, termsReachingStates } from './ratesAndUpdates.mjs';
 import { isAlgebraicState } from './algebraicStates.mjs';
+import { conditionsOf, hasConditions } from './conditions.mjs';
 
 const any = 'any';
 const dimensionless = () => parseUnit('').dimensions;
@@ -93,11 +95,11 @@ function symbolUnits(model, bindings, parameters, sharedById) {
     return (symbol) => (units.has(symbol) ? units.get(symbol) : null);
 }
 
-// The model check's findings for parts of one algebraic state's equation in different units: [{ code, severity, message, location }].
+// The model check's findings for parts of one algebraic state's equation, or a condition's two sides, in different units: [{ code, severity, message, location }].
 export function constraintUnitIssues(document) {
     const nodes = document?.nodes ?? [];
-    if (!nodes.some((node) => (node.states ?? []).some(isAlgebraicState))) return [];
-    const edges = (document.edges ?? []).filter((edge) => edge.sentinel === undefined);
+    const edges = (document?.edges ?? []).filter((edge) => edge.sentinel === undefined);
+    if (!nodes.some((node) => (node.states ?? []).some(isAlgebraicState) || hasConditions(node)) && !edges.some(hasConditions)) return [];
     const stateUnits = new Map();
     for (const node of nodes) for (const state of node.states ?? []) stateUnits.set(Number(state.id), state.unit ?? '');
     const model = { stateUnit: (id) => (stateUnits.has(Number(id)) ? stateUnits.get(Number(id)) : null) };
@@ -147,6 +149,24 @@ export function constraintUnitIssues(document) {
                 break;
             }
         }
+    }
+    // A condition's two sides, left = right, in one unit.
+    const sidesDiffer = (owner, condition, parameters, location) => {
+        const units = symbolUnits(model, condition.bindings, parameters, sharedById);
+        const left = expressionDimensions(condition.left?.mathJson, units);
+        const right = expressionDimensions(condition.right?.mathJson, units);
+        if (left === null || right === null || left === any || right === any || same(left, right)) return;
+        issues.push({
+            code: 'conditionUnitsDiffer', severity: 'warning',
+            message: t('canvas.validation.conditionUnitsDiffer', { owner, condition: condition.name ?? '', leftQuantity: quantityWords(left), rightQuantity: quantityWords(right) }),
+            location
+        });
+    };
+    for (const node of nodes) {
+        for (const condition of conditionsOf(node)) sidesDiffer(node.name, condition, condition.parameters, { kind: 'node', entityId: String(node.id), field: 'conditions' });
+    }
+    for (const edge of edges) {
+        for (const condition of conditionsOf(edge)) sidesDiffer(edge.name ?? String(edge.id), condition, edge.parameters, { kind: 'edge', entityId: String(edge.id), field: 'conditions' });
     }
     return issues;
 }

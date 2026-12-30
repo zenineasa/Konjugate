@@ -1175,6 +1175,14 @@
             <span data-i18n="toolstrip.details">Details</span>
             <button id="nodeLabelsButton" data-detail="nodes" type="button" title="Node labels: compact" data-i18n="toolstrip.nodeLabelsButton" data-i18n-attr="title:toolstrip.nodeLabelsButtonTitle">Nodes<i class="detailMode" aria-hidden="true"></i></button>
             <button id="edgeLabelsButton" data-detail="edges" type="button" title="Relationship labels: compact" data-i18n="toolstrip.edgeLabelsButton" data-i18n-attr="title:toolstrip.edgeLabelsButtonTitle">Relationships<i class="detailMode" aria-hidden="true"></i></button>
+            <!-- Every condition of the model, grouped by what is solved together (docs/proposals/algebraicConstraints.md, Conditions and found states). -->
+            <button id="conditionsButton" type="button" aria-expanded="false" aria-controls="conditionsPanel" title="Every condition of the model, grouped by what is solved together" data-i18n-attr="title:toolstrip.conditionsButtonTitle"><span data-i18n="toolstrip.conditionsButton">Conditions</span><i id="conditionsButtonCount" class="conditionsCount" aria-hidden="true"></i></button>
+            <section id="conditionsPanel" class="conditionsPanel" hidden aria-label="All conditions" data-i18n-attr="aria-label:toolstrip.conditionsPanel.title">
+                <header><strong data-i18n="toolstrip.conditionsPanel.title">All conditions</strong><button id="conditionsPanelAdd" type="button" class="addLinkButton" data-i18n="toolstrip.conditionsPanel.add">＋ Condition</button><button id="closeConditionsPanel" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
+                <p id="conditionsPanelEmpty" class="builderHint" data-i18n="toolstrip.conditionsPanel.empty">No conditions yet. A condition is an equation that holds at every instant, such as a rod's length: add one on a node or relationship.</p>
+                <div id="conditionsPanelList"></div>
+                <p class="builderHint conditionsPanelHint" data-i18n="toolstrip.conditionsPanel.hint">Grouped by what is solved together, so a count that does not match shows on its group. Click a row to open its owner's card.</p>
+            </section>
         </div>
         <button id="runButton" class="runButton" type="button" title="A simulation engine is not configured" disabled data-i18n="toolstrip.runButton" data-i18n-attr="title:toolstrip.runButtonTitle"><span>▶</span> Run</button>
     </nav>
@@ -1440,10 +1448,12 @@
             <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong data-i18n="cards.node.linkedComponentReadOnly">Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit data-i18n="cards.node.editComponent">Edit component</button></div>
             <div data-editor-panel="equations">
             <section>
+                <h3 class="equationGroupHeading"><span data-i18n="cards.node.groups.states">States · change over time or are found</span><button id="editAddState" class="addLinkButton groupAddButton" type="button" data-i18n="cards.node.editAddState">＋ State</button></h3>
                 <div id="nodeEditorStates"></div>
-                <button id="editAddState" class="addLinkButton" type="button" data-i18n="cards.node.editAddState">＋ State</button>
                 <div id="nodeEditorStrayTerms" hidden></div>
                 <p id="nodeEditorArrays" class="nodeEditorArrays" hidden></p>
+                <!-- Conditions this node holds at every instant (docs/proposals/algebraicConstraints.md, Conditions and found states). -->
+                <div id="nodeConditions" class="conditionGroup"></div>
             </section>
             <section id="nodeProgramSection">
                 <label class="editorField"><span data-i18n="cards.node.program">Program</span><select id="editNodeProgramKind">
@@ -1638,6 +1648,8 @@
             <button id="edgeEditorArrayLink" class="linkButton cardArrayLink" type="button" hidden></button>
             <div data-editor-panel="equations">
             <section>
+                <h3 class="equationGroupHeading"><span data-i18n="cards.edge.groups.terms">Adds to its nodes' equations</span><button id="editAddEdgeTerm" class="addLinkButton groupAddButton" type="button" hidden title="Write a term this relationship adds to a state of one of its nodes" data-i18n="cards.edge.addTerm" data-i18n-attr="title:cards.edge.addTermTitle">＋ Term</button></h3>
+                <p id="edgeAddsNothing" class="builderHint edgeAddsNothing" hidden data-i18n="cards.edge.addsNothing">Nothing. A spring or a damper would add a force here.</p>
                 <div id="edgeLanding" class="termLanding">
                     <div class="landingHead"><div id="editEdgeDirection" class="equationModes directionSwitch" role="radiogroup" aria-label="Direction" data-i18n-attr="aria-label:cards.edge.editEdgeDirection"><button data-direction="directed" role="radio" type="button" title="One way: it changes only the node it runs to" data-i18n="cards.edge.oneWay" data-i18n-attr="title:cards.edge.oneWayItChanges">One way</button><button data-direction="bidirectional" role="radio" type="button" title="Both ways: the other end gets the same term, negated" data-i18n="cards.edge.bothWays" data-i18n-attr="title:cards.edge.bothWaysTheOther">Both ways</button></div><div id="editEdgeWrittenAs" class="equationModes writtenAsSwitch" role="radiogroup" aria-label="Equation or program" data-i18n-attr="aria-label:cards.edge.editEdgeWrittenAs"><button data-written-as="equation" role="radio" type="button" title="One equation: this relationship's part of the state's equation" data-i18n="cards.edge.equation" data-i18n-attr="title:cards.edge.oneEquationThisRelationship">Equation</button><button data-written-as="equations" role="radio" type="button" title="Several equations, each setting a state of either end" data-i18n="cards.edge.equations2" data-i18n-attr="title:cards.edge.severalEquationsEachSetting">Equations</button><button data-written-as="program" role="radio" type="button" title="A program works out this relationship's part" data-i18n="cards.edge.program" data-i18n-attr="title:cards.edge.aProgramWorksOut">{ } Program</button></div><select id="editEdgeProgramLanguage" class="programLanguage" aria-label="Program language" hidden data-i18n-attr="aria-label:cards.edge.editEdgeProgramLanguage"><option value="cpp">C++</option><option value="python" data-i18n="cards.edge.python">Python</option><option value="plugin" data-i18n="cards.edge.installedPlugin">Installed plugin</option></select><div id="editEdgeEquationHeading" class="equationHeading"><div class="equationModes"><button class="active" data-equation-mode="visual" type="button" data-i18n="cards.edge.visual">Visual</button><button data-equation-mode="latex" type="button" data-i18n="cards.edge.latex">LaTeX</button></div></div></div>
                     <div class="landingState"><label class="equationFor" for="editEquationOutput" data-i18n="cards.edge.equationFor">Equation for</label><select id="editEquationOutput"></select><button class="landingOpen" data-landing-open data-navigation type="button" title="Open the node at its equations" data-i18n="cards.edge.open" data-i18n-attr="title:cards.edge.openTheNodeAt">Open ↗</button></div>
@@ -1649,6 +1661,8 @@
                 <div id="editEdgeReferencePicker" class="referencePicker"><span data-i18n="cards.edge.references">References</span><div id="editStateReferenceChips"></div></div>
                 <div id="editEdgeProviderSection" hidden></div>
                 <div id="edgeFittedVersion" class="fittedVersionBlock" hidden></div>
+                <!-- Conditions this relationship holds at every instant (docs/proposals/algebraicConstraints.md, Conditions and found states). -->
+                <div id="edgeConditions" class="conditionGroup"></div>
                 <div id="edgeResets" class="edgeResets"></div>
             </section>
             </div>
@@ -2040,6 +2054,8 @@
             <span class="contextKicker" data-i18n="canvas.add.addToModel">Add to model</span>
             <button data-add-kind="node" type="button"><i class="primitiveIcon">●</i><span><strong data-i18n="canvas.add.node">Node</strong><small data-i18n="canvas.add.statesAndTheirEquations">States and their equations</small></span><b>›</b></button>
             <button data-add-kind="edge" type="button"><i class="primitiveIcon edgeIcon">↔</i><span><strong data-i18n="canvas.add.relationship">Relationship</strong><small data-i18n="canvas.add.connectTwoNodesWith">Connect two nodes with an equation</small></span><b>›</b></button>
+            <!-- A condition (docs/proposals/algebraicConstraints.md, Conditions and found states): on the selection, or a node or relationship picked. -->
+            <button id="addCondition" type="button"><i class="primitiveIcon">=</i><span><strong data-i18n="canvas.add.condition">Condition…</strong><small data-i18n="canvas.add.conditionHint">An equation held at every instant, on the selection or a node or relationship you pick</small></span><b>›</b></button>
             <!-- Ports at the top level (docs/proposals/rootPorts.md): a small node holding one state, offered outside as the model's own port. -->
             <button id="addInputPort" type="button"><i class="primitiveIcon">◆</i><span><strong data-i18n="canvas.add.inputPort">Input port</strong><small data-i18n="canvas.add.aSignalThisModel">A signal this model takes from outside</small></span><b>›</b></button>
             <button id="addOutputPort" type="button"><i class="primitiveIcon">◆</i><span><strong data-i18n="canvas.add.outputPort">Output port</strong><small data-i18n="canvas.add.aSignalThisModel2">A signal this model offers outside</small></span><b>›</b></button>
@@ -2057,6 +2073,7 @@
         <div id="nodeContextMenu" class="contextCard addPalette hidden">
             <span class="contextKicker" data-i18n="canvas.add.node">Node</span>
             <button id="nodeContextConnect" type="button"><i class="primitiveIcon edgeIcon">↔</i><span><strong data-i18n="canvas.nodeMenu.connectFromHere">Connect from here</strong><small data-i18n="canvas.nodeMenu.startANewRelationship">Start a new relationship at this node</small></span><b>›</b></button>
+            <button id="nodeContextAddCondition" type="button"><i class="primitiveIcon">=</i><span><strong data-i18n="canvas.nodeMenu.addCondition">Add a condition…</strong><small data-i18n="canvas.nodeMenu.addConditionHint">An equation this node holds at every instant</small></span><b>›</b></button>
             <button id="nodeContextToggle" type="button"><i class="primitiveIcon">⏻</i><span><strong id="nodeContextToggleLabel" data-i18n="canvas.nodeMenu.nodeContextToggleLabel">Disable node</strong><small data-i18n="canvas.nodeMenu.keepItSavedDrop">Keep it saved, drop it from the engine</small></span><b>›</b></button>
             <button id="nodeContextAddToGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong data-i18n="canvas.nodeMenu.addToRelationshipGroup">Add to relationship group</strong><small data-i18n="canvas.nodeMenu.joinTheGroupCurrently">Join the group currently open for editing</small></span><b>›</b></button>
             <button id="nodeContextDetachFromGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong data-i18n="canvas.nodeMenu.detachFromRelationshipGroup">Detach from relationship group</strong><small data-i18n="canvas.nodeMenu.itsRelationshipsToThe">Its relationships to the group stay, as ordinary ones</small></span><b>›</b></button>
@@ -2093,12 +2110,19 @@
             <span class="contextKicker" data-i18n="canvas.add.relationship">Relationship</span>
             <button id="edgeContextAddWaypoint" type="button"><i class="primitiveIcon edgeIcon">✛</i><span><strong data-i18n="canvas.edgeMenu.addWaypointHere">Add waypoint here</strong><small data-i18n="canvas.edgeMenu.routeTheRelationshipAround">Route the relationship around this point</small></span><b>›</b></button>
             <button id="edgeContextDirection" type="button"><i class="primitiveIcon edgeIcon" id="edgeContextDirectionIcon">⇄</i><span><strong id="edgeContextDirectionLabel" data-i18n="canvas.edgeMenu.edgeContextDirectionLabel">Make it act both ways</strong><small id="edgeContextDirectionHint" data-i18n="canvas.edgeMenu.edgeContextDirectionHint">The other end gets the same term, negated</small></span><b>›</b></button>
+            <button id="edgeContextAddCondition" type="button"><i class="primitiveIcon edgeIcon">=</i><span><strong data-i18n="canvas.edgeMenu.addCondition">Add a condition…</strong><small data-i18n="canvas.edgeMenu.addConditionHint">An equation this relationship holds at every instant, such as a rod's length</small></span><b>›</b></button>
             <button id="edgeContextToggle" type="button"><i class="primitiveIcon edgeIcon">⏻</i><span><strong id="edgeContextToggleLabel" data-i18n="canvas.edgeMenu.edgeContextToggleLabel">Disable relationship</strong><small data-i18n="canvas.nodeMenu.keepItSavedDrop">Keep it saved, drop it from the engine</small></span><b>›</b></button>
             <button id="edgeContextStoreAsArray" type="button" hidden><i class="primitiveIcon edgeIcon">▦</i><span><strong data-i18n="canvas.edgeMenu.storeAsArray">Store as one array</strong><small data-i18n="canvas.edgeMenu.storeAsArrayHint">Every relationship like this one, written once for all its pairs of nodes</small></span><b>›</b></button>
             <button id="edgeContextStoreAsSeparate" type="button" hidden><i class="primitiveIcon edgeIcon">▤</i><span><strong data-i18n="canvas.edgeMenu.storeAsSeparate">Store as separate relationships</strong><small data-i18n="canvas.edgeMenu.storeAsSeparateHint">Each pair of nodes its own relationship again, as older versions read them</small></span><b>›</b></button>
             <button id="edgeContextOpenGroup" type="button" hidden><i class="primitiveIcon edgeIcon">⬡</i><span><strong data-i18n="canvas.edgeMenu.openRelationshipGroup">Open relationship group</strong><small data-i18n="canvas.edgeMenu.detachAMemberFrom">Detach a member from its own row in the editor</small></span><b>›</b></button>
             <hr>
             <button id="edgeContextDelete" type="button"><i class="primitiveIcon dangerIcon">✕</i><span><strong data-i18n="canvas.edgeMenu.deleteRelationship">Delete relationship</strong></span><b>›</b></button>
+        </div>
+
+        <!-- Add › Condition… with nothing (or several) selected: which node or relationship holds it. -->
+        <div id="conditionOwnerChooser" class="contextCard addPalette hidden">
+            <span class="contextKicker" data-i18n="canvas.conditionOwner.title">Add a condition on…</span>
+            <div id="conditionOwnerList" class="conditionOwnerList"></div>
         </div>
 
         <div id="waypointContextMenu" class="contextCard addPalette hidden">

@@ -238,7 +238,7 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
                 units.stateUnits[stateId] = text(state, "unit");
                 units.stateNodes[stateId] = id(node, "id");
                 if (text(state, "kind") == "update") units.updateStates.insert(stateId);
-                if (text(state, "kind") == "algebraic") units.algebraicStates.insert(stateId);
+                if (text(state, "kind") == "algebraic" || text(state, "kind") == "found") units.algebraicStates.insert(stateId);
             }
         }
     });

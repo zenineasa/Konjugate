@@ -150,6 +150,8 @@
     "assistant.elsewhere.arrayResets.where": "배열의 카드 › 개별 관계로 다시 저장, 그다음 각 관계의 카드 › 방정식 › 리셋",
     "assistant.elsewhere.componentBlock.what": "라이브러리에 있는 컴포넌트로서의 모델 이름과 설명",
     "assistant.elsewhere.componentBlock.where": "포트 › 내 라이브러리에 저장의 이름 및 설명",
+    "assistant.elsewhere.conditions.what": "조건, 매 순간 성립하는 방정식",
+    "assistant.elsewhere.conditions.where": "노드 또는 관계의 카드 › 방정식 › 매 순간 성립 › ＋ 조건, 또는 상단 바의 조건 목록",
     "assistant.elsewhere.displaySymbol.what": "기호의 조판 방식",
     "assistant.elsewhere.displaySymbol.where": "카드의 파라미터 탭에 있는 파라미터 행 › 표시 방식(상태는 항상 기호로 표시됩니다)",
     "assistant.elsewhere.documents.what": "어시스턴트에 문서를 지정하거나 문서를 보낼 수 있는 곳을 바꾸기",

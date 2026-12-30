@@ -2,6 +2,7 @@
 
 #include "executionPlan.hpp"
 #include "instantSystem.hpp"
+#include "conditionPlan.hpp"
 #include "fittedParts.hpp"
 #include <cstdio>
 #include "computeClock.hpp"
@@ -1820,7 +1821,10 @@ EntityId bidirectionalOtherStateId(const boost::property_tree::ptree& edge, cons
 struct StateKinds {
     std::unordered_set<EntityId> explicitUpdates;
     // The states whose `kind` is "algebraic" (docs/proposals/algebraicConstraints.md): every part reaching one is summed into its residual.
+    // A found state (kind "found", Conditions and found states) is an unknown too, here, and in `found`: no part reaches it, and the
+    // conditions are kept on it (conditionPlan.hpp).
     std::unordered_set<EntityId> algebraic;
+    std::unordered_set<EntityId> found;
     bool legacy = true;
 };
 
@@ -1833,6 +1837,10 @@ void noteStateKinds(StateKinds& kinds, const boost::property_tree::ptree& node) 
         kinds.legacy = false;
         if (kind == "update") kinds.explicitUpdates.insert(idValue(stateItem.second, "id"));
         if (kind == "algebraic") kinds.algebraic.insert(idValue(stateItem.second, "id"));
+        if (kind == "found") {
+            kinds.algebraic.insert(idValue(stateItem.second, "id"));
+            kinds.found.insert(idValue(stateItem.second, "id"));
+        }
     }
 }
 
@@ -2864,6 +2872,8 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
     // known once the node's own states are; whether the document is legacy (no state says its kind), which every node's settling
     // depends on, is applied to them all after the pass.
     StateKinds stateKinds;
+    // The conditions of the enabled nodes and relationships (conditionPlan.hpp), kept on found states once every part is compiled.
+    std::vector<PendingCondition> pendingConditions;
     const auto subsystemUpdates = readSubsystemUpdates(core);
     std::unordered_map<EntityId, std::shared_ptr<const ParameterSchedule>> storedSchedules;
     ExecutionPlan plan;
@@ -2916,6 +2926,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             disabledNodeIds.insert(rawNodeId);
             return;
         }
+        noteConditions(pendingConditions, node, false);
         NodeExecutionPlan compiledNode;
         compiledNode.nodeId = rawNodeId;
         compiledNode.substeps = node.get<std::size_t>("numerics.substepsPerGlobalStep", 1);
@@ -3330,6 +3341,8 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             disabledNodeIds.contains(idValue(edge, "target.nodeId"))) {
             return;
         }
+        // Its conditions (docs/proposals/algebraicConstraints.md, Conditions and found states), kept on found states once every part is.
+        noteConditions(pendingConditions, edge, true);
         // The relationship's resets (docs/proposals/resetAtEvent.md, stage 3): each sets a Rate state of one of its ends, reading both ends'
         // states, the relationship's parameters and the time from the plan's whole state vector. A relationship with resets and no equation
         // (a collision) adds no term.
@@ -3409,6 +3422,8 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             }
             if (relationshipResetsOnly(edge)) return;
         }
+        // A relationship that only holds (a rigid rod): its conditions, and no term.
+        if (relationshipHoldsOnly(edge)) return;
         const auto implementationKind = value(edge, "implementation.kind");
         // An algebraic relationship (equationModel.outputs): compiled apart from the nodes' tasks, as it
         // is evaluated for the whole plan at each synchronization instant.
@@ -3512,7 +3527,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
     source.forEachRelationshipArray([&](const boost::property_tree::ptree& arrayRecord) {
         plan.relationshipArrays.push_back({idValue(arrayRecord, "id"), arrayRecord.get<std::string>("name", arrayRecord.get<std::string>("id", "?"))});
         const auto definition = arrayRecord.get_child_optional("definition");
-        if (!definition || !relationshipResetsOnly(*definition)) compileOnce = false;
+        if (!definition || !relationshipResetsOnly(*definition) || hasConditions(*definition)) compileOnce = false;
     });
     compileOnce = compileOnce && !plan.relationshipArrays.empty();
     bool compiledOnce = false;
@@ -3772,12 +3787,41 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
     refuseTermsOnEventNodeStates(plan);
     // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2): nothing may set one, and the instant system that finds them is
     // compiled with every part known, with the nodes with events' outputs it holds. A model without one is left exactly as it was.
-    if (!stateKinds.algebraic.empty()) {
+    if (!stateKinds.algebraic.empty() || !pendingConditions.empty()) {
         for (const auto stateId : stateKinds.algebraic) {
             const auto found = plan.stateIndexes.find(stateId);
             if (found != plan.stateIndexes.end()) plan.constraintStates.push_back(found->second);
         }
         std::sort(plan.constraintStates.begin(), plan.constraintStates.end());
+        // Found states and conditions (conditionPlan.hpp): checked by owner, each condition's residual kept on a found state. A model with
+        // neither keeps the plan it had.
+        if (!stateKinds.found.empty() || !pendingConditions.empty()) {
+            planConditions(plan, pendingConditions, stateKinds.found, [&](const PendingCondition& condition, const NodeExecutionPlan& home, EntityId homeStateId) {
+                std::unordered_map<EntityId, std::size_t> localStateIndexes;
+                for (std::size_t index = 0; index < home.stateIds.size(); ++index) localStateIndexes[home.stateIds[index]] = index;
+                ContributionTask task;
+                task.sourceId = condition.id;
+                task.outputStateId = homeStateId;
+                task.outputStateIndex = localStateIndexes.at(homeStateId);
+                // A node's condition reads its own states, whose bindings may leave the node unsaid; read in the home node's own terms when
+                // the state is the home node's, else from the whole state vector, as a relationship's term reads its other end.
+                boost::property_tree::ptree bindings;
+                if (const auto said = condition.tree.get_child_optional("bindings")) bindings = *said;
+                for (auto& item : bindings) {
+                    const auto kind = value(item.second, "kind");
+                    if (kind != "parameter" && kind != "time" && value(item.second, "nodeId").empty()) item.second.put("nodeId", condition.ownerId);
+                }
+                task.bindings = compileBindings(bindings, home.nodeId, false, plan.stateIndexes, localStateIndexes, "symbol");
+                for (const auto& parameterItem : condition.ownerParameters) task.parameters.push_back(compileParameter(parameterItem.second, sharedParameters, storedSchedules));
+                if (const auto parameters = condition.tree.get_child_optional("parameters")) {
+                    for (const auto& parameterItem : *parameters) task.parameters.push_back(compileParameter(parameterItem.second, sharedParameters, storedSchedules));
+                }
+                task.expression = compileExpression(conditionResidualTree(condition.tree));
+                bindTask(task);
+                task.program = expressionProgram(task.expression);
+                return task;
+            });
+        }
         refuseSettersOfConstraintStates(plan);
         plan.instantSystem = compileInstantSystem(plan);
         if (plan.instantSystem) {

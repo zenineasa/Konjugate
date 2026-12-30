@@ -176,7 +176,11 @@ import {
 import { endNode, membersMade, modelRelationships, resetMembersMade } from '../modelRelationships.mjs';
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
-import { algebraicBlocks, markAlgebraicStates } from '../algebraicStates.mjs';
+import { algebraicBlocks, balanceReads, markAlgebraicStates } from '../algebraicStates.mjs';
+import {
+    conditionGroups, conditionStateReads, conditionsOf, nodeConditionParameters, refreshNodeConditions, hasConditions, isFoundState, isInstantState, nodeConditionCandidates, nodeConditionFromFields, readConditionSide,
+    relationshipConditionCandidates, relationshipConditionFromFields, relationshipHoldsOnly
+} from '../conditions.mjs';
 import { constraintUnitIssues } from '../constraintUnits.mjs';
 import { withConstraintStiffness } from '../constraintsStiffness.mjs';
 import { elsewhereTopic } from '../assistantCoverage.mjs';
@@ -647,10 +651,19 @@ function hydrateProjectDocument(document) {
     (document.runConfigurations ?? []).forEach((configuration) => {
         registerId(configuration.id, 'Every run configuration must have a unique positive integer id.');
     });
+    // Conditions (docs/proposals/algebraicConstraints.md, Conditions and found states) and their parameters: an id made later is past them.
+    for (const owner of [...document.nodes, ...document.edges]) {
+        for (const condition of conditionsOf(owner)) {
+            for (const id of [condition.id, ...(condition.parameters ?? []).map((parameter) => parameter.id)]) {
+                if (validModelEntityId(id)) nextModelEntityId = Math.max(nextModelEntityId, id + 1);
+            }
+        }
+    }
 
     const linkedParameters = [
         ...document.edges.flatMap((edge) => edge.parameters ?? []),
         ...document.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? [])),
+        ...document.nodes.flatMap((node) => nodeConditionParameters(node)),
         ...document.nodes.flatMap((node) => nodeProviderParameterBindings(node).map((binding) => ({ ...binding, name: binding.key }))),
         // A relationship array's definition links its members (docs/relationshipArrays.md).
         ...relationshipArrays.flatMap((record) => record.definition.parameters ?? [])
@@ -1703,7 +1716,7 @@ function createNodeLabel(definition, geometry) {
 
     const stateRows = definition.states.map((state) => `
         <div>
-            <dt>${state.kind === 'algebraic' ? `<span class="stateKindMark" title="${escapeHtml(t('canvas.label.algebraicState'))}">0 =</span>` : ''}${escapeHtml(state.label)}</dt>
+            <dt>${state.kind === 'algebraic' ? `<span class="stateKindMark" title="${escapeHtml(t('canvas.label.algebraicState'))}">0 =</span>` : ''}${escapeHtml(state.label)}${state.kind === 'found' ? ` <span class="stateFoundMark" title="${escapeHtml(t('canvas.label.foundStateTitle'))}">${escapeHtml(t('canvas.label.foundState'))}</span>` : ''}</dt>
             <dd class="${escapeHtml(state.className ?? '')}" title="${escapeHtml(state.exactValue ?? state.value)}">${escapeHtml(state.value)}</dd>
         </div>
     `).join('');
@@ -4069,6 +4082,7 @@ function applyNodeModel(node, snapshot) {
     if (!snapshot.shortName) delete definition.shortName;
     if (snapshot.updatesLimit === undefined) delete definition.updatesLimit;
     if (!snapshot.resets?.length) delete definition.resets;
+    if (!snapshot.conditions?.length) delete definition.conditions;
     definition.appearanceParts = snapshot.appearanceParts?.length ? definition.appearanceParts : null;
     snapshot.bindings.forEach((binding) => {
         const edge = ownRelationshipById(binding.id);
@@ -4111,6 +4125,8 @@ function changeNodeModel(node, mutate, describe = null) {
     const before = captureNodeModel(node);
     const after = structuredClone(before);
     mutate(after);
+    // A renamed state or condition parameter: the node's conditions read it by its new name (src/conditions.mjs).
+    refreshNodeConditions(after);
     const symbols = after.states.map((state) => state.symbol);
     if (symbols.some((symbol) => !modelSymbolPattern.test(symbol)) || new Set(symbols).size !== symbols.length) {
         const invalidSymbol = after.states.find((state) => !modelSymbolPattern.test(state.symbol));
@@ -4200,6 +4216,8 @@ function termLatex(entry, equations) {
 const symbolLatex = (symbol) => `\\mathrm{${String(symbol).replace(/[^A-Za-z0-9]/g, '')}}`;
 // An algebraic state's line reads 0 = its parts: it is found at every instant so that they sum to zero (docs/proposals/algebraicConstraints.md).
 const stateKindLatex = (kind, symbol) => (kind === 'algebraic' ? '0=' : kind === 'update' ? `${symbolLatex(symbol)}=` : `\\frac{d\\,${symbolLatex(symbol)}}{dt}=`);
+// The left side as markup: a found state's is the word, since it has no equation (Conditions and found states).
+const stateKindMarkup = (kind, symbol) => (kind === 'found' ? `<span class="stateKindWord">${escapeHtml(t('cards.node.kind.foundWord'))}</span>` : latexMarkup(stateKindLatex(kind, symbol)));
 
 // ---- A node's Equations tab (docs/proposals/unifiedEntityEditors.md): one line per state, its equation assembled from every
 // part that reaches it -- the node's own part typed straight in, every other part a chip in this node's names that opens the
@@ -4222,7 +4240,7 @@ function ownParts(definition, state, equations) {
 
 // The line a state reads as, closed: its name, symbol, start value and unit.
 function stateSummaryText(state) {
-    return t(state.kind === 'algebraic' ? 'cards.node.state.summaryAlgebraic' : 'cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
+    return t(state.kind === 'algebraic' ? 'cards.node.state.summaryAlgebraic' : state.kind === 'found' ? 'cards.node.state.summaryFound' : 'cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
 }
 const formatNumber = (value) => (Number.isFinite(Number(value)) ? formatExactNumber(Number(value)) : String(value));
 
@@ -4235,11 +4253,11 @@ function stateOrderControl(node, state, equations) {
     const element = document.createElement('span');
     element.className = 'stateOrder';
     const valueCaption = settles ? t('cards.node.kind.valueWithin') : t('cards.node.kind.valueAfter');
-    const kindTitle = kind === 'algebraic' ? t('cards.node.kind.algebraicTitle')
+    const kindTitle = kind === 'algebraic' ? t('cards.node.kind.algebraicTitle') : kind === 'found' ? t('cards.node.kind.foundTitle')
         : kind === 'update' ? t('cards.node.kind.updateTitle', { settles: settles ? 'yes' : 'no' }) : t('cards.node.kind.rateTitle');
     element.innerHTML = `
         <button type="button" class="stateKind" data-kind="${kind}" aria-expanded="false" title="${escapeHtml(kindTitle)}">
-            <span class="stateKindMath">${latexMarkup(stateKindLatex(kind, state.symbol))}</span><span class="stateKindCaret" aria-hidden="true">▾</span>
+            <span class="stateKindMath">${stateKindMarkup(kind, state.symbol)}</span><span class="stateKindCaret" aria-hidden="true">▾</span>
         </button>
         <div class="kindChooser" role="radiogroup" aria-label="${escapeHtml(t('cards.node.kind.chooserLabel', { symbol: state.symbol }))}" hidden>
             <button type="button" class="kindOption" role="radio" data-kind="update" aria-checked="${kind === 'update'}">
@@ -4248,8 +4266,11 @@ function stateOrderControl(node, state, equations) {
             <button type="button" class="kindOption" role="radio" data-kind="rate" aria-checked="${kind === 'rate'}">
                 <span class="kindOptionMath">${latexMarkup(stateKindLatex('rate', state.symbol))}</span><small>${escapeHtml(t('cards.node.kind.howFast'))}</small>
             </button>
+            <button type="button" class="kindOption" role="radio" data-kind="found" aria-checked="${kind === 'found'}">
+                <span class="kindOptionMath">${stateKindMarkup('found', state.symbol)}</span><small>${escapeHtml(t('cards.node.kind.byConditions'))}</small>
+            </button>
             <button type="button" class="kindOption" role="radio" data-kind="algebraic" aria-checked="${kind === 'algebraic'}">
-                <span class="kindOptionMath">${latexMarkup(stateKindLatex('algebraic', state.symbol))}</span><small>${escapeHtml(t('cards.node.kind.found'))}</small>
+                <span class="kindOptionMath">${latexMarkup(`${stateKindLatex('algebraic', state.symbol)}\\sum`)}</span><small>${escapeHtml(t('cards.node.kind.sumZero'))}</small>
             </button>
             <button type="button" class="kindOption" role="radio" aria-checked="false" disabled data-unavailable title="${escapeHtml(t('cards.node.kind.notYet'))}">
                 <span class="kindOptionMath">${latexMarkup(`\\frac{d^2${symbolLatex(state.symbol)}}{dt^2}=`)}</span><small>${escapeHtml(t('cards.node.kind.later'))}</small>
@@ -4549,8 +4570,17 @@ function renderNodeParameters(node) {
         renderSourceTermParameters(node, reset, $('.termParameters', group), error);
         container.appendChild(group);
     }
-    if (container.querySelector('.resetParameterGroup')) container.querySelector(':scope > .emptyEditorState')?.remove();
-    showParameterCount($('#nodeParameterCount'), [...definition.sourceTerms, ...(definition.resets ?? [])].flatMap((term) => term.parameters ?? []));
+    // Each condition's parameters (docs/proposals/algebraicConstraints.md, Conditions and found states): the node's own, as its parts' are.
+    for (const condition of conditionsOf(definition).filter((candidate) => (candidate.parameters ?? []).length)) {
+        const group = document.createElement('div');
+        group.className = 'ownParameterGroup conditionParameterGroup';
+        group.dataset.conditionId = String(condition.id);
+        group.innerHTML = `<h3><span>${escapeHtml(t('cards.conditions.parameters', { condition: condition.name || t('cards.conditions.unnamed') }))}</span></h3><div class="termParameters"></div>`;
+        renderSourceTermParameters(node, condition, $('.termParameters', group), error);
+        container.appendChild(group);
+    }
+    if (container.querySelector('.resetParameterGroup, .conditionParameterGroup')) container.querySelector(':scope > .emptyEditorState')?.remove();
+    showParameterCount($('#nodeParameterCount'), [...definition.sourceTerms, ...(definition.resets ?? []), ...conditionsOf(definition)].flatMap((term) => term.parameters ?? []));
 }
 
 // Whether an installed plugin offers a provider a node's own part can be written with (decision 3: the one kind of program a
@@ -4623,8 +4653,18 @@ function renderStateLine(node, state, index, equations, names) {
     const equation = document.createElement('div');
     equation.className = 'stateEquation';
     const lateLine = lateReadsLine(equations, state);
+    const kind = equations.kinds.get(Number(state.id))?.kind ?? 'rate';
     if (setBy.length) {
         setBy.forEach((entry) => equation.appendChild(setByProgramLine(entry, node)));
+    } else if (kind === 'found') {
+        // A found state has no equation of its own (Conditions and found states): its left side, then the conditions that find it, and any
+        // part that reaches it all the same (which the model check refuses: parts belong in a balance).
+        equation.classList.add('foundEquation');
+        equation.appendChild(stateOrderControl(node, state, equations));
+        equation.appendChild(foundByLine(node, state, conditionContext(equations)));
+        appendParts(equation, reaching.map((entry) => partChip(entry, node, equations, names, { stateId: state.id })), { leading: true });
+        card.append(equation, ...(stateHasResets(definition, state.id) ? [resetLines(node, state, equations)] : []), ...(lateLine ? [lateLine] : []));
+        return card;
     } else {
         const help = document.createElement('div');
         help.className = 'ownPartHelp';
@@ -5096,6 +5136,609 @@ function addReset(node, state) {
     field?.focus();
 }
 
+// ---- Conditions and found states (docs/proposals/algebraicConstraints.md, Conditions and found states) -----------------------------
+// A condition is an equation, left = right, holding at every instant, owned by a node or a relationship; a found state has no equation of its
+// own, and the conditions around it pick its value. Both cards' Equations tabs list a "Holds at every instant" group with its own
+// "+ Condition", whose form says before anything is added whether the counts will balance; the top bar's Conditions lists them all, grouped
+// by what is solved together; the canvas offers "Add a condition…" on a node's or relationship's menu and Add › Condition….
+
+// The model's conditions and found states as the editor reads them: the canvas's nodes and relationships, and their groups (src/conditions.mjs).
+function conditionContext(equations = stateEquationContext()) {
+    return { equations, groups: conditionGroups(equations.nodes, equations.edges, balanceReads(equations.nodes, equations.edges)), names: shortNames(equations.nodes) };
+}
+
+const conditionOwnerDefinition = (ownerKind, ownerId) => (ownerKind === 'node' ? nodeById(ownerId) : ownRelationshipById(ownerId));
+const conditionOwnerTitle = (ownerKind, ownerId) => conditionOwnerDefinition(ownerKind, ownerId)?.title ?? '';
+const conditionOf = (ownerKind, ownerId, conditionId) => conditionsOf(conditionOwnerDefinition(ownerKind, ownerId)).find((condition) => condition.id === conditionId) ?? null;
+// "Coupler rod · length": a condition by its owner and its own name, as rows and lists say it.
+function conditionTitle(entry) {
+    const condition = conditionOf(entry.ownerKind, entry.ownerId, entry.conditionId);
+    return `${conditionOwnerTitle(entry.ownerKind, entry.ownerId)} · ${condition?.name || t('cards.conditions.unnamed')}`;
+}
+
+// A found or balance state by its node and its name ("Pin C · X position"), or its name alone on its own node's card.
+function instantStateName(stateId, equations, ownNodeId = null) {
+    for (const node of equations.nodes) {
+        const state = (node.states ?? []).find((candidate) => Number(candidate.id) === Number(stateId));
+        if (state) return node.id === ownNodeId ? state.label || state.symbol : `${node.title} · ${state.label || state.symbol}`;
+    }
+    return '';
+}
+
+// The conditions that read a found state directly, else those solved with it: what "found by N conditions" lists.
+function conditionsFinding(stateId, context) {
+    const group = context.groups.find((candidate) => candidate.found.includes(Number(stateId)));
+    if (!group) return [];
+    const direct = group.conditions.filter((entry) => conditionStateReads(conditionOf(entry.ownerKind, entry.ownerId, entry.conditionId)).includes(Number(stateId)));
+    return direct.length ? direct : group.conditions;
+}
+
+// A group's count, as its line says it: "2 found · 2 held ✓", or what to do when they do not balance.
+function conditionGroupCount(group) {
+    const values = { found: group.found.length, held: group.conditions.length };
+    if (group.matched) return { text: t('cards.conditions.count.balanced', values), balanced: true };
+    return { text: t(group.extra > 0 ? 'cards.conditions.count.tooMany' : 'cards.conditions.count.tooFew', values), balanced: false };
+}
+
+// The group shown on the canvas: its nodes selected, the relationships owning its conditions marked.
+function highlightConditionGroup(group) {
+    showRingOnCanvas({ states: [...group.found, ...group.balances], links: group.edgeIds.map((edgeId) => ({ edgeId })) }, {
+        status: (nodes, relationships) => t('cards.conditions.highlightShown', { found: group.found.length, conditions: group.conditions.length, nodes, relationships })
+    });
+}
+
+// Opens a condition's owner at its row in its card's "Holds at every instant".
+function openConditionOwner(ownerKind, ownerId, conditionId = null) {
+    if (ownerKind === 'node') {
+        const target = nodeObjects.get(ownerId);
+        if (!target) return;
+        if (!target.visible) enterSubsystem(target.userData.definition.subsystemId ?? null);
+        selectNode(target);
+        openNodeEditor(target.userData.definition, undefined, undefined, { tab: 'equations' });
+    } else {
+        const definition = ownRelationshipById(ownerId);
+        if (!definition) return;
+        openRelationshipEditor(definition, undefined, undefined, { tab: 'equations' });
+    }
+    const row = conditionId === null ? null : document.querySelector(`.conditionGroup .conditionLine[data-condition-id="${conditionId}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: 'nearest' });
+    row.classList.remove('conditionReached');
+    void row.offsetWidth;
+    row.classList.add('conditionReached');
+}
+
+// Under a found state's line: "found by 2 conditions ›", which lists them, each opening its owner, with the group's count and Highlight.
+function foundByLine(node, state, context) {
+    const finding = conditionsFinding(state.id, context);
+    const group = context.groups.find((candidate) => candidate.found.includes(Number(state.id)));
+    const wrapper = document.createElement('span');
+    wrapper.className = 'foundBy';
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'foundByLink';
+    link.dataset.navigation = '';
+    link.textContent = t('cards.node.foundBy', { count: finding.length });
+    link.title = t('cards.node.foundByTitle');
+    link.setAttribute('aria-expanded', 'false');
+    const list = document.createElement('div');
+    list.className = 'foundByList';
+    list.hidden = true;
+    for (const entry of finding) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'foundByCondition';
+        row.dataset.navigation = '';
+        row.textContent = `${conditionTitle(entry)} ›`;
+        row.addEventListener('click', () => openConditionOwner(entry.ownerKind, entry.ownerId, entry.conditionId));
+        list.appendChild(row);
+    }
+    if (group) {
+        const count = conditionGroupCount(group);
+        const status = document.createElement('span');
+        status.className = `conditionCount${count.balanced ? ' balanced' : ' unbalanced'}`;
+        status.textContent = count.text;
+        const highlight = document.createElement('button');
+        highlight.type = 'button';
+        highlight.className = 'conditionHighlight';
+        highlight.dataset.navigation = '';
+        highlight.textContent = t('cards.conditions.highlight');
+        highlight.title = t('cards.conditions.highlightTitle');
+        highlight.addEventListener('click', () => highlightConditionGroup(group));
+        list.append(status, highlight);
+    }
+    link.addEventListener('click', () => {
+        list.hidden = !list.hidden;
+        link.setAttribute('aria-expanded', String(!list.hidden));
+    });
+    wrapper.append(link, list);
+    return wrapper;
+}
+
+// ---- A condition's row: its name, then left = right in the same equation fields as every other equation, what it moves, and its issue.
+// `owner`: { kind: 'node', node } or { kind: 'relationship', definition }. A relationship's condition is shown in the reader's names
+// (x_B for the source's x), as its equation and resets are, and stored in stored names (sourceX).
+function conditionSides(owner, condition, context) {
+    if (owner.kind === 'node') return { candidates: nodeConditionCandidates(owner.node.userData.definition, condition), shown: (latex) => latex ?? '', stored: (latex) => latex ?? '' };
+    const definition = owner.definition;
+    const candidates = relationshipConditionCandidates(definition, context.equations.nodes, condition);
+    return {
+        candidates,
+        shown: (latex) => relationshipLatexInReaderNames(latex ?? '', candidates, definition, context.equations.nodes, null, context.names, definition.parameters),
+        stored: (latex) => readerLatexToStored(latex ?? '', candidates, definition, context.equations.nodes, null, context.names, definition.parameters)
+    };
+}
+
+// What a condition's row says is wrong with it, or null: a side that cannot be read, or nothing found it can move.
+function conditionIssue(condition, sides, foundIds) {
+    const left = readConditionSide(sides.stored(condition.left?.latex), sides.candidates);
+    const right = readConditionSide(sides.stored(condition.right?.latex), sides.candidates);
+    if (!String(condition.left?.latex ?? '').trim() || !String(condition.right?.latex ?? '').trim()) return t('cards.conditions.issue.empty');
+    if (!left.valid) return left.problems?.[0]?.message || t('cards.conditions.issue.unreadable');
+    if (!right.valid) return right.problems?.[0]?.message || t('cards.conditions.issue.unreadable');
+    if (!conditionStateReads(condition).some((stateId) => foundIds.has(stateId))) return t('cards.conditions.movesNothing');
+    return null;
+}
+
+function conditionLine(owner, condition, context) {
+    const ownerTitle = owner.kind === 'node' ? owner.node.userData.definition.title : owner.definition.title;
+    const name = condition.name || t('cards.conditions.unnamed');
+    const line = document.createElement('div');
+    line.className = 'conditionLine';
+    line.dataset.conditionId = String(condition.id);
+    line.innerHTML = /* i18n-ignore: every word in it is from t() */ `
+        <div class="conditionHead">
+            <input class="conditionName" autocomplete="off" aria-label="${escapeHtml(t('cards.conditions.nameLabel'))}" placeholder="${escapeHtml(t('cards.conditions.namePlaceholder'))}">
+            <button type="button" class="conditionRemove" title="${escapeHtml(t('cards.conditions.remove', { condition: name }))}">×</button>
+        </div>
+        <div class="conditionMath">
+            <math-field class="conditionLeft equationMathField" aria-label="${escapeHtml(t('cards.conditions.leftLabel', { condition: name }))}"></math-field>
+            <span class="conditionEquals">=</span>
+            <math-field class="conditionRight equationMathField" aria-label="${escapeHtml(t('cards.conditions.rightLabel', { condition: name }))}"></math-field>
+        </div>
+        <div class="conditionMoves"></div>
+        <div class="conditionIssue" role="status"></div>`;
+    const sides = conditionSides(owner, condition, context);
+    const nameField = $('.conditionName', line);
+    const leftField = $('.conditionLeft', line);
+    const rightField = $('.conditionRight', line);
+    nameField.value = condition.name ?? '';
+    leftField.value = sides.shown(condition.left?.latex);
+    rightField.value = sides.shown(condition.right?.latex);
+    const found = new Set(context.equations.nodes.flatMap((node) => (node.states ?? []).filter(isFoundState).map((state) => Number(state.id))));
+    const moved = conditionStateReads(condition).filter((stateId) => found.has(stateId));
+    const ownNodeId = owner.kind === 'node' ? owner.node.userData.id : null;
+    $('.conditionMoves', line).textContent = moved.length ? t('cards.conditions.moves', { states: shownNames(moved.map((stateId) => instantStateName(stateId, context.equations, ownNodeId))) }) : '';
+    const issue = conditionIssue(condition, sides, found);
+    $('.conditionIssue', line).textContent = issue ?? '';
+    line.classList.toggle('invalid', Boolean(issue));
+    if (activeResult) {
+        for (const field of [leftField, rightField]) field.setAttribute('read-only', '');
+        nameField.disabled = true;
+        $('.conditionRemove', line).disabled = true;
+    }
+    // Only while this row is the one its open card shows: a field left behind by an undo, which closes the card, commits nothing.
+    const current = () => line.isConnected && (owner.kind === 'node'
+        ? selectedNode === owner.node && !$('#nodeEditor').classList.contains('hidden')
+        : selectedRelationship?.id === owner.definition.id && !$('#edgeEditor').classList.contains('hidden'));
+    const commit = (typed) => {
+        if (!current() || activeResult) return;
+        const fields = {
+            name: typed.name ?? condition.name ?? '',
+            left: typed.left === undefined ? condition.left?.latex ?? '' : sides.stored(typed.left),
+            right: typed.right === undefined ? condition.right?.latex ?? '' : sides.stored(typed.right)
+        };
+        // A field says it changed twice for one edit: what changes nothing is no step to undo.
+        if (fields.name === (condition.name ?? '') && fields.left === (condition.left?.latex ?? '') && fields.right === (condition.right?.latex ?? '')) return;
+        changeCondition(owner, condition.id, fields, t('cards.conditions.undo.changed', { owner: ownerTitle, condition: fields.name || name }));
+    };
+    nameField.addEventListener('change', () => commit({ name: nameField.value.trim() }));
+    leftField.addEventListener('change', () => {
+        const left = leftField.value;
+        afterMathFieldKeystroke(() => commit({ left }));
+    });
+    rightField.addEventListener('change', () => {
+        const right = rightField.value;
+        afterMathFieldKeystroke(() => commit({ right }));
+    });
+    $('.conditionRemove', line).addEventListener('click', () => removeCondition(owner, condition.id, t('cards.conditions.undo.removed', { owner: ownerTitle, condition: name })));
+    return line;
+}
+
+// A condition's name and two sides as typed (stored names), read and kept as one undoable step; a name typed that its owner does not have
+// becomes a parameter (a node's condition's own, a relationship's).
+function changeCondition(owner, conditionId, fields, describe) {
+    if (owner.kind === 'node') {
+        changeNodeModel(owner.node, (snapshot) => {
+            const index = conditionsOf(snapshot).findIndex((candidate) => candidate.id === conditionId);
+            if (index >= 0) snapshot.conditions[index] = nodeConditionFromFields(snapshot, snapshot.conditions[index], { ...fields, newId: allocateModelEntityId });
+        }, describe);
+        return;
+    }
+    const nodes = stateEquationContext().nodes;
+    changeEdgeModel(owner.definition, (snapshot) => {
+        const index = conditionsOf(snapshot).findIndex((candidate) => candidate.id === conditionId);
+        if (index < 0) return;
+        const read = relationshipConditionFromFields(snapshot, nodes, snapshot.conditions[index], { ...fields, newId: allocateModelEntityId });
+        snapshot.conditions[index] = read.condition;
+        snapshot.parameters = read.parameters;
+    }, describe);
+}
+
+function removeCondition(owner, conditionId, describe) {
+    if (activeResult) return;
+    const without = (snapshot) => {
+        snapshot.conditions = conditionsOf(snapshot).filter((candidate) => candidate.id !== conditionId);
+        if (!snapshot.conditions.length) delete snapshot.conditions;
+    };
+    if (owner.kind === 'node') changeNodeModel(owner.node, without, describe);
+    else changeEdgeModel(owner.definition, without, describe);
+}
+
+// ---- The "Holds at every instant" group on a node's or relationship's Equations tab ----------------------------------------------------
+// Which conditions it has, one row each, "+ Condition" opening the form; a node with none says so, and who holds its found states.
+const openConditionForms = new Set();
+function renderConditionGroup(container, owner) {
+    if (!container) return;
+    container.replaceChildren();
+    const context = conditionContext();
+    const definition = owner.kind === 'node' ? owner.node.userData.definition : owner.definition;
+    const key = `${owner.kind}:${definition.id}`;
+    const heading = document.createElement('h3');
+    heading.className = 'equationGroupHeading';
+    const title = document.createElement('span');
+    title.textContent = t('cards.conditions.heading');
+    heading.appendChild(title);
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'addLinkButton groupAddButton addCondition';
+    add.textContent = t('cards.conditions.add');
+    add.title = t('cards.conditions.addTitle', { owner: definition.title });
+    add.disabled = Boolean(activeResult);
+    add.addEventListener('click', () => {
+        openConditionForms.add(key);
+        renderConditionGroup(container, owner);
+        $('.conditionForm .conditionFormName', container)?.focus();
+    });
+    heading.appendChild(add);
+    container.appendChild(heading);
+    const conditions = conditionsOf(definition);
+    for (const condition of conditions) container.appendChild(conditionLine(owner, condition, context));
+    if (!conditions.length) {
+        const none = document.createElement('p');
+        none.className = 'builderHint conditionNone';
+        none.textContent = t('cards.conditions.noneOfItsOwn');
+        container.appendChild(none);
+        // A node whose found states others hold says who, each one click away.
+        if (owner.kind === 'node') {
+            const foundIds = new Set((definition.states ?? []).filter(isFoundState).map((state) => Number(state.id)));
+            const holders = new Map();
+            for (const group of context.groups.filter((candidate) => candidate.found.some((stateId) => foundIds.has(stateId)))) {
+                for (const entry of group.conditions) holders.set(`${entry.ownerKind}:${entry.ownerId}`, entry);
+            }
+            if (holders.size) {
+                const held = document.createElement('p');
+                held.className = 'builderHint conditionHeldBy';
+                held.textContent = t('cards.conditions.heldBy', { owners: shownNames([...holders.values()].map((entry) => conditionOwnerTitle(entry.ownerKind, entry.ownerId))) });
+                for (const entry of holders.values()) {
+                    const open = document.createElement('button');
+                    open.type = 'button';
+                    open.className = 'linkButton conditionHolder';
+                    open.dataset.navigation = '';
+                    open.textContent = `${conditionOwnerTitle(entry.ownerKind, entry.ownerId)} ›`;
+                    open.addEventListener('click', () => openConditionOwner(entry.ownerKind, entry.ownerId, entry.conditionId));
+                    held.append(' ', open);
+                }
+                container.appendChild(held);
+            }
+        }
+    }
+    // The counts of what this owner is solved with, when it holds a condition or a found state: "2 found · 2 held ✓", and Highlight.
+    const touching = context.groups.filter((group) => group.conditions.some((entry) => entry.ownerKind === owner.kind && entry.ownerId === definition.id)
+        || (owner.kind === 'node' && group.nodeIds.includes(definition.id) && group.found.length));
+    for (const group of touching) {
+        const status = document.createElement('div');
+        status.className = 'conditionGroupStatus';
+        const count = conditionGroupCount(group);
+        const text = document.createElement('span');
+        text.className = `conditionCount${count.balanced ? ' balanced' : ' unbalanced'}`;
+        text.textContent = count.text;
+        const highlight = document.createElement('button');
+        highlight.type = 'button';
+        highlight.className = 'conditionHighlight';
+        highlight.dataset.navigation = '';
+        highlight.textContent = t('cards.conditions.highlight');
+        highlight.title = t('cards.conditions.highlightTitle');
+        highlight.addEventListener('click', () => highlightConditionGroup(group));
+        status.append(text, highlight);
+        container.appendChild(status);
+    }
+    if (openConditionForms.has(key) && !activeResult) container.appendChild(conditionForm(container, owner, context));
+}
+
+// ---- "+ Condition": the form, before anything is added -----------------------------------------------------------------------------
+// Its name and its two sides, the states it may move (those its sides read, ticked when found or when ticking makes the counts balance),
+// and, as it is typed, whether the counts will balance once it is added. Add puts in the condition and makes the ticked states found, as
+// one undoable step.
+function conditionForm(container, owner, context) {
+    const definition = owner.kind === 'node' ? owner.node.userData.definition : owner.definition;
+    const key = `${owner.kind}:${definition.id}`;
+    const form = document.createElement('form');
+    form.className = 'conditionForm';
+    form.innerHTML = /* i18n-ignore: every word in it is from t() */ `
+        <strong class="conditionFormTitle">${escapeHtml(t('cards.conditions.form.title', { owner: definition.title }))}</strong>
+        <label class="editorField"><span>${escapeHtml(t('cards.conditions.form.name'))}</span><input class="conditionFormName" autocomplete="off" placeholder="${escapeHtml(t('cards.conditions.namePlaceholder'))}"></label>
+        <div class="conditionFormHolds"><span>${escapeHtml(t('cards.conditions.form.holds'))}</span>
+            <div class="conditionMath">
+                <math-field class="conditionFormLeft equationMathField" aria-label="${escapeHtml(t('cards.conditions.form.leftLabel'))}"></math-field>
+                <span class="conditionEquals">=</span>
+                <math-field class="conditionFormRight equationMathField" aria-label="${escapeHtml(t('cards.conditions.form.rightLabel'))}"></math-field>
+            </div>
+        </div>
+        <div class="conditionFormReferences referencePicker"><span>${escapeHtml(t('cards.edge.references'))}</span><div class="conditionFormChips"></div></div>
+        <fieldset class="conditionFormMoves"><legend>${escapeHtml(t('cards.conditions.form.moves'))}</legend><div class="conditionFormStates"></div></fieldset>
+        <p class="conditionFormPreview" role="status"></p>
+        <div class="conditionFormActions"><button type="button" class="conditionFormCancel">${escapeHtml(t('cards.conditions.form.cancel'))}</button><button type="submit" class="conditionFormAdd primary">${escapeHtml(t('cards.conditions.form.add'))}</button></div>`;
+    const nameField = $('.conditionFormName', form);
+    const leftField = $('.conditionFormLeft', form);
+    const rightField = $('.conditionFormRight', form);
+    const draft = { id: -1, name: '', left: { latex: '', mathJson: null }, right: { latex: '', mathJson: null }, bindings: [] };
+    const sides = conditionSides(owner, draft, context);
+    // The states it may move: a node's own; a relationship's ends'. Each a box, the found ones ticked.
+    const ends = owner.kind === 'node' ? [definition]
+        : [context.equations.nodes.find((node) => node.id === definition.source), context.equations.nodes.find((node) => node.id === definition.target)].filter(Boolean);
+    const statesBox = $('.conditionFormStates', form);
+    const boxes = new Map();
+    for (const node of ends) {
+        for (const state of node.states ?? []) {
+            const label = document.createElement('label');
+            label.className = 'conditionFormState';
+            label.dataset.stateId = String(state.id);
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.checked = isFoundState(state);
+            box.disabled = isFoundState(state);
+            box.dataset.stateId = String(state.id);
+            label.append(box, ` ${owner.kind === 'node' ? state.label || state.symbol : `${node.title} · ${state.label || state.symbol}`}`);
+            statesBox.appendChild(label);
+            boxes.set(Number(state.id), { box, label, state, node });
+        }
+    }
+    // The names the sides may read, one click to insert into the side last focused.
+    let lastSide = leftField;
+    leftField.addEventListener('focus', () => { lastSide = leftField; });
+    rightField.addEventListener('focus', () => { lastSide = rightField; });
+    const chips = $('.conditionFormChips', form);
+    for (const binding of sides.candidates.filter((candidate) => candidate.kind !== 'time')) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'referenceChip';
+        const latex = sides.shown(binding.symbol);
+        chip.textContent = latex.replace(/\\mathrm\{([^}]*)\}/g, '$1').replace(/[{}\\]/g, '');
+        chip.addEventListener('click', () => {
+            if (typeof lastSide.insert === 'function') lastSide.insert(latex); else lastSide.executeCommand?.(['insert', latex]);
+            lastSide.focus();
+            update();
+        });
+        chips.appendChild(chip);
+    }
+    // What it reads, typed so far, and the counts once it is added with the ticked states found.
+    // A name typed that nothing has yet reads as the new parameter Add will make (ids here only for the preview), so `p^2 = L^2` reads p.
+    const typed = () => {
+        let previewId = -2;
+        const newId = () => previewId--;
+        const condition = owner.kind === 'node'
+            ? nodeConditionFromFields(definition, { id: -1, parameters: [] }, { name: nameField.value, left: leftField.value, right: rightField.value, newId })
+            : relationshipConditionFromFields(definition, context.equations.nodes, { id: -1 }, { name: nameField.value, left: sides.stored(leftField.value), right: sides.stored(rightField.value), newId }).condition;
+        return condition;
+    };
+    const preview = $('.conditionFormPreview', form);
+    let suggested = false;
+    const update = () => {
+        const condition = typed();
+        const reads = new Set(conditionStateReads(condition));
+        for (const [stateId, entry] of boxes) entry.label.classList.toggle('read', reads.has(stateId));
+        // Suggested once both sides read something: the states it reads that nothing else decides yet, found already or not, ticked.
+        if (!suggested && condition.left.mathJson !== null && condition.right.mathJson !== null && reads.size) {
+            suggested = true;
+            for (const [stateId, entry] of boxes) {
+                if (!reads.has(stateId) || entry.box.disabled) continue;
+                const reaching = context.equations.reaching.get(stateId) ?? [];
+                if (!reaching.length && (entry.state.kind ?? 'rate') !== 'algebraic') entry.box.checked = true;
+            }
+        }
+        const ticked = new Set([...boxes].filter(([, entry]) => entry.box.checked).map(([stateId]) => stateId));
+        const nodes = context.equations.nodes.map((node) => (node.states ?? []).some((state) => ticked.has(Number(state.id)) && !isFoundState(state))
+            ? { ...node, states: node.states.map((state) => (ticked.has(Number(state.id)) ? { ...state, kind: 'found' } : state)) } : node);
+        const withCondition = { ...condition, id: -1 };
+        const ownerNodes = owner.kind === 'node' ? nodes.map((node) => (node.id === definition.id ? { ...node, conditions: [...conditionsOf(node), withCondition] } : node)) : nodes;
+        const ownerEdges = owner.kind === 'node' ? context.equations.edges
+            : context.equations.edges.map((edge) => (edge.id === definition.id ? { ...edge, conditions: [...conditionsOf(edge), withCondition] } : edge));
+        const groups = conditionGroups(ownerNodes, ownerEdges, balanceReads(ownerNodes, ownerEdges));
+        const group = groups.find((candidate) => candidate.conditions.some((entry) => entry.conditionId === -1));
+        if (condition.left.mathJson === null || condition.right.mathJson === null) preview.textContent = t('cards.conditions.form.preview.type');
+        else if (!group || !group.found.length) preview.textContent = t('cards.conditions.form.preview.none');
+        else {
+            const holders = shownNames([...new Set(group.found.map((stateId) => ownerNodes.find((node) => (node.states ?? []).some((state) => Number(state.id) === stateId))?.title).filter(Boolean))]);
+            const values = { nodes: holders, found: group.found.length, conditions: group.conditions.length };
+            preview.textContent = t(group.matched ? 'cards.conditions.form.preview.balanced' : group.extra > 0 ? 'cards.conditions.form.preview.tooMany' : 'cards.conditions.form.preview.tooFew', values);
+        }
+        preview.classList.toggle('balanced', Boolean(group?.matched));
+    };
+    leftField.addEventListener('input', update);
+    rightField.addEventListener('input', update);
+    nameField.addEventListener('input', update);
+    statesBox.addEventListener('change', update);
+    const close = () => {
+        openConditionForms.delete(key);
+        renderConditionGroup(container, owner);
+    };
+    $('.conditionFormCancel', form).addEventListener('click', close);
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (activeResult) return;
+        const name = nameField.value.trim() || t('cards.conditions.defaultName', { number: conditionsOf(definition).length + 1 });
+        const found = [...boxes].filter(([, entry]) => entry.box.checked && !entry.box.disabled).map(([stateId]) => stateId);
+        openConditionForms.delete(key);
+        addCondition(owner, { name, left: owner.kind === 'node' ? leftField.value : sides.stored(leftField.value), right: owner.kind === 'node' ? rightField.value : sides.stored(rightField.value) }, found);
+    });
+    update();
+    return form;
+}
+
+// Puts a condition on its owner, with the states ticked made found, as one undoable step: the owner's change and, for a relationship's,
+// its ends' kinds. What the file needs for them (`requires` and the sentinel) follows from the model when it is saved (markAlgebraicStates).
+function addCondition(owner, fields, foundStateIds = []) {
+    if (activeResult) return;
+    const definition = owner.kind === 'node' ? owner.node.userData.definition : owner.definition;
+    const id = allocateModelEntityId();
+    const describe = t('cards.conditions.undo.added', { owner: definition.title, condition: fields.name });
+    const markFound = (states) => states.forEach((state) => { if (foundStateIds.includes(Number(state.id))) state.kind = 'found'; });
+    if (owner.kind === 'node') {
+        changeNodeModel(owner.node, (snapshot) => {
+            markFound(snapshot.states);
+            const condition = nodeConditionFromFields(snapshot, { id, parameters: [] }, { ...fields, newId: allocateModelEntityId });
+            snapshot.conditions = [...conditionsOf(snapshot), condition];
+        }, describe);
+    } else {
+        const kinds = foundStateIds.length ? nodeModelsChange((nodes) => {
+            sayKinds(nodes, stateEquationContext().edges);
+            nodes.forEach((node) => markFound(node.states));
+        }) : null;
+        kinds?.redo();
+        const nodes = stateEquationContext().nodes;
+        const before = captureEdgeModel(definition);
+        const after = structuredClone(before);
+        const read = relationshipConditionFromFields(after, nodes, { id }, { ...fields, newId: allocateModelEntityId });
+        after.conditions = [...conditionsOf(after), read.condition];
+        after.parameters = read.parameters;
+        applyEdgeModel(definition, after);
+        recordHistory({
+            undo: () => { applyEdgeModel(definition, before); kinds?.undo(); },
+            redo: () => { kinds?.redo(); applyEdgeModel(definition, after); }
+        });
+        sayCardEdit(describe, before, after);
+    }
+    const line = document.querySelector(`.conditionGroup .conditionLine[data-condition-id="${id}"]`);
+    const field = line && (fields.left ? $('.conditionRight', line) : $('.conditionLeft', line));
+    if (field && !(fields.left && fields.right)) field.focus();
+}
+
+// "Add a condition…" on a node's or relationship's menu, and Add › Condition… with one selected: its card at its Equations tab, the form open.
+function startConditionOn(ownerKind, ownerId) {
+    if (activeResult) return;
+    hideCards();
+    openConditionForms.add(`${ownerKind === 'node' ? 'node' : 'relationship'}:${ownerId}`);
+    openConditionOwner(ownerKind, ownerId);
+    requestAnimationFrame(() => $(`${ownerKind === 'node' ? '#nodeConditions' : '#edgeConditions'} .conditionFormName`)?.focus());
+}
+
+// Add › Condition… and the Conditions list's "+ Condition": on the selected node or relationship, else asking which, the nodes with found
+// states and the relationships between them first.
+function addConditionFromMenu(clientX = null, clientY = null) {
+    if (activeResult) return;
+    const selectedNodes = [...selectedNodeIds];
+    if (selectedRelationship && !selectedNodes.length) return startConditionOn('relationship', selectedRelationship.id);
+    if (selectedNodes.length === 1) return startConditionOn('node', selectedNodes[0]);
+    const chooser = $('#conditionOwnerChooser');
+    hideCards(chooser);
+    const list = $('#conditionOwnerList');
+    list.replaceChildren();
+    const nodes = model.nodes.filter((node) => !node.deleted && nodeObjects.get(node.id)?.visible);
+    const finds = (node) => (node.states ?? []).some(isInstantState);
+    const relationships = model.relationships.filter((edge) => !edge.deleted && relationshipObjects.get(edge.id)?.line.visible === true);
+    const ranked = (items, first) => [...items.filter(first), ...items.filter((item) => !first(item))];
+    const section = (titleKey, items, kind) => {
+        if (!items.length) return;
+        const heading = document.createElement('span');
+        heading.className = 'contextKicker';
+        heading.textContent = t(titleKey);
+        list.appendChild(heading);
+        for (const item of items) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'conditionOwnerChoice';
+            button.dataset.ownerKind = kind;
+            button.dataset.ownerId = String(item.id);
+            button.innerHTML = `<i class="primitiveIcon${kind === 'relationship' ? ' edgeIcon' : ''}">${kind === 'relationship' ? '↔' : '●'}</i><span><strong>${escapeHtml(item.title)}</strong></span><b>›</b>`; // i18n-ignore: an icon and a title, no words
+            button.addEventListener('click', () => startConditionOn(kind, item.id));
+            list.appendChild(button);
+        }
+    };
+    const foundNodeIds = new Set(nodes.filter(finds).map((node) => node.id));
+    section('canvas.conditionOwner.nodes', ranked(nodes, finds), 'node'); // i18n-ignore: an owner kind, not words for a person
+    section('canvas.conditionOwner.relationships', ranked(relationships, (edge) => foundNodeIds.has(edge.source) || foundNodeIds.has(edge.target)), 'relationship'); // i18n-ignore: an owner kind, not words for a person
+    const box = $('#addButton').getBoundingClientRect();
+    positionCard(chooser, clientX ?? box.left, clientY ?? box.bottom + 6);
+}
+
+// ---- The top bar's Conditions: every condition of the model, grouped by what is solved together, each group with its count -------------
+function renderConditionsPanel() {
+    const panel = $('#conditionsPanel');
+    const list = $('#conditionsPanelList');
+    list.replaceChildren();
+    const context = conditionContext();
+    const groups = context.groups.filter((group) => group.conditions.length || group.found.length);
+    $('#conditionsPanelEmpty').hidden = groups.length > 0;
+    $('#conditionsPanelAdd').disabled = Boolean(activeResult);
+    groups.forEach((group, index) => {
+        const section = document.createElement('section');
+        section.className = 'conditionsPanelGroup';
+        const head = document.createElement('header');
+        const title = document.createElement('strong');
+        title.textContent = t('toolstrip.conditionsPanel.group', { index: index + 1 });
+        const count = conditionGroupCount(group);
+        const status = document.createElement('span');
+        status.className = `conditionCount${count.balanced ? ' balanced' : ' unbalanced'}`;
+        status.textContent = count.text;
+        const highlight = document.createElement('button');
+        highlight.type = 'button';
+        highlight.className = 'conditionHighlight';
+        highlight.textContent = t('cards.conditions.highlight');
+        highlight.title = t('cards.conditions.highlightTitle');
+        highlight.addEventListener('click', () => highlightConditionGroup(group));
+        head.append(title, status, highlight);
+        section.appendChild(head);
+        for (const entry of group.conditions) {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'conditionsPanelRow';
+            row.dataset.ownerKind = entry.ownerKind;
+            row.dataset.ownerId = String(entry.ownerId);
+            row.dataset.conditionId = String(entry.conditionId);
+            row.textContent = conditionTitle(entry);
+            row.addEventListener('click', () => {
+                panel.hidden = true;
+                $('#conditionsButton').setAttribute('aria-expanded', 'false');
+                openConditionOwner(entry.ownerKind, entry.ownerId, entry.conditionId);
+            });
+            section.appendChild(row);
+        }
+        if (group.found.length) {
+            const finds = document.createElement('p');
+            finds.className = 'conditionsPanelFinds';
+            finds.textContent = t('toolstrip.conditionsPanel.finds', { states: shownNames(group.found.map((stateId) => instantStateName(stateId, context.equations))) });
+            section.appendChild(finds);
+        }
+        list.appendChild(section);
+    });
+}
+
+function toggleConditionsPanel(open = $('#conditionsPanel').hidden) {
+    $('#conditionsPanel').hidden = !open;
+    $('#conditionsButton').setAttribute('aria-expanded', String(open));
+    if (open) renderConditionsPanel();
+}
+
+// The Conditions button's count: how many conditions the model has, enabled or not.
+function updateConditionsButton() {
+    const count = model.nodes.filter((node) => !node.deleted).reduce((total, node) => total + conditionsOf(node).length, 0)
+        + model.relationships.filter((edge) => !edge.deleted).reduce((total, edge) => total + conditionsOf(edge).length, 0);
+    const badge = $('#conditionsButtonCount');
+    if (badge) badge.textContent = count ? formatNumber(count) : '';
+    if (!$('#conditionsPanel')?.hidden) renderConditionsPanel();
+}
+
 // Under a state's equation, each value it reads a step late, and why (docs/proposals/updateTiming.md, change 4): a once-per-step
 // update reading another, a node program's value, or what a node program reads. These are facts about a correct model, so they
 // are not issues. A rate reading an update holds it through the step as it does any other node's state, and is not marked.
@@ -5257,7 +5900,7 @@ function setStateKind(node, stateId, kind) {
         sayKinds(nodes, equations.edges);
         const target = nodes.find((candidate) => candidate.id === node.userData.id)?.states.find((candidate) => candidate.id === stateId);
         if (target) target.kind = kind;
-    }, t(kind === 'algebraic' ? 'cards.node.undo.madeAlgebraic' : kind === 'update' ? 'cards.node.undo.madeUpdate' : 'cards.node.undo.madeRate', { state: cardEdit.stateName(state) }));
+    }, t(kind === 'algebraic' ? 'cards.node.undo.madeAlgebraic' : kind === 'found' ? 'cards.node.undo.madeFound' : kind === 'update' ? 'cards.node.undo.madeUpdate' : 'cards.node.undo.madeRate', { state: cardEdit.stateName(state) }));
 }
 
 // The node's Updates setting, on its Numerics tab.
@@ -5416,7 +6059,8 @@ function renderNodeEditorModel(node) {
     equations.late = cachedLateReads(equations);
     renderNodeUpdatesSetting(definition, equations);
     const names = shortNames(equations.nodes);
-    const unchanged = (state) => !(equations.reaching.get(Number(state.id)) ?? []).length && !stateHasResets(definition, state.id);
+    // A found state is never folded with those nothing changes: conditions move it, and its line says which.
+    const unchanged = (state) => !isInstantState(state) && !(equations.reaching.get(Number(state.id)) ?? []).length && !stateHasResets(definition, state.id);
     let index = 0;
     for (const line of foldStates(definition.states, unchanged)) {
         // A fold of one state, once opened, is that state's own line: its name said once, not on the fold and again on the line.
@@ -5430,6 +6074,7 @@ function renderNodeEditorModel(node) {
     renderNodeProgram(node);
     renderNodeParts(node);
     renderNodeParameters(node);
+    renderConditionGroup($('#nodeConditions'), { kind: 'node', node });
 
     // Source terms that reach none of the node's states (a program with no output chosen, an output since removed).
     const stray = definition.sourceTerms.filter((term) => !definition.states.some((state) => equations.reaching.get(Number(state.id))?.some((entry) => entry.type === 'sourceTerm' && entry.termId === term.id && entry.nodeId === definition.id)));
@@ -6365,7 +7010,8 @@ function normalizeSourceTermExpressionModel(definition, term, expressionModel = 
 function changeSourceTermModel(node, termId, mutate, describe = null) {
     changeNodeModel(node, (snapshot) => {
         // A reset's parameters are edited as an own part's are (docs/proposals/resetAtEvent.md).
-        const term = snapshot.sourceTerms.find((candidate) => candidate.id === termId) ?? (snapshot.resets ?? []).find((candidate) => candidate.id === termId);
+        const term = snapshot.sourceTerms.find((candidate) => candidate.id === termId) ?? (snapshot.resets ?? []).find((candidate) => candidate.id === termId)
+            ?? conditionsOf(snapshot).find((candidate) => candidate.id === termId);
         if (term) mutate(term, snapshot);
     }, describe);
 }
@@ -6373,8 +7019,8 @@ function changeSourceTermModel(node, termId, mutate, describe = null) {
 // What an edit of one of a node's own parameters changed, from the node's copies before and after (cardEditStatus.mjs).
 function termParameterChange(termId, parameterId) {
     return (after, before) => {
-        const find = (snapshot) => (snapshot.sourceTerms.find((term) => term.id === termId) ?? (snapshot.resets ?? []).find((reset) => reset.id === termId))
-            ?.parameters?.find((parameter) => parameter.id === parameterId);
+        const find = (snapshot) => (snapshot.sourceTerms.find((term) => term.id === termId) ?? (snapshot.resets ?? []).find((reset) => reset.id === termId)
+            ?? conditionsOf(snapshot).find((condition) => condition.id === termId))?.parameters?.find((parameter) => parameter.id === parameterId);
         return cardEdit.parameterChange(find(before), find(after), before.sharedParameters, after.sharedParameters);
     };
 }
@@ -6945,6 +7591,7 @@ function applyEdgeModel(definition, snapshot) {
     for (const derived of ['directionality', 'color', 'equationModel', 'equation']) delete fields[derived];
     Object.assign(definition, fields);
     if (!snapshot.resets?.length) delete definition.resets;
+    if (!snapshot.conditions?.length) delete definition.conditions;
     if (snapshot.sharedParameters) model.sharedParameters = structuredClone(snapshot.sharedParameters);
     definition.equationModel = normalizeEdgeEquationModel(definition, snapshot.equationModel);
     definition.equation = definition.equationModel.latex;
@@ -7287,6 +7934,7 @@ function renderEdgeEditor(definition) {
     renderLanding($('#edgeLanding'), (entry) => entry.type === 'relationship' && entry.edgeId === definition.id, { writtenAsEquation: isEquation && !several });
     renderEdgeDirection(definition, several);
     renderRelationshipResets(definition);
+    renderConditionGroup($('#edgeConditions'), { kind: 'relationship', definition });
     if (several) {
         // Several equations are directed, each naming the state it sets: no other end's row is left from before.
         const otherEnd = $('#edgeOtherEndRow');
@@ -7294,6 +7942,7 @@ function renderEdgeEditor(definition) {
         for (const id of ['#equationDiagnostics', '#editEdgeProviderSection', '#editEdgeMathField', '#editEdgeEquation']) $(id).hidden = true;
         for (const id of ['#editEdgeEquationHeading', '#edgeFunctions', '#editEdgeReferencePicker']) $(id).hidden = false;
         renderSeveralEquations(definition);
+        showHoldsOnlyLanding(definition);
         return;
     }
     // The math-field/latex-textarea toggle their own `hidden` directly (matching the existing
@@ -7332,7 +7981,7 @@ function renderEdgeEditor(definition) {
         edgeEquation.load(relationshipLatexInReaderNames(stored, definition.equationModel.bindings, definition, context.equations.nodes, null, context.names, definition.parameters));
         output.value = equationOutputValue(definition.equationModel.output.role, definition.equationModel.output.stateId);
         // A relationship that only resets (a collision) has no equation to check: its empty field is no error.
-        if (relationshipResetsOnly(definition)) edgeEquation.showVerdict(true, '', { hint: true });
+        if (relationshipResetsOnly(definition) || relationshipHoldsOnly(definition)) edgeEquation.showVerdict(true, '', { hint: true });
         else edgeEquation.diagnose(definition.equationModel.bindings, definition.equationModel.latex);
         renderRelationshipReferences(definition, definition.equationModel.bindings);
     } else {
@@ -7348,6 +7997,18 @@ function renderEdgeEditor(definition) {
     }
     renderFittedVersionBlock($('#edgeFittedVersion'), definition.implementation ? fittedEdgePart(definition) : null);
     renderRelationshipRows(definition);
+    showHoldsOnlyLanding(definition);
+}
+
+// A relationship that only holds (a rigid rod: conditions and no term, Conditions and found states) says it adds nothing to its nodes'
+// equations, with "+ Term" to write one; its landing is folded away, not display:none'd (MathLive's field would not take focus again).
+const openTermLandings = new Set();
+function showHoldsOnlyLanding(definition) {
+    const holdsOnly = relationshipHoldsOnly(definition) && !openTermLandings.has(definition.id);
+    $('#edgeLanding').classList.toggle('holdsOnly', holdsOnly);
+    $('#edgeAddsNothing').hidden = !holdsOnly;
+    $('#editAddEdgeTerm').hidden = !holdsOnly || Boolean(activeResult);
+    if (holdsOnly) for (const id of ['#equationDiagnostics', '#edgeFunctions', '#editEdgeReferencePicker']) $(id).hidden = true;
 }
 
 // ---- A relationship's resets (docs/proposals/resetAtEvent.md, stage 3) ---------------------------------------------
@@ -8099,6 +8760,7 @@ function openNodeContextMenu(clientX, clientY) {
     hideCards(menu);
     const multi = selectedNodeIds.size > 1;
     $('#nodeContextConnect').hidden = multi;
+    $('#nodeContextAddCondition').hidden = multi || Boolean(activeResult);
     $('#nodeContextToggle').hidden = multi;
     $('#nodeContextDisableAll').hidden = !multi;
     $('#nodeContextEnableAll').hidden = !multi;
@@ -8129,6 +8791,7 @@ function openEdgeContextMenu(clientX, clientY) {
     $('#edgeContextToggleLabel').textContent = enabled ? t('canvas.edgeMenu.edgeContextToggleLabel') : t('canvas.edgeMenu.enableRelationship');
     $('#edgeContextAddWaypoint').hidden = grouped || !pendingWaypoint;
     $('#edgeContextToggle').hidden = grouped;
+    $('#edgeContextAddCondition').hidden = grouped || Boolean(activeResult) || selectedRelationship?.arrayId != null;
     // Its direction, the other way from what it is; a group's members, and a relationship with several equations, are directed.
     const bothWays = selectedRelationship?.directionality === 'bidirectional';
     $('#edgeContextDirection').hidden = grouped || !selectedRelationship || isSeveralEquations(selectedRelationship.equationModel);
@@ -8875,6 +9538,12 @@ function nodeDefinitionFromTemplate(template, position, sharedByKey, { title = t
         built.expression = built.expressionModel.latex;
         return built;
     });
+    // Its conditions, read against its own states as the card reads one typed (src/conditions.mjs), each with its own parameters.
+    if (template.conditions?.length) {
+        definition.conditions = template.conditions.map((condition) => nodeConditionFromFields(definition, {
+            id: allocateModelEntityId(), parameters: (condition.parameters ?? []).map((parameter) => templateParameter(parameter, sharedByKey))
+        }, { name: condition.name, left: condition.left, right: condition.right }));
+    }
     return definition;
 }
 
@@ -9290,8 +9959,9 @@ function navigateToValidationIssue(item) {
 
 function updateValidationStatus() {
     lateReadsCache = null;
-    // The model changed: drawn again.
+    // The model changed: drawn again, and the top bar's Conditions counted again.
     requestFrame();
+    updateConditionsButton();
     scheduleEngineValidation();
     scheduleAutosave();
 }
@@ -9384,9 +10054,11 @@ function renderValidationFailure(message) {
     renderValidationStatus();
 }
 
-// Whether any state of the model is found at every instant (kind "algebraic", docs/proposals/algebraicConstraints.md).
+// Whether anything of the model is found at every instant (docs/proposals/algebraicConstraints.md): a balance or a found state, or a
+// condition on a node or relationship.
 function modelHasAlgebraicStates() {
-    return model.nodes.some((node) => !node.deleted && (node.states ?? []).some((state) => state.kind === 'algebraic'));
+    return model.nodes.some((node) => !node.deleted && ((node.states ?? []).some(isInstantState) || hasConditions(node)))
+        || model.relationships.some((edge) => !edge.deleted && hasConditions(edge));
 }
 
 // What validation last wrote on the status line, to tell it from what an action wrote since.
@@ -10420,6 +11092,10 @@ function renderExecutionSummary() {
     // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2): how many were found, in how many systems solved together, the
     // largest, and how many Newton tries a solve took on average; under Euler, node by node, at each global step's end.
     const constraints = activeResult.constraints;
+    // The conditions held (Conditions and found states), counted from the model run.
+    const held = model.nodes.filter((node) => !node.deleted && node.enabled !== false).reduce((total, node) => total + conditionsOf(node).length, 0)
+        + model.relationships.filter((edge) => !edge.deleted && isEdgeEffectivelyEnabled(edge)).reduce((total, edge) => total + conditionsOf(edge).length, 0);
+    if (constraints?.states && held) methodLines.push(t('results.execution.conditionsHeld', { count: held }));
     if (constraints?.states) {
         const tries = localizedNumber(Number(constraints.solves) > 0 ? Number(constraints.iterations) / Number(constraints.solves) : 0, { maximumFractionDigits: 1 });
         methodLines.push(t(constraints.atGlobalSteps ? 'results.execution.constraintsAtSteps' : 'results.execution.constraints', {
@@ -10888,6 +11564,8 @@ function parameterOwnersInModel() {
             .map((parameter) => ({ parameter, ownerLabel: relationship.title }))),
         ...model.nodes.filter((node) => !node.deleted).flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? [])
             .map((parameter) => ({ parameter, ownerLabel: t('cards.sourceTerm.title', { node: node.title }) })))),
+        ...model.nodes.filter((node) => !node.deleted).flatMap((node) => conditionsOf(node).flatMap((condition) => (condition.parameters ?? [])
+            .map((parameter) => ({ parameter, ownerLabel: t('cards.conditions.parameterOwner', { node: node.title, condition: condition.name || t('cards.conditions.unnamed') }) })))),
         ...model.nodes.filter((node) => !node.deleted).flatMap((node) => nodeProviderParameterBindings(node)
             .map((binding) => ({ parameter: binding, ownerLabel: t('results.parameters.provider', { node: node.title }) })))
     ];
@@ -10957,6 +11635,11 @@ function collectParameterRows() {
     model.nodes.filter((node) => !node.deleted).forEach((node) => {
         (node.sourceTerms ?? []).forEach((term) => (term.parameters ?? []).forEach((parameter) => place({
             kind: 'sourceTerm', parameter, node, term, ownerLabel: t('cards.sourceTerm.title', { node: node.title })
+        })));
+        // Its conditions' parameters, edited as its own parts' are (changeSourceTermModel finds a condition by its id too).
+        conditionsOf(node).forEach((condition) => (condition.parameters ?? []).forEach((parameter) => place({
+            kind: 'sourceTerm', parameter, node, term: condition,
+            ownerLabel: t('cards.conditions.parameterOwner', { node: node.title, condition: condition.name || t('cards.conditions.unnamed') })
         })));
         // Shown under the shared parameter it reads, by the provider's input key; edited there.
         nodeProviderParameterBindings(node).forEach((binding) => place({
@@ -15254,7 +15937,8 @@ function renderRelationshipBundle(overlay, bundle) {
         equation: relationship.equation,
         parameter: relationship.parameters?.[0],
         enabled: isEdgeEffectivelyEnabled(relationship),
-        resets: relationship.resets ?? null
+        resets: relationship.resets ?? null,
+        conditions: conditionsOf(relationship).map((condition) => condition.name)
     })));
     if (overlay.signature === signature) return;
     overlay.signature = signature;
@@ -15262,9 +15946,11 @@ function renderRelationshipBundle(overlay, bundle) {
     bundle.relationships.forEach((relationship) => {
         const row = document.createElement('button');
         const parameter = relationship.parameters?.[0];
-        const summary = parameter
-            ? `${parameter.value}${parameter.unit ? ` ${parameter.unit}` : ''}`
-            : relationship.equation ? t('canvas.bundle.equation') : relationshipResetsOnly(relationship) ? t('canvas.bundle.resetsOnly') : t('canvas.bundle.noEquation');
+        // A relationship with conditions says it holds, before any run (Conditions and found states): "holds · length".
+        const holds = hasConditions(relationship) ? t('canvas.bundle.holds', { conditions: formatList(conditionsOf(relationship).map((condition) => condition.name || t('cards.conditions.unnamed'))) }) : '';
+        const summary = relationshipHoldsOnly(relationship) ? holds : parameter
+            ? `${parameter.value}${parameter.unit ? ` ${parameter.unit}` : ''}${holds ? ` · ${holds}` : ''}`
+            : relationship.equation ? `${t('canvas.bundle.equation')}${holds ? ` · ${holds}` : ''}` : relationshipResetsOnly(relationship) ? t('canvas.bundle.resetsOnly') : t('canvas.bundle.noEquation');
         const enabled = isEdgeEffectivelyEnabled(relationship);
         row.className = 'relationshipRow';
         row.classList.toggle('disabled', !enabled);
@@ -15320,7 +16006,7 @@ function serializedSharedParameters(visibleNodeIds) {
             ...(model.edgeGroups.find((group) => group.id === record.definition.groupId && !group.deleted)?.definition?.parameters ?? [])
         ]),
         ...model.nodes.filter((node) => visibleNodeIds.has(node.id))
-            .flatMap((node) => [...(node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []), ...nodeProviderParameterBindings(node)])
+            .flatMap((node) => [...(node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []), ...nodeConditionParameters(node), ...nodeProviderParameterBindings(node)])
     ].map((parameter) => parameter.sharedParameterId).filter((id) => id !== undefined));
     const written = model.sharedParameters.filter((shared) => linkedIds.has(shared.id));
     return written.length ? { sharedParameters: structuredClone(written) } : {};
@@ -17695,6 +18381,17 @@ function findTunableParametersInModel() {
                     found.push({
                         nodeId: node.id, sourceTermId: term.id, ownerName: t('tuning.ownPartOf', { node: node.name }), parameterId: parameter.id,
                         name: parameter.name, symbol: parameter.symbol, value: parameter.value, tuning: parameter.tuning
+                    });
+                }
+            }
+        }
+        // A node's conditions' parameters are its own (docs/proposals/algebraicConstraints.md, Conditions and found states).
+        for (const condition of conditionsOf(node)) {
+            for (const parameter of condition.parameters ?? []) {
+                if (parameter.tuning) {
+                    found.push({
+                        nodeId: node.id, conditionId: condition.id, ownerName: t('cards.conditions.parameterOwner', { node: node.name, condition: condition.name || t('cards.conditions.unnamed') }),
+                        parameterId: parameter.id, name: parameter.name, symbol: parameter.symbol, value: parameter.value, tuning: parameter.tuning
                     });
                 }
             }
@@ -23013,8 +23710,17 @@ function createPickedRelationship() {
         const otherState = otherNode?.states.find((candidate) => candidate.symbol === template.output.state);
         if (otherState) definition[otherRole === 'source' ? 'sourceStateId' : 'targetStateId'] = otherState.id;
     }
+    // A template's conditions (a rigid rod's length), read against its two ends as the card reads one typed (src/conditions.mjs).
+    if (template?.conditions?.length) {
+        const nodes = stateEquationContext().nodes;
+        definition.conditions = template.conditions.map((condition) => {
+            const read = relationshipConditionFromFields(definition, nodes, { id: allocateModelEntityId() }, { name: condition.name, left: condition.left, right: condition.right });
+            definition.parameters = read.parameters;
+            return read.condition;
+        });
+    }
     insertRelationshipDefinition(definition, { tab: 'equations' });
-    requestAnimationFrame(() => edgeEquation.focus());
+    if (!relationshipHoldsOnly(definition)) requestAnimationFrame(() => edgeEquation.focus());
 }
 
 let nodePointerDown = null;
@@ -33663,6 +34369,27 @@ $('#nodeContextConnect').addEventListener('click', () => {
 $('#nodeContextToggle').addEventListener('click', () => {
     hideCards();
     toggleSelectedNodeEnabled();
+});
+// Conditions (docs/proposals/algebraicConstraints.md, Conditions and found states): on a node's or relationship's menu, Add › Condition…, the
+// top bar's Conditions list, and "+ Term" on a relationship that only holds.
+$('#nodeContextAddCondition').addEventListener('click', () => {
+    if (selectedNode) startConditionOn('node', selectedNode.userData.id);
+});
+$('#edgeContextAddCondition').addEventListener('click', () => {
+    if (selectedRelationship) startConditionOn('relationship', selectedRelationship.id);
+});
+$('#addCondition').addEventListener('click', (event) => addConditionFromMenu(event.clientX, event.clientY));
+$('#conditionsButton').addEventListener('click', () => toggleConditionsPanel());
+$('#closeConditionsPanel').addEventListener('click', () => toggleConditionsPanel(false));
+$('#conditionsPanelAdd').addEventListener('click', () => {
+    toggleConditionsPanel(false);
+    addConditionFromMenu();
+});
+$('#editAddEdgeTerm').addEventListener('click', () => {
+    if (!selectedRelationship || activeResult) return;
+    openTermLandings.add(selectedRelationship.id);
+    renderEdgeEditor(selectedRelationship);
+    $('#editEdgeMathField')?.focus();
 });
 $('#nodeContextDisableAll').addEventListener('click', () => {
     hideCards();

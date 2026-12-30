@@ -4,17 +4,17 @@
 
 ## Vue d’ensemble
 
-La version rigide de Four Bar Linkage, à côté de sa version à ressorts. La même géométrie manivelle-balancier, la même manivelle à vitesse réglable en direct, mais les deux tiges sont exactes : le point C entre bielle et balancier est placé à chaque instant là où les longueurs des deux tiges sont respectées, au lieu d’y être tiré par des ressorts-amortisseurs raides. La position de C est formée de deux états algébriques (notés **0 =** dans sa carte), et chaque tige est une relation dont la part est l’erreur de longueur de la tige, que Konjugate annule par la méthode de Newton à chaque pas. Ouvrez les deux et comparez les tiges : celles de la version à ressorts s’écartent de quelques pour cent ; celles-ci tiennent à la tolérance de la résolution.
+La version rigide de Four Bar Linkage, à côté de sa version à ressorts. La même géométrie manivelle-balancier, la même manivelle à vitesse réglable en direct, mais les deux tiges sont exactes : le point C entre bielle et balancier est placé à chaque instant là où les longueurs des deux tiges sont respectées, au lieu d’y être tiré par des ressorts-amortisseurs raides. Les $x$ et $y$ de C sont deux états déterminés (notés **déterminé** dans sa carte, « déterminé par 2 conditions »), et chaque tige est une relation qui n’ajoute rien à aucun des deux points et maintient seulement sa longueur, une condition listée sous **Vérifié à chaque instant** sur sa carte, que Konjugate satisfait par la méthode de Newton à chaque pas. Ouvrez les deux et comparez les tiges : celles de la version à ressorts s’écartent de quelques pour cent ; celles-ci tiennent à la tolérance de la résolution.
 
 ## Structure du modèle
 
 - **Ground pivot A, Ground pivot D :** fixes, comme dans la version à ressorts.
 - **Crank pin B :** entraîné par **Crank drive X/Y** autour de A à la vitesse angulaire réglable en direct (2 rad/s par défaut), comme dans la version à ressorts.
-- **Coupler-rocker pin C :** ses $x$ et $y$ sont des états algébriques, sans parts propres ; ses états de vitesse restent sur la carte mais ne sont pas utilisés.
-- **Coupler rod :** de B à C, vers le $x$ de C : l’erreur $(x_C-x_B)^2+(y_C-y_B)^2-L_c^2$ avec $L_c$ = 3 m.
-- **Rocker rod :** de D à C, vers le $y$ de C : l’erreur $(x_C-x_D)^2+(y_C-y_D)^2-L_r^2$ avec $L_r$ = 2,5 m.
+- **Coupler-rocker pin C :** ses $x$ et $y$ sont des états déterminés, sans équation ni parts propres ; ses états de vitesse restent sur la carte mais ne sont pas utilisés.
+- **Coupler rod :** de B à C, maintenant sa longueur : la condition $(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2$ avec $L_c$ = 3 m.
+- **Rocker rod :** de D à C, maintenant sa longueur : la condition $(x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$ avec $L_r$ = 2,5 m.
 
-Les deux tiges forment ensemble un bloc à deux inconnues, résolu à chaque évaluation. La configuration de simulation est celle de la version à ressorts (Euler explicite, 0,002 s), la comparaison se fait donc à conditions égales.
+Les deux conditions et les deux états déterminés de C forment un groupe, deux déterminés et deux vérifiées, résolu ensemble à chaque évaluation ; la liste **Conditions** de la barre supérieure le montre. La configuration de simulation est celle de la version à ressorts (Euler explicite, 0,002 s), la comparaison se fait donc à conditions égales.
 
 ## Équations
 
@@ -26,11 +26,11 @@ $$|P_C - P_B| = L_c, \qquad |P_C - P_D| = L_r$$
 
 Élevée au carré, pour n’avoir besoin d’aucune racine carrée :
 
-$$0 = (x_C-x_B)^2+(y_C-y_B)^2-L_c^2, \qquad 0 = (x_C-x_D)^2+(y_C-y_D)^2-L_r^2$$
+$$(x_C-x_B)^2+(y_C-y_B)^2 = L_c^2, \qquad (x_C-x_D)^2+(y_C-y_D)^2 = L_r^2$$
 
 ### En contributions de relations et termes sources
 
-Chaque relation de tige apporte son erreur comme part de l’une des coordonnées de C : celle de Coupler rod à $x_C$, celle de Rocker rod à $y_C$. Peu importe pour la résolution quelle coordonnée reçoit quelle équation, puisque la méthode de Newton détermine les deux ensemble. La manivelle est comme dans la version à ressorts :
+Aucune tige ne contribue à une équation : chaque relation maintient sa longueur comme une condition, et les deux conditions déterminent ensemble $x_C$ et $y_C$, sans appartenir ni l’une ni l’autre à une coordonnée, par la méthode de Newton. La manivelle est comme dans la version à ressorts :
 
 $$\dot{x}_B=-\omega(y_B-y_A), \qquad \dot{y}_B=\omega(x_B-x_A)$$
 

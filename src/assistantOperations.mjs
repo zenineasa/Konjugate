@@ -115,6 +115,10 @@ function projectEntities(document) {
             entities.set(reset.id, { kind: 'reset', value: reset, parent: node });
             for (const parameter of reset.parameters ?? []) entities.set(parameter.id, { kind: 'parameter', value: parameter, parent: reset, owner: node });
         }
+        // Its conditions' own parameters (docs/projectSchema.md, Conditions and found states), set as any of the node's parameters is.
+        for (const condition of node.conditions ?? []) {
+            for (const parameter of condition.parameters ?? []) entities.set(parameter.id, { kind: 'parameter', value: parameter, parent: condition, owner: node });
+        }
     }
     // Shared parameters are addressable like any other parameter (a fitted value is applied to one
     // by id); their "owner" for labelling purposes is the project's shared list.
@@ -255,11 +259,16 @@ export function assistantFmuEntry(id, ports) {
     };
 }
 // Rates and Updates (docs/projectSchema.md): a state the engine reads as an Update says `kind: "update"`, one found at every instant
-// `kind: "algebraic"` (docs/proposals/algebraicConstraints.md; a Rate says nothing, to keep the description short), as the engine reads the file, so a model that says no kinds is described as it runs. A node
+// `kind: "algebraic"` and a found one `kind: "found"` (docs/proposals/algebraicConstraints.md; a Rate says nothing, to keep the description short), as the engine reads the file, so a model that says no kinds is described as it runs. A node
 // holding an Update says how its Updates are worked out (`updates`, and `updatesLimit` when it is not the default). A
 // relationship with several equations lists them (`equations`, and its `definitions`) in place of one equation. A node's and a
 // relationship's resets are listed with the state they set (a relationship's with its end, `role`), their condition and value as
-// typed, and `adds` for a kick, whose value adds to what the other resets at that instant give rather than setting it.
+// typed, and `adds` for a kick, whose value adds to what the other resets at that instant give rather than setting it. A node's and a
+// relationship's conditions, which hold at every instant, are listed with their name and their two sides as typed.
+const conditionSummary = (condition, sharedById) => ({
+    id: condition.id, name: condition.name, left: equationText(condition.left?.latex), right: equationText(condition.right?.latex),
+    ...((condition.parameters ?? []).length ? { parameters: condition.parameters.map((parameter) => parameterSummary(parameter, sharedById)) } : {})
+});
 const resetSummary = (reset, adds, parameters) => ({
     id: reset.id, ...(reset.role ? { role: reset.role } : {}), state: reset.state, when: equationText(reset.when?.latex), value: equationText(reset.value?.latex),
     ...(reset.fires === 'crosses' ? { fires: 'crosses' } : {}), ...(adds ? { adds: true } : {}), ...(parameters?.length ? { parameters } : {})
@@ -293,14 +302,15 @@ export function summarizeDocumentForAssistant(document, { modelFingerprint: fing
                 ...(['semiImplicit', 'verlet'].includes(node.numerics?.integration) ? { integration: node.numerics.integration } : {}),
                 states: node.states.map((state) => ({
                     id: state.id, name: state.name, symbol: state.symbol, initialValue: state.initialValue, unit: state.unit,
-                    ...(isUpdate(state) ? { kind: 'update' } : kinds.get(Number(state.id))?.kind === 'algebraic' ? { kind: 'algebraic' } : {}),
+                    ...(isUpdate(state) ? { kind: 'update' } : ['algebraic', 'found'].includes(kinds.get(Number(state.id))?.kind) ? { kind: kinds.get(Number(state.id)).kind } : {}),
                     ...(state.numerics?.absoluteTolerance !== undefined ? { absoluteTolerance: state.numerics.absoluteTolerance } : {}),
                     ...sourceSummary(state)
                 })),
                 ...(updates ? { updates: updates.updates, ...(updates.updates === 'settle' && updates.limit !== 1000 ? { updatesLimit: updates.limit } : {}) } : {}),
                 ...(terms.length ? { sourceTerms: terms } : {}),
                 ...(node.implementation ? { program: programSummary(node.implementation) } : {}),
-                ...((node.resets ?? []).length ? { resets: node.resets.map((reset) => resetSummary(reset, resetAdds(node, reset), (reset.parameters ?? []).map((parameter) => parameterSummary(parameter, sharedById)))) } : {})
+                ...((node.resets ?? []).length ? { resets: node.resets.map((reset) => resetSummary(reset, resetAdds(node, reset), (reset.parameters ?? []).map((parameter) => parameterSummary(parameter, sharedById)))) } : {}),
+                ...((node.conditions ?? []).length ? { conditions: node.conditions.map((condition) => conditionSummary(condition, sharedById)) } : {})
             };
         }),
         // A relationship array (docs/relationshipArrays.md): one relationship written once for many pairs of nodes, said as such.
@@ -332,7 +342,8 @@ export function summarizeDocumentForAssistant(document, { modelFingerprint: fing
                     equations: outputs.map((output) => ({ outputStateId: output.stateId, equation: equationText(output.latex) }))
                 } : outputStateId !== null ? { outputStateId } : {}),
                 ...((edge.parameters ?? []).length ? { parameters: edge.parameters.map((parameter) => parameterSummary(parameter, sharedById)) } : {}),
-                ...((edge.resets ?? []).length ? { resets: edge.resets.map((reset) => resetSummary(reset, relationshipResetAdds(edge, document.nodes, reset))) } : {})
+                ...((edge.resets ?? []).length ? { resets: edge.resets.map((reset) => resetSummary(reset, relationshipResetAdds(edge, document.nodes, reset))) } : {}),
+                ...((edge.conditions ?? []).length ? { conditions: edge.conditions.map((condition) => conditionSummary(condition, sharedById)) } : {})
             };
         }),
         ...(shared.length ? { sharedParameters: shared } : {}),
@@ -820,7 +831,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         edgeIds.forEach((id) => entities.delete(id));
         removedEdges.flatMap((edge) => edge.parameters ?? []).forEach((parameter) => entities.delete(parameter.id));
         for (const owner of [node, ...removedEdges]) dropResets(owner, () => true);
-        for (const item of [...node.states, ...node.sourceTerms, ...node.sourceTerms.flatMap((term) => term.parameters ?? [])]) entities.delete(item.id);
+        for (const item of [...node.states, ...node.sourceTerms, ...node.sourceTerms.flatMap((term) => term.parameters ?? []), ...(node.conditions ?? []).flatMap((condition) => condition.parameters ?? [])]) entities.delete(item.id);
         document.nodes = document.nodes.filter((item) => item.id !== key);
         entities.delete(key);
         for (const record of document.relationshipArrays ?? []) {

@@ -19,7 +19,8 @@ function modelParameters(model) {
     return [
         ...(model.sharedParameters ?? []).map((parameter) => ({ parameter, owner: 'Shared' })),
         ...(model.edges ?? []).flatMap((edge) => (edge.parameters ?? []).map((parameter) => ({ parameter, owner: edge.name }))),
-        ...(model.nodes ?? []).flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).map((parameter) => ({ parameter, owner: `${node.name} · source term` }))))
+        ...(model.nodes ?? []).flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).map((parameter) => ({ parameter, owner: `${node.name} · source term` })))),
+        ...(model.nodes ?? []).flatMap((node) => (node.conditions ?? []).flatMap((condition) => (condition.parameters ?? []).map((parameter) => ({ parameter, owner: `${node.name} · ${condition.name}` }))))
     ];
 }
 
@@ -131,6 +132,7 @@ export function twinOutline(document) {
         }
     };
     for (const node of document.nodes ?? []) for (const term of node.sourceTerms ?? []) read(term.parameters, [node.id]);
+    for (const node of document.nodes ?? []) for (const condition of node.conditions ?? []) read(condition.parameters, [node.id]);
     for (const edge of document.edges ?? []) read(edge.parameters, [edge.source?.nodeId, edge.target?.nodeId]);
     // A relationship array's definition is read at every node of the array (docs/relationshipArrays.md).
     const relationships = modelRelationships(document);

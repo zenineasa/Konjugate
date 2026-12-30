@@ -150,6 +150,8 @@
     "assistant.elsewhere.arrayResets.where": "配列のカード › 個別の関係として保存し直す、続いて各関係のカード › 式 › リセット",
     "assistant.elsewhere.componentBlock.what": "ライブラリ内のコンポーネントとしてのモデルの名前と説明",
     "assistant.elsewhere.componentBlock.where": "ポート › ライブラリに保存の名前と説明",
+    "assistant.elsewhere.conditions.what": "条件、各瞬間に成り立つ式",
+    "assistant.elsewhere.conditions.where": "ノードまたは関係のカード › 式 › 各瞬間に成り立つ › ＋ 条件、または上部バーの条件一覧",
     "assistant.elsewhere.displaySymbol.what": "記号の組版",
     "assistant.elsewhere.displaySymbol.where": "カードのパラメータータブにあるパラメーターの行 › 表示（状態は常に記号で表示されます）",
     "assistant.elsewhere.documents.what": "アシスタントにドキュメントを指定すること、またはドキュメントの送信先を変更すること",

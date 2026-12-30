@@ -661,6 +661,8 @@
     "assistant.elsewhere.tuning.where": "The parameter's row on its card's Parameters tab › Tunable, with its Fitting minimum and maximum, or Parameter tuning",
     "assistant.elsewhere.arrayResets.what": "A relationship array's resets",
     "assistant.elsewhere.arrayResets.where": "The array's card › Store back as separate relationships, then each relationship's card › Equations › Resets",
+    "assistant.elsewhere.conditions.what": "A condition, an equation that holds at every instant",
+    "assistant.elsewhere.conditions.where": "The node's or relationship's card › Equations › Holds at every instant › ＋ Condition, or the top bar's Conditions list",
     "assistant.elsewhere.arrayDetached.what": "Taking a member out of a relationship array",
     "assistant.elsewhere.arrayDetached.where": "The array's card › Members › Detach… (Undo puts a member back)",
     "assistant.elsewhere.edgeGroups.what": "Relationship groups (edge groups)",

@@ -88,8 +88,8 @@ export function createModel(title) {
 
     return {
         // states: [[symbol, name, initialValue, unit, kind?], ...] in the order the node lists them (the order a semi-implicit node updates
-        // them); kind "algebraic" for a state found at every instant so that the sum of its parts is zero
-        // (docs/proposals/algebraicConstraints.md), which the document then marks as such a file needs (markAlgebraicStates).
+        // them); kind "algebraic" for a balance, found at every instant so that the sum of its parts is zero, "found" for a state the
+        // conditions pick (docs/proposals/algebraicConstraints.md), which the document then marks as such a file needs (markAlgebraicStates).
         node(name, { type, states, position = [0, 0, 0], color = '#5d7885', shape = 'box' }) {
             const id = allocate();
             const stateIds = {};
@@ -138,7 +138,7 @@ export function createModel(title) {
             const { bindings, parameters } = compileBindings(uses, roles);
             const sourceStateUse = Object.values(uses).find((use) => use.node?.id === source.id);
             const latex = latexOf(mathJson);
-            edges.push({
+            const document = {
                 id: allocate(), name,
                 source: { nodeId: source.id, stateId: source.stateIds[sourceState ?? sourceStateUse?.state ?? Object.keys(source.stateIds)[0]] },
                 target: { nodeId: target.id, stateId: target.stateIds[targetState] },
@@ -147,7 +147,34 @@ export function createModel(title) {
                 equationModel: { latex, output: { role: 'target', stateId: target.stateIds[targetState] }, bindings, mathJson },
                 parameters,
                 appearance: { color, offset: 0 }
-            });
+            };
+            edges.push(document);
+            return { id: document.id, document, edge: true, source, target };
+        },
+        // A relationship that only holds (docs/proposals/algebraicConstraints.md, Conditions and found states): no term, its conditions
+        // added with condition(). Its ends' states are the ones it is drawn between.
+        holding(name, source, target, { sourceState, targetState, color = '#c4915d' } = {}) {
+            const document = {
+                id: allocate(), name,
+                source: { nodeId: source.id, stateId: source.stateIds[sourceState ?? Object.keys(source.stateIds)[0]] },
+                target: { nodeId: target.id, stateId: target.stateIds[targetState ?? Object.keys(target.stateIds)[0]] },
+                directionality: 'directed',
+                parameters: [],
+                appearance: { color, offset: 0 }
+            };
+            edges.push(document);
+            return { id: document.id, document, edge: true, source, target };
+        },
+        // A condition, left = right, holding at every instant, owned by a node (reading its own states, the condition's own parameters and
+        // the time) or a relationship (reading both its ends' states, the relationship's parameters and the time).
+        condition(owner, name, left, right, uses) {
+            const roles = owner.edge ? new Map([[owner.source.id, 'source'], [owner.target.id, 'target']]) : undefined;
+            const { bindings, parameters } = compileBindings(uses, roles);
+            const condition = { id: allocate(), name, left: { latex: latexOf(left), mathJson: left }, right: { latex: latexOf(right), mathJson: right }, bindings };
+            if (owner.edge) owner.document.parameters.push(...parameters);
+            else if (parameters.length) condition.parameters = parameters;
+            (owner.document.conditions ??= []).push(condition);
+            return condition;
         },
         document({ runConfiguration }) {
             const id = allocate();

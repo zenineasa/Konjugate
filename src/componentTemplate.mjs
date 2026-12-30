@@ -178,7 +178,7 @@ function validateNodeTemplate(template) {
     const stateSymbols = new Set();
     template.states.forEach((state) => {
         if (!componentTemplateIdPattern.test(state.symbol ?? '') || !state.label) throw new LocalizedError('componentTemplate.node.stateLabelSymbol');
-        if (state.kind !== undefined && !['rate', 'update', 'algebraic'].includes(state.kind)) throw new LocalizedError('componentTemplate.node.stateKind', { symbol: String(state.symbol) });
+        if (state.kind !== undefined && !['rate', 'update', 'found', 'algebraic'].includes(state.kind)) throw new LocalizedError('componentTemplate.node.stateKind', { symbol: String(state.symbol) });
         stateSymbols.add(state.symbol);
     });
     const sharedKeys = validateSharedParameters(template.sharedParameters, 'node');
@@ -194,6 +194,21 @@ function validateNodeTemplate(template) {
                 throw new LocalizedError('componentTemplate.node.parameterShared', { state: String(term.state), symbol: String(parameter.symbol), shared: String(parameter.shared) });
             }
             if (parameter.shared === undefined && !Number.isFinite(parameter.value)) throw new LocalizedError('componentTemplate.node.parameterFinite', { state: String(term.state), symbol: String(parameter.symbol) });
+        });
+    });
+    // A node template's conditions (docs/proposals/algebraicConstraints.md, Conditions and found states): each a name and its two sides,
+    // left = right, LaTeX as its sources are, holding at every instant, with parameters of its own as a source term has.
+    (template.conditions ?? []).forEach((condition) => {
+        if (!condition?.name || typeof condition.left !== 'string' || !condition.left.trim() || typeof condition.right !== 'string' || !condition.right.trim()) {
+            throw new LocalizedError('componentTemplate.node.condition');
+        }
+        const symbols = new Set();
+        (condition.parameters ?? []).forEach((parameter) => {
+            if (!componentTemplateIdPattern.test(parameter?.symbol ?? '') || !parameter.name || symbols.has(parameter.symbol) || stateSymbols.has(parameter.symbol)
+                || (parameter.shared !== undefined && !sharedKeys.has(parameter.shared)) || (parameter.shared === undefined && !Number.isFinite(parameter.value))) {
+                throw new LocalizedError('componentTemplate.node.conditionParameter', { condition: String(condition.name), symbol: String(parameter?.symbol ?? '') });
+            }
+            symbols.add(parameter.symbol);
         });
     });
 }
@@ -236,7 +251,13 @@ export function validateComponentTemplate(template) {
         if (!template.ports || !validPort(template.ports.source) || !validPort(template.ports.target)) {
             throw new LocalizedError('componentTemplate.edge.ports');
         }
-        if (!template.latex) throw new LocalizedError('componentTemplate.edge.latex');
+        // A relationship that only holds (a rigid rod, Conditions and found states) has conditions and no term.
+        (template.conditions ?? []).forEach((condition) => {
+            if (!condition?.name || typeof condition.left !== 'string' || !condition.left.trim() || typeof condition.right !== 'string' || !condition.right.trim()) {
+                throw new LocalizedError('componentTemplate.node.condition');
+            }
+        });
+        if (!template.latex && !template.conditions?.length) throw new LocalizedError('componentTemplate.edge.latex');
         (template.parameters ?? []).forEach((parameter) => {
             if (!componentTemplateIdPattern.test(parameter.symbol ?? '') || !parameter.name) throw new LocalizedError('componentTemplate.edge.parameterNameSymbol');
         });

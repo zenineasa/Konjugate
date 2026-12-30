@@ -9,7 +9,7 @@
     "section": [
         "Acausal electrical"
     ],
-    "description": "A current source between two junctions: its Current (A, from pin p through the source to pin n) is held at Set current (A, default 0.01), whatever the voltage across it. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its two pins in one step, Pin p current taking the current out of the junction at pin p and Pin n current bringing it into the junction at pin n; a current source reads no voltage.",
+    "description": "A current source between two junctions: its Current (A, from pin p through the source to pin n) is held by its current condition at Set current (A, default 0.01), whatever the voltage across it. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its two pins in one step, Pin p current taking the current out of the junction at pin p and Pin n current bringing it into the junction at pin n; a current source reads no voltage.",
     "color": "#c46a8a",
     "endpoints": [
         {
@@ -35,13 +35,15 @@
                 "label": "Current",
                 "initialValue": 0,
                 "unit": "A",
-                "kind": "algebraic"
+                "kind": "found"
             }
         ],
-        "sourceTerms": [
+        "sourceTerms": [],
+        "conditions": [
             {
-                "state": "current",
-                "expression": "\\mathrm{setCurrent}-\\mathrm{current}",
+                "name": "current",
+                "left": "\\mathrm{current}",
+                "right": "\\mathrm{setCurrent}",
                 "parameters": [
                     {
                         "name": "Set current",

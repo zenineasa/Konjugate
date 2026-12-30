@@ -1,0 +1,18 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "rigidRod",
+    "kind": "edge",
+    "name": "Rigid rod",
+    "domains": ["mechanical"],
+    "description": "A rod of fixed length between two pins in a plane, held exactly at every instant: it adds nothing to either pin's equations, and its length condition, (x of the target − x of the source)² + (y of the target − y of the source)² = Rest length², holds at every instant. Connect it from a pin whose position is set (a crank's end, a fixed pivot) to a pin whose X and Y are found (choose found on their left side): the condition picks them. Two rods to one pin, its X and Y found, close a linkage, as the rigid four-bar example does. Rest length (m, default 1) is the rod's length. Where a pin's position changes over time by its own velocity, use Rod X and Rod Y instead, which hold the length with a stiff spring.",
+    "color": "#c4915d",
+    "ports": { "source": ["x", "y"], "target": ["x", "y"] },
+    "output": { "role": "target", "state": "x" },
+    "latex": "",
+    "parameters": [
+        { "name": "Rest length", "symbol": "restLength", "value": 1, "unit": "m", "mode": "constant" }
+    ],
+    "conditions": [
+        { "name": "length", "left": "\\left(\\mathrm{targetX}-\\mathrm{sourceX}\\right)^{2}+\\left(\\mathrm{targetY}-\\mathrm{sourceY}\\right)^{2}", "right": "\\mathrm{restLength}^{2}" }
+    ]
+}

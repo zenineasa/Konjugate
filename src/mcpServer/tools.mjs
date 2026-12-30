@@ -148,6 +148,10 @@ function entityIndex(document) {
             names.set(String(term.id), `source term of “${node.name}” on ${term.state}`);
             for (const parameter of term.parameters ?? []) names.set(String(parameter.id), `parameter “${parameter.name}” of “${node.name}”`);
         }
+        for (const condition of node.conditions ?? []) {
+            names.set(String(condition.id), `condition “${condition.name}” of “${node.name}”`);
+            for (const parameter of condition.parameters ?? []) names.set(String(parameter.id), `parameter “${parameter.name}” of “${node.name}”`);
+        }
     }
     for (const edge of document.edges ?? []) {
         names.set(String(edge.id), `relationship “${edge.name}”`);
@@ -249,6 +253,7 @@ export function tuningTargets(document) {
     for (const shared of document.sharedParameters ?? []) targets.push({ id: shared.id, label: `shared › ${shared.name}`, symbol: shared.symbol, unit: shared.unit ?? '', holder: shared, key: 'value', live: shared.mode === 'live' });
     for (const node of document.nodes ?? []) {
         for (const term of node.sourceTerms ?? []) for (const item of term.parameters ?? []) parameter(node.name, item);
+        for (const item of (node.conditions ?? []).flatMap((condition) => condition.parameters ?? [])) parameter(node.name, item);
         for (const state of node.states ?? []) targets.push({ id: state.id, label: `${node.name} › ${state.name} (initial value)`, symbol: state.symbol, unit: state.unit ?? '', holder: state, key: 'initialValue', live: false });
     }
     for (const edge of document.edges ?? []) for (const item of edge.parameters ?? []) parameter(edge.name, item);

@@ -79,7 +79,7 @@ public:
             const auto& tunable = tunables_[index];
             if (tunable.shared) childAt(core_.get_child("sharedParameters"), tunable.sharedIndex).put("value", values_[index]);
             else if (tunable.arrayMember) arrays_[tunable.arrayIndex].push_back(index);
-            else if (tunable.state || tunable.sourceTerm) nodes_[tunable.nodeIndex].push_back(index);
+            else if (tunable.state || tunable.sourceTerm || tunable.condition) nodes_[tunable.nodeIndex].push_back(index);
             else edges_[tunable.edgeIndex].push_back(index);
         }
     }
@@ -95,7 +95,7 @@ public:
             for (const auto index : tuned->second) {
                 const auto& tunable = tunables_[index];
                 if (tunable.state) childAt(copy.get_child("states"), tunable.stateIndex).put("initialValue", values_[index]);
-                else childAt(childAt(copy.get_child("sourceTerms"), tunable.sourceTermIndex).get_child("parameters"), tunable.parameterIndex).put("value", values_[index]);
+                else childAt(childAt(copy.get_child(tunable.condition ? "conditions" : "sourceTerms"), tunable.sourceTermIndex).get_child("parameters"), tunable.parameterIndex).put("value", values_[index]);
             }
             visit(copy);
         });
@@ -329,6 +329,29 @@ std::vector<TunableParameter> findTunableParameters(const ModelSource& source) {
                     ++parameterIndex;
                 }
                 ++sourceTermIndex;
+            }
+            // Its conditions' parameters, the node's own as its parts' are.
+            std::size_t conditionIndex = 0;
+            if (const auto conditions = node.get_child_optional("conditions")) for (const auto& conditionEntry : *conditions) {
+                std::size_t parameterIndex = 0;
+                if (const auto parameters = conditionEntry.second.get_child_optional("parameters")) for (const auto& parameterEntry : *parameters) {
+                    const auto& parameter = parameterEntry.second;
+                    if (parameter.get_child_optional("tuning")) {
+                        TunableParameter tunable;
+                        tunable.condition = true;
+                        tunable.nodeIndex = nodeIndex;
+                        tunable.sourceTermIndex = conditionIndex;
+                        tunable.parameterIndex = parameterIndex;
+                        tunable.parameterId = parameter.get<std::uint64_t>("id");
+                        tunable.name = parameter.get<std::string>("name", "");
+                        tunable.initialValue = parameter.get<double>("value");
+                        tunable.bounds.minimum = parameter.get<double>("tuning.minimum");
+                        tunable.bounds.maximum = parameter.get<double>("tuning.maximum");
+                        found.push_back(std::move(tunable));
+                    }
+                    ++parameterIndex;
+                }
+                ++conditionIndex;
             }
             ++nodeIndex;
         });
@@ -615,8 +638,8 @@ FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const Fitting
             childAt(childAt(nodes, tunable.nodeIndex).get_child("states"), tunable.stateIndex).put("initialValue", parameterValues[index]);
             continue;
         }
-        auto& parameters = tunable.sourceTerm
-            ? childAt(childAt(nodes, tunable.nodeIndex).get_child("sourceTerms"), tunable.sourceTermIndex).get_child("parameters")
+        auto& parameters = tunable.sourceTerm || tunable.condition
+            ? childAt(childAt(nodes, tunable.nodeIndex).get_child(tunable.condition ? "conditions" : "sourceTerms"), tunable.sourceTermIndex).get_child("parameters")
             : childAt(edges, tunable.edgeIndex).get_child("parameters");
         childAt(parameters, tunable.parameterIndex).put("value", parameterValues[index]);
     }

@@ -150,6 +150,8 @@
     "assistant.elsewhere.arrayResets.where": "La scheda dell’array › Salva di nuovo come relazioni separate, poi la scheda di ogni relazione › Equazioni › Reset",
     "assistant.elsewhere.componentBlock.what": "Il nome e la descrizione del modello come componente nella libreria",
     "assistant.elsewhere.componentBlock.where": "Porte › Salva nella mia libreria, con Nome e Descrizione",
+    "assistant.elsewhere.conditions.what": "Una condizione, un’equazione che vale a ogni istante",
+    "assistant.elsewhere.conditions.where": "La scheda del nodo o della relazione › Equazioni › Vale a ogni istante › ＋ Condizione, oppure l’elenco Condizioni nella barra in alto",
     "assistant.elsewhere.displaySymbol.what": "Come si compone un simbolo",
     "assistant.elsewhere.displaySymbol.where": "La riga del parametro nella scheda Parametri della sua scheda › Visualizzato come (uno stato è sempre mostrato con il suo simbolo)",
     "assistant.elsewhere.documents.what": "Indicare un documento all’assistente, o cambiare dove ne può essere inviato uno",

@@ -159,6 +159,7 @@ export function modelQuantityWords(document) {
     for (const node of document?.nodes ?? []) {
         for (const state of node.states ?? []) words.push(state.name, state.unit ?? '');
         for (const term of node.sourceTerms ?? []) parameters(term.parameters);
+        parameters((node.conditions ?? []).flatMap((condition) => condition.parameters ?? []));
     }
     for (const edge of document?.edges ?? []) parameters(edge.parameters);
     parameters(document?.sharedParameters);

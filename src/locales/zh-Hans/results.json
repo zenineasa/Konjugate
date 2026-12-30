@@ -66,6 +66,7 @@
     "results.execution.closeExecutionSummaryLabel": "关闭执行摘要",
     "results.execution.communicationCut": "通信切分",
     "results.execution.computeImbalance": "计算不均衡",
+    "results.execution.conditionsHeld": "{count, plural, other {# 个条件}}在每个时刻都成立。",
     "results.execution.constraints": "{count, plural, other {# 个值}}在每个时刻求得，分为{blocks, plural, other {# 个方程组}}，在每一级中一起求解（最大的含{largest, plural, other {# 个方程}}；每次平均尝试 {tries} 次）。",
     "results.execution.constraintsAtSteps": "{count, plural, other {# 个值}}在每个时刻求得，分为{blocks, plural, other {# 个方程组}}，在每个全局时间步结束时一起求解（最大的含{largest, plural, other {# 个方程}}；每次平均尝试 {tries} 次）。",
     "results.execution.cutValue": "{selected} · 轮询 {roundRobin}",

@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import { LocalizedError } from './i18n.mjs';
+import { nodeConditionParameters } from './conditions.mjs';
 // Project-level shared parameters: a top-level `sharedParameters` array of parameter definitions
 // (id, name, symbol, value, unit, mode, optional control) that any relationship or source-term
 // parameter can link to through `sharedParameterId`. The engine resolves links itself, so a
@@ -22,7 +23,9 @@ export function liveControlParameterIds(document) {
         ...(document.sharedParameters ?? []).filter((parameter) => parameter.mode === 'live').map((parameter) => parameter.id),
         ...(document.edges ?? []).flatMap((edge) => (edge.parameters ?? []).filter(isUnlinkedLive).map((parameter) => parameter.id)),
         ...(document.nodes ?? []).flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? [])
-            .filter(isUnlinkedLive).map((parameter) => parameter.id)))
+            .filter(isUnlinkedLive).map((parameter) => parameter.id))),
+        // A node's conditions' parameters are the node's (docs/proposals/algebraicConstraints.md, Conditions and found states).
+        ...(document.nodes ?? []).flatMap((node) => nodeConditionParameters(node).filter(isUnlinkedLive).map((parameter) => parameter.id))
     ]);
 }
 
@@ -54,6 +57,7 @@ export function resolveSharedParameters(document) {
         for (const reset of array.definition?.resets ?? []) (reset.parameters ?? []).forEach(bake);
     }
     for (const node of resolved.nodes ?? []) for (const term of node.sourceTerms ?? []) (term.parameters ?? []).forEach(bake);
+    for (const node of resolved.nodes ?? []) nodeConditionParameters(node).forEach(bake);
     // A computational-node provider binds shared parameters directly (a node has none of its own): each such binding
     // gets the shared parameter itself, baked as a linked parameter is.
     for (const node of resolved.nodes ?? []) {

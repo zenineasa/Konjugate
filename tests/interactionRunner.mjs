@@ -26,6 +26,8 @@ import { describeComponentDocument as describeInV2, placeComponentAsReleased as 
 import { allToAllFireflies, conductionGroup, diffusionArray, programArray } from './fixtures/relationshipArrayModels.mjs';
 import { largeModel } from '../benchmarks/largeModels/models.mjs';
 import { diodeClamp } from './engine/fixtures/algebraicModels.mjs';
+import { relationshipConditionFromFields } from '../src/conditions.mjs';
+import { markAlgebraicStates } from '../src/algebraicStates.mjs';
 import { createLibraryCircuit } from './engine/fixtures/acausalLibrary.mjs';
 import { projectFilesIn, savedFingerprint } from './fixtures/roundTripSaves.mjs';
 import { labelInSentence } from '../src/twinWindow/common.mjs';
@@ -16676,7 +16678,7 @@ class Heater(Node):
         const card = `#nodeEditorStates .stateCard[data-symbol="v"]`;
         assert.equal(await evaluate(window, `Boolean(document.querySelector('${card} .solvedTogether'))`), false, 'A Rate names states solved together with it.');
         await evaluate(window, `document.querySelector('${card} .stateKind').click()`);
-        assert.equal(await evaluate(window, `document.querySelector('${card} .kindOption[data-kind="algebraic"] small').textContent`), tr('cards.node.kind.found'));
+        assert.equal(await evaluate(window, `document.querySelector('${card} .kindOption[data-kind="algebraic"] small').textContent`), tr('cards.node.kind.sumZero'));
         await evaluate(window, `document.querySelector('${card} .kindOption[data-kind="algebraic"]').click()`);
         await waitFor(window, `window.__debugProject.serialize().nodes[0].states[0].kind === 'algebraic'`, 'Choosing 0 = did not make Left\'s voltage algebraic.');
         // Its left side and its line say so; the canvas marks it.
@@ -16760,7 +16762,8 @@ class Heater(Node):
         await waitFor(window, `window.__debugProject.serialize().nodes.length === 3`, 'The resistor was not placed between the junctions.');
         const placed = await savedProject();
         const resistor = placed.nodes.find((node) => node.name === 'Resistor');
-        assert.deepEqual(resistor.states.map((state) => [state.symbol, state.kind]), [['current', 'algebraic']]);
+        assert.deepEqual(resistor.states.map((state) => [state.symbol, state.kind]), [['current', 'found'], ['voltageAcross', 'algebraic']]);
+        assert.deepEqual((resistor.conditions ?? []).map((condition) => condition.name), ['Ohm\'s law'], 'The resistor did not bring Ohm\'s law as its condition.');
         const junctionIds = placed.nodes.filter((node) => node.name.startsWith('Junction')).map((node) => node.id);
         const pins = placed.edges.filter((edge) => edge.sentinel === undefined);
         assert.equal(pins.length, 4, 'The resistor did not bring its four pins.');
@@ -16780,6 +16783,35 @@ class Heater(Node):
         assert.deepEqual(await savedProject(), twoJunctions, 'One undo did not take the resistor and its pins away together.');
         await undoRedo('redo');
         assert.deepEqual(await savedProject(), placed, 'Redo did not bring the resistor and its pins back as placed.');
+        await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
+    });
+
+    // Review fix: every library template that holds a condition, placed, is saved, opened and saved again as it was.
+    await run('every acausal and hydraulic library part placed is saved, opened and saved again the same', async () => {
+        await loadKinds([]);
+        await evaluate(window, `if (document.querySelector('#componentLibraryPanel').hidden) document.querySelector('#componentLibraryButton').click()`);
+        await waitFor(window, `document.querySelectorAll('.componentLibraryItem').length > 0`, 'Component library did not load any templates.');
+        const place = async (templateId, between = []) => {
+            const count = await evaluate(window, `window.__debugProject.serialize().nodes.length`);
+            await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(between)})`);
+            await evaluate(window, `document.querySelector('[data-template-id="${templateId}"]').click()`);
+            await waitFor(window, `window.__debugProject.serialize().nodes.length > ${count}`, `${templateId} was not placed.`);
+            return (await savedProject()).nodes.at(-1).id;
+        };
+        const junctions = async (templateId) => [await place(templateId), await place(templateId)];
+        const pins = await junctions('acausalJunction');
+        for (const templateId of ['acausalResistor', 'acausalCapacitor', 'acausalInductor', 'acausalDiode', 'acausalVoltageSource', 'acausalCurrentSource']) await place(templateId, pins);
+        await place('acausalGround');
+        const ends = await junctions('hydraulicJunction');
+        for (const templateId of ['hydraulicPipe', 'hydraulicPump']) await place(templateId, ends);
+        await place('hydraulicTank');
+        const first = await evaluate(window, `window.__debugProject.fileContent()`);
+        assert.ok(JSON.parse(first).nodes.some((node) => (node.conditions ?? []).length), 'No part placed holds a condition.');
+        await evaluate(window, `window.__debugProject.load(${first})`);
+        await waitFor(window, `window.__debugProject.serialize().nodes.length === ${JSON.parse(first).nodes.length}`, 'The saved parts did not open.');
+        const second = await evaluate(window, `window.__debugProject.fileContent()`);
+        const withoutStamps = (text) => { const document = JSON.parse(text); delete document.ownership; return document; };
+        assert.deepEqual(withoutStamps(second), withoutStamps(first), 'The library parts were saved otherwise after opening them.');
         await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
     });
 
@@ -16817,6 +16849,181 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#validationPanel').hidden = true`);
     });
 
+    // Conditions and found states (docs/proposals/algebraicConstraints.md, Conditions and found states): a bead held on a rod of length 2
+    // from a pivot, the rod a relationship that only holds its length, the bead's x found by it.
+    const rodProject = () => {
+        const pivot = { id: 1, name: 'Pivot', position: [-3, 0, 0], appearance: kindsBox, states: [{ id: 2, name: 'X', symbol: 'x', initialValue: 0, unit: 'm', kind: 'rate' }], sourceTerms: [] };
+        const bead = { id: 10, name: 'Bead', position: [3, 0, 0], appearance: kindsBox, states: [{ id: 11, name: 'X', symbol: 'x', initialValue: 1.5, unit: 'm', kind: 'found' }], sourceTerms: [] };
+        const rod = { id: 20, name: 'Rod', source: { nodeId: 1, stateId: 2 }, target: { nodeId: 10, stateId: 11 }, directionality: 'directed', equation: '',
+            parameters: [{ id: 21, name: 'Length', symbol: 'restLength', value: 2, unit: 'm', mode: 'constant' }], appearance: { color: '#c4915d', offset: 0 } };
+        const read = relationshipConditionFromFields(rod, [pivot, bead], { id: 22 }, { name: 'length', left: '\\left(\\mathrm{targetX}-\\mathrm{sourceX}\\right)^{2}', right: '\\mathrm{restLength}^{2}' });
+        return markAlgebraicStates({ ...kindsProject([pivot, bead]), edges: [{ ...rod, conditions: [read.condition] }] });
+    };
+    // A mixture: a decays, c is what is left of a total of 1, written by hand below as a condition on the node.
+    const mixtureNode = () => ({
+        id: 1, name: 'Mixture', position: [0, 0, 0], appearance: kindsBox,
+        states: [{ id: 2, name: 'A', symbol: 'a', initialValue: 1, kind: 'rate' }, { id: 3, name: 'C', symbol: 'c', initialValue: 0, kind: 'rate' }],
+        sourceTerms: [kindsTerm(4, 'a', 2, '-a', ['Negate', 'a'], [{ symbol: 'a', kind: 'state', nodeId: 1, stateId: 2 }], false)]
+    });
+    const conditionCard = (container) => `document.querySelector('${container}')`;
+
+    await run('a relationship that only holds a rod\'s length: its card groups "Adds to its nodes\' equations" (nothing) and "Holds at every instant", the bead\'s card says found by 1 condition, and the canvas marks both before a run', async () => {
+        await loadProject(rodProject(), 2);
+        // The model check finds nothing wrong with it.
+        await settle(window, 'validation', 'The rod\'s validation');
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#validationIssues .validationIssue')].map((issue) => issue.dataset.code + ': ' + issue.textContent.trim())`), [], 'The rod model has findings.');
+        // Before any run the canvas marks the bead's x found, and the rod's row says what it holds.
+        await waitFor(window, `document.querySelector('.node-label-container[data-node="10"] .stateFoundMark')?.textContent === ${pageLiteral(tr('canvas.label.foundState'))}`, 'The canvas does not mark the bead\'s x found.');
+        assert.equal(await evaluate(window, `Boolean(document.querySelector('.node-label-container[data-node="1"] .stateFoundMark'))`), false, 'The pivot\'s Rate is marked found.');
+        await waitFor(window, `(document.querySelector('.relationshipRow[data-relationship="20"]')?.textContent ?? '').includes(${pageLiteral(tr('canvas.bundle.holds', { conditions: 'length' }))})`,
+            `The rod's row does not say it holds its length: ${await evaluate(window, `document.querySelector('.relationshipRow[data-relationship="20"]')?.textContent ?? null`)}`);
+        await openRelationship('Rod');
+        // It adds nothing, said in words, with ＋ Term to add one; it holds its length, the two sides in math fields, and the counts balance.
+        assert.equal(await evaluate(window, `document.querySelector('#edgeAddsNothing').hidden`), false, 'The rod\'s card does not say it adds nothing.');
+        assert.equal(await evaluate(window, `document.querySelector('#editAddEdgeTerm').hidden`), false, 'The rod\'s card offers no ＋ Term.');
+        const group = conditionCard('#edgeConditions');
+        assert.equal(await evaluate(window, `${group}.querySelector('.equationGroupHeading span').textContent`), tr('cards.conditions.heading'));
+        assert.equal(await evaluate(window, `${group}.querySelector('.addCondition').textContent`), tr('cards.conditions.add'));
+        assert.deepEqual(await evaluate(window, `[...${group}.querySelectorAll('.conditionLine')].map((line) => line.querySelector('.conditionName').value)`), ['length']);
+        assert.deepEqual(await evaluate(window, `[...${group}.querySelectorAll('.conditionLine math-field')].map((field) => field.tagName.toLowerCase())`), ['math-field', 'math-field'], 'A condition\'s sides are not in the equation editor.');
+        assert.equal(await evaluate(window, `${group}.querySelector('.conditionCount').textContent`), tr('cards.conditions.count.balanced', { found: 1, held: 1 }));
+        // The bead's card: its x is found by 1 condition, a link to it, and the counts; the bead holds none of its own and says who holds it.
+        await openNode('Bead');
+        await waitFor(window, `Boolean(document.querySelector('#nodeEditorStates .foundByLink'))`, 'The bead\'s x does not say what finds it.');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeEditorStates .foundByLink').textContent`), tr('cards.node.foundBy', { count: 1 }));
+        assert.equal(await evaluate(window, `${conditionCard('#nodeConditions')}.querySelector('.conditionNone').textContent`), tr('cards.conditions.noneOfItsOwn'));
+        assert.equal(await evaluate(window, `${conditionCard('#nodeConditions')}.querySelector('.conditionHolder').textContent`), 'Rod ›');
+        await evaluate(window, `${conditionCard('#nodeConditions')}.querySelector('.conditionHolder').click()`);
+        await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === 'Rod'`, 'The holder did not open the rod\'s card.');
+    });
+
+    await run('＋ Condition on a node shows whether the counts balance before adding, and Add makes the condition and the ticked state found in one undo step', async () => {
+        await loadKinds([mixtureNode()]);
+        const asLoaded = await savedProject();
+        await openNode('Mixture');
+        const group = conditionCard('#nodeConditions');
+        await evaluate(window, `${group}.querySelector('.addCondition').click()`);
+        await waitFor(window, `Boolean(${group}.querySelector('.conditionForm'))`, '＋ Condition did not open its form.');
+        assert.equal(await evaluate(window, `${group}.querySelector('.conditionFormPreview').textContent`), tr('cards.conditions.form.preview.type'));
+        await evaluate(window, `(() => { const form = ${group}.querySelector('.conditionForm'); const name = form.querySelector('.conditionFormName'); name.value = 'total'; name.dispatchEvent(new Event('input', { bubbles: true }));
+            for (const [selector, latex] of [['.conditionFormLeft', 'a+c'], ['.conditionFormRight', '1']]) { const field = form.querySelector(selector); field.setValue(latex); field.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
+        // c, which nothing reaches, is ticked; a, which decays, is not; and the counts balance before anything is added.
+        assert.deepEqual(await evaluate(window, `[...${group}.querySelectorAll('.conditionFormState input')].map((box) => [box.dataset.stateId, box.checked])`), [['2', false], ['3', true]]);
+        assert.equal(await evaluate(window, `${group}.querySelector('.conditionFormPreview').textContent`), tr('cards.conditions.form.preview.balanced', { nodes: 'Mixture', found: 1, conditions: 1 }));
+        assert.deepEqual(await savedProject(), asLoaded, 'The form changed the model before Add.');
+        await evaluate(window, `${group}.querySelector('.conditionFormAdd').click()`);
+        await waitFor(window, `(window.__debugProject.serialize().nodes[0].conditions ?? []).length === 1`, 'Add did not put the condition on the node.');
+        const added = await savedProject();
+        assert.deepEqual(added.nodes[0].states.map((state) => state.kind), ['rate', 'found']);
+        assert.equal(added.nodes[0].conditions[0].name, 'total');
+        assert.deepEqual([added.nodes[0].conditions[0].left.latex, added.nodes[0].conditions[0].right.latex], ['a+c', '1']);
+        // What the file needs for it follows, as Save writes it: the requirement and the sentinel.
+        const written = JSON.parse(await evaluate(window, `window.__debugProject.fileContent()`));
+        assert.ok((written.requires ?? []).includes('algebraicStates'), 'What Save writes does not require algebraic states.');
+        assert.ok(written.edges.some((edge) => edge.sentinel === 'algebraicStates'), 'What Save writes has no sentinel.');
+        await waitFor(window, `${group}.querySelector('.conditionCount')?.textContent === ${pageLiteral(tr('cards.conditions.count.balanced', { found: 1, held: 1 }))}`, 'The card does not count 1 found · 1 held.');
+        // One undo takes the condition and c's kind back together, and the file is as it was; one redo brings both.
+        await undoRedo('undo');
+        assert.deepEqual(await savedProject(), asLoaded, 'One undo did not take the condition and the found state back together.');
+        await undoRedo('redo');
+        assert.deepEqual(await savedProject(), added, 'Redo did not bring the condition back as added.');
+    });
+
+    // Review fixes: a name typed that nothing has yet reads as a new parameter in the form; a node's condition's parameters are on its
+    // Parameters tab; and renaming a state the condition reads keeps what it reads, with no new parameter.
+    await run('a node\'s condition typed with a new name previews balanced and ticks its state, its new parameter is edited on the Parameters tab, and renaming a state it reads keeps the condition', async () => {
+        await loadKinds([mixtureNode()]);
+        await openNode('Mixture');
+        const group = conditionCard('#nodeConditions');
+        await evaluate(window, `${group}.querySelector('.addCondition').click()`);
+        await waitFor(window, `Boolean(${group}.querySelector('.conditionForm'))`, '＋ Condition did not open its form.');
+        await evaluate(window, `(() => { const form = ${group}.querySelector('.conditionForm'); const name = form.querySelector('.conditionFormName'); name.value = 'total'; name.dispatchEvent(new Event('input', { bubbles: true }));
+            for (const [selector, latex] of [['.conditionFormLeft', 'a+c'], ['.conditionFormRight', 'k']]) { const field = form.querySelector(selector); field.setValue(latex); field.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
+        // k is nothing yet: it reads as the parameter Add will make, so the preview counts and c is ticked.
+        assert.deepEqual(await evaluate(window, `[...${group}.querySelectorAll('.conditionFormState input')].map((box) => [box.dataset.stateId, box.checked])`), [['2', false], ['3', true]], 'A new name kept the form from ticking c.');
+        assert.equal(await evaluate(window, `${group}.querySelector('.conditionFormPreview').textContent`), tr('cards.conditions.form.preview.balanced', { nodes: 'Mixture', found: 1, conditions: 1 }));
+        await evaluate(window, `${group}.querySelector('.conditionFormAdd').click()`);
+        await waitFor(window, `(window.__debugProject.serialize().nodes[0].conditions ?? []).length === 1`, 'Add did not put the condition on the node.');
+        const added = await savedProject();
+        assert.deepEqual(added.nodes[0].states.map((state) => state.kind), ['rate', 'found']);
+        assert.deepEqual(added.nodes[0].conditions[0].parameters.map((parameter) => [parameter.symbol, parameter.value]), [['k', 1]]);
+        const parameterId = added.nodes[0].conditions[0].parameters[0].id;
+        // On the Parameters tab, under the condition's name, edited as any parameter is, in one undo step.
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="parameters"]').click()`);
+        const conditionGroup = `document.querySelector('#nodeEditorParameters .conditionParameterGroup')`;
+        await waitFor(window, `Boolean(${conditionGroup})`, 'The node\'s Parameters tab does not list its condition\'s parameters.');
+        assert.equal(await evaluate(window, `${conditionGroup}.querySelector('h3').textContent`), tr('cards.conditions.parameters', { condition: 'total' }));
+        await typeInto(`${conditionGroup}.querySelector('.editorParameterRow [data-field="value"]')`, '2');
+        await waitFor(window, `window.__debugProject.serialize().nodes[0].conditions[0].parameters[0].value === 2`, 'The condition\'s parameter did not take its new value.');
+        await undoRedo('undo');
+        assert.deepEqual(await savedProject(), added, 'One undo did not put the condition\'s parameter back.');
+        await undoRedo('redo');
+        // c renamed z: the condition reads z, the parameter is still k alone.
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        await openStateFields(window, 'c');
+        await typeInto(`document.querySelector('#nodeEditorStates .stateCard[data-symbol="c"] .editorStateRow [data-field="symbol"]')`, 'z');
+        await waitFor(window, `window.__debugProject.serialize().nodes[0].states[1].symbol === 'z'`, 'The state was not renamed.');
+        const renamed = (await savedProject()).nodes[0].conditions[0];
+        assert.equal(renamed.left.latex, 'a+z');
+        assert.deepEqual(renamed.parameters.map((parameter) => [parameter.id, parameter.symbol, parameter.value]), [[parameterId, 'k', 2]], 'Renaming the state made a parameter of its old name.');
+        assert.ok(renamed.bindings.some((binding) => binding.kind === 'state' && binding.stateId === 3 && binding.symbol === 'z'), 'The condition no longer reads the renamed state.');
+        await settle(window, 'validation', 'The renamed mixture\'s validation');
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#validationIssues .validationIssue')].map((issue) => issue.dataset.code)`), [], 'The renamed mixture has findings.');
+    });
+
+    await run('a relationship\'s condition typed with a new name previews balanced and ticks the end\'s state it reads, and Add makes the name the relationship\'s parameter', async () => {
+        const pivot = { id: 1, name: 'Pivot', position: [-3, 0, 0], appearance: kindsBox, states: [{ id: 2, name: 'X', symbol: 'x', initialValue: 0, unit: 'm', kind: 'rate' }], sourceTerms: [] };
+        const bead = { id: 10, name: 'Bead', position: [3, 0, 0], appearance: kindsBox, states: [{ id: 11, name: 'X', symbol: 'x', initialValue: 1.5, unit: 'm', kind: 'rate' }], sourceTerms: [] };
+        const rod = { id: 20, name: 'Rod', source: { nodeId: 1, stateId: 2 }, target: { nodeId: 10, stateId: 11 }, directionality: 'directed', equation: '', parameters: [], appearance: { color: '#c4915d', offset: 0 } };
+        await loadProject({ ...kindsProject([pivot, bead]), edges: [rod] }, 2);
+        await openRelationship('Rod');
+        const group = conditionCard('#edgeConditions');
+        await evaluate(window, `${group}.querySelector('.addCondition').click()`);
+        await waitFor(window, `Boolean(${group}.querySelector('.conditionForm'))`, '＋ Condition did not open its form.');
+        await evaluate(window, `(() => { const form = ${group}.querySelector('.conditionForm');
+            for (const [selector, latex] of ${pageLiteral([['.conditionFormLeft', '\\left(\\mathrm{targetX}-\\mathrm{sourceX}\\right)^{2}'], ['.conditionFormRight', '\\mathrm{len}^{2}']])}) { const field = form.querySelector(selector); field.setValue(latex); field.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
+        // len is nothing yet: it reads as the parameter Add will make, so a state it reads is ticked and the counts balance.
+        await waitFor(window, `[...${group}.querySelectorAll('.conditionFormState input')].some((box) => box.checked)`, `A new name kept the form from ticking a state: ${await evaluate(window, `${group}.querySelector('.conditionFormPreview').textContent`)}`);
+        assert.equal(await evaluate(window, `${group}.querySelector('.conditionFormPreview').classList.contains('balanced')`), true, `The preview does not balance: ${await evaluate(window, `${group}.querySelector('.conditionFormPreview').textContent`)}`);
+        // The bead's x is the one to find, the pivot's kept: chosen as a person chooses, and it still balances.
+        await evaluate(window, `(() => { for (const box of ${group}.querySelectorAll('.conditionFormState input')) { box.checked = box.dataset.stateId === '11'; box.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+        assert.equal(await evaluate(window, `${group}.querySelector('.conditionFormPreview').classList.contains('balanced')`), true, `The preview does not balance on the bead: ${await evaluate(window, `${group}.querySelector('.conditionFormPreview').textContent`)}`);
+        await evaluate(window, `${group}.querySelector('.conditionFormAdd').click()`);
+        await waitFor(window, `(window.__debugProject.serialize().edges.find((edge) => edge.id === 20)?.conditions ?? []).length === 1`, 'Add did not put the condition on the rod.');
+        const added = await savedProject();
+        assert.deepEqual(added.edges.find((edge) => edge.id === 20).parameters.map((parameter) => [parameter.symbol, parameter.value]), [['len', 1]]);
+        assert.equal(added.nodes.find((node) => node.id === 10).states[0].kind, 'found');
+    });
+
+    await run('the top bar\'s Conditions list groups conditions by what is solved together with their counts, a row opens its owner\'s card, and right-click and Add › Condition… start one', async () => {
+        await loadProject(rodProject(), 2);
+        await waitFor(window, `document.querySelector('#conditionsButtonCount').textContent === '1'`, 'The Conditions button does not count the rod\'s condition.');
+        await evaluate(window, `document.querySelector('#conditionsButton').click()`);
+        await waitFor(window, `!document.querySelector('#conditionsPanel').hidden && document.querySelectorAll('.conditionsPanelGroup').length === 1`, 'The Conditions list did not open with one group.');
+        assert.equal(await evaluate(window, `document.querySelector('.conditionsPanelGroup .conditionCount').textContent`), tr('cards.conditions.count.balanced', { found: 1, held: 1 }));
+        assert.equal(await evaluate(window, `document.querySelectorAll('.conditionsPanelRow').length`), 1);
+        await evaluate(window, `document.querySelector('.conditionsPanelRow').click()`);
+        await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === 'Rod'`, 'The row did not open the rod\'s card.');
+        await evaluate(window, `document.querySelector('#closeConditionsPanel').click()`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        // Right-click a node › Add a condition…: its card opens at the form.
+        await rightClickElement(window, `document.querySelector('.node-label-container[data-node="10"] .objectLabel')`);
+        await waitFor(window, `!document.querySelector('#nodeContextMenu').classList.contains('hidden')`, 'Right-clicking the bead did not open its menu.');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeContextAddCondition strong').textContent`), tr('canvas.nodeMenu.addCondition'));
+        await evaluate(window, `document.querySelector('#nodeContextAddCondition').click()`);
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Bead' && Boolean(document.querySelector('#nodeConditions .conditionForm'))`, 'Add a condition… did not open the bead\'s card at the form.');
+        await evaluate(window, `document.querySelector('#nodeConditions .conditionFormCancel').click()`);
+        // Add (+) › Condition… with nothing selected asks which node or relationship holds it.
+        await evaluate(window, `window.__debugTransform.selectExactly([])`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await evaluate(window, `document.querySelector('#addCondition').click()`);
+        await waitFor(window, `!document.querySelector('#conditionOwnerChooser').classList.contains('hidden')`, 'Add › Condition… did not ask which owner.');
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#conditionOwnerList .conditionOwnerChoice')].map((choice) => choice.dataset.ownerKind + ':' + choice.dataset.ownerId)`).then((list) => list.includes('relationship:20') && list.includes('node:10')), true);
+        await evaluate(window, `document.querySelector('#conditionOwnerList .conditionOwnerChoice[data-owner-kind="relationship"]').click()`);
+        await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && Boolean(document.querySelector('#edgeConditions .conditionForm'))`, 'Choosing the rod did not open its card at the form.');
+        await evaluate(window, `document.querySelector('#edgeConditions .conditionFormCancel').click()`);
+    });
+
     await run('a project with algebraic states opened from the system and saved where it is keeps its kinds, requirement and sentinel, the same at every save', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'konjugate-algebraic-'));
         let opened = null;
@@ -16828,7 +17035,8 @@ class Heater(Node):
             opened = await driver.waitForNewHandle(before);
             await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === 'Diode clamp'`, 'The diode clamp did not open.', 60000);
             await settle(opened, 'validation', 'The diode clamp\'s validation');
-            assert.equal(await evaluate(opened, `[...document.querySelectorAll('.node-label-container')].find((label) => label.textContent.includes('Junction'))?.querySelector('.stateKindMark')?.textContent ?? null`), '0 =');
+            // Its labels are drawn once the window has laid out its canvas, which may come after the model check.
+            await waitFor(opened, `([...document.querySelectorAll('.node-label-container')].find((label) => label.textContent.includes('Junction'))?.querySelector('.stateKindMark')?.textContent ?? null) === '0 ='`, 'The junction is not marked 0 = on the canvas.');
             const { stat } = await import('node:fs/promises');
             const { watch } = await import('node:fs');
             // Saved where it is (Save), told by the folder's watcher, listening before Save is pressed.

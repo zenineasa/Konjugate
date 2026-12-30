@@ -37,7 +37,10 @@ test('the Rate states a model\'s algebraic states meet are those their equations
     const document = twoTimeConstants();
     assert.deepEqual(statesMeetingConstraints(document).map((entry) => entry.node), ['Slow capacitor', 'Fast capacitor'], 'The clock, which nothing algebraic reads, is not one.');
     const plain = structuredClone(document);
-    plain.nodes.forEach((node) => node.states.forEach((state) => { if (state.kind === 'algebraic') state.kind = 'rate'; }));
+    plain.nodes.forEach((node) => {
+        node.states.forEach((state) => { if (state.kind === 'algebraic' || state.kind === 'found') state.kind = 'rate'; });
+        delete node.conditions;
+    });
     assert.deepEqual(statesMeetingConstraints(plain), [], 'A model without algebraic states has none.');
 });
 
@@ -73,7 +76,10 @@ test('nothing is said in the constraints\' words under Stiff, for growth no step
         assert.deepEqual(withConstraintStiffness(document, [kept]), [kept]);
     }
     const plain = structuredClone(document);
-    plain.nodes.forEach((node) => node.states.forEach((state) => { if (state.kind === 'algebraic') state.kind = 'rate'; }));
+    plain.nodes.forEach((node) => {
+        node.states.forEach((state) => { if (state.kind === 'algebraic' || state.kind === 'found') state.kind = 'rate'; });
+        delete node.conditions;
+    });
     assert.deepEqual(withConstraintStiffness(plain, [engine]), [engine]);
 });
 

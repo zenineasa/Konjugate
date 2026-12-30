@@ -42,7 +42,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { checkGradientWithEngine, runWithEngine, startEngineRun, validateWithEngine } from '../../src/engineAdapter.mjs';
+import { checkGradientWithEngine, fitWithEngine, runWithEngine, startEngineRun, validateWithEngine } from '../../src/engineAdapter.mjs';
 import { EngineSession } from '../../src/engineSession.mjs';
 import { algebraicBlocks } from '../../src/algebraicStates.mjs';
 import { requiresWithFittedParts } from '../../src/fittedParts.mjs';
@@ -260,6 +260,67 @@ const exp = (value) => value.toExponential(1);
     assert.deepEqual(named, result.constraints.list.map((entry) => [...entry.stateIds].sort((left, right) => left - right)), 'The editor names the block the engine solved, through the array.');
     assert.deepEqual(named, [junctions.map((junction) => junction.stateIds.v)]);
     lines.push('Five junctions linked by a relationship array held packed: one block of five, as the editor names it, each junction exact.');
+}
+
+// ---- Rods held as a relationship array: every member's condition checked and met ---------------------------------------------------
+// A relationship array of rods that only hold their length (conditions, no equation, no reset) is compiled member by member, and the model
+// check reads every member as the plan does: a flaw in a member past the first is found, as in the same rods kept separately.
+{
+    const rods = (secondFound) => {
+        const model = createModel('Rods in an array');
+        const pivots = [0, 1, 2].map((place) => model.node(`Pivot ${place + 1}`, { states: [['x', 'X', place * 10, 'm']] }));
+        const beads = [0, 1, 2].map((place) => model.node(`Bead ${place + 1}`, { states: [['x', 'X', place * 10 + 1.5, 'm', place === 1 && !secondFound ? 'rate' : 'found']] }));
+        pivots.forEach((pivot, place) => {
+            model.sourceTerm(pivot, 'x', 0, {});
+            const rod = model.holding(`Rod ${place + 1}`, pivot, beads[place]);
+            model.condition(rod, 'length', ['Power', difference('targetX', 'sourceX'), 2], ['Power', 'restLength', 2],
+                { targetX: state(beads[place], 'x'), sourceX: state(pivot, 'x'), restLength: parameter('Rod length', 2, 'm') });
+        });
+        return { document: model.document({ runConfiguration: { name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 } }), beads };
+    };
+    const { packRelationshipArrays, storeAsRelationshipArray } = await import('../../src/relationshipArrays.mjs');
+    const packedOf = (document) => {
+        const ids = document.edges.filter((edge) => edge.name.startsWith('Rod')).map((edge) => edge.id);
+        return packRelationshipArrays(storeAsRelationshipArray(document, ids, { id: 9100, name: 'Rods' }).document);
+    };
+    const good = rods(true);
+    const packed = packedOf(good.document);
+    assert.ok((packed.relationshipArrays ?? []).length === 1, 'The rods are not held as one array.');
+    const result = await samplesOf(packed, { targetTime: 0.2, globalTimeStep: 0.1, outputInterval: 0.1 });
+    good.beads.forEach((bead, place) => assert.ok(Math.abs(valueAt(result.samples.at(-1), bead.stateIds.x) - (place * 10 + 2)) <= 1e-6, `Bead ${place + 1} is not held 2 m from its pivot.`));
+    // The second bead not found: its rod's condition moves nothing, found through the array as through the rods kept apart.
+    const codes = async (document) => (await validateWithEngine(JSON.stringify(document), options)).report.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.code).sort();
+    const flawed = rods(false);
+    const apart = await codes(flawed.document);
+    assert.ok(apart.includes('conditionMovesNothing'), `The rods kept apart: ${apart}.`);
+    assert.deepEqual(await codes(packedOf(flawed.document)), apart, 'The array\'s second member is not checked as the rod kept apart is.');
+    lines.push('Three rods held as a relationship array: each bead held at its length, and a flaw in the second member found as in the rods kept apart.');
+}
+
+// ---- A node's condition's parameter, fitted as any parameter is ------------------------------------------------------------------------
+// Bead's x is found by its condition x = k t; k, the condition's own parameter, marked tunable, is fitted to measurements of x = 3t.
+{
+    const document = {
+        format: 'konjugate', version: 1, metadata: { units: 'SI' }, requires: ['algebraicStates'],
+        nodes: [{
+            id: 1, name: 'Bead', position: [0, 0, 0], sourceTerms: [], appearance: { type: 'primitive', shape: 'box', color: '#888888' },
+            states: [{ id: 2, name: 'X', symbol: 'x', initialValue: 0, kind: 'found' }],
+            conditions: [{
+                id: 3, name: 'path', left: { latex: 'x', mathJson: 'x' }, right: { latex: 'k t', mathJson: ['Multiply', 'k', 't'] },
+                bindings: [{ kind: 'state', nodeId: 1, stateId: 2, symbol: 'x' }, { kind: 'parameter', parameterId: 4, symbol: 'k' }, { kind: 'time', symbol: 't' }],
+                parameters: [{ id: 4, name: 'Speed', symbol: 'k', value: 1, unit: '', mode: 'constant', tuning: { minimum: 0, maximum: 10 } }]
+            }]
+        }],
+        edges: [],
+        runConfigurations: [{ id: 200, name: 'Default', globalTimeStep: 0.1, outputInterval: 0.1 }],
+        activeRunConfigurationId: 200
+    };
+    const csv = ['time,x', ...Array.from({ length: 11 }, (_, row) => `${(row * 0.1).toFixed(1)},${(3 * row * 0.1).toFixed(6)}`)].join('\n');
+    const fitted = await fitWithEngine(JSON.stringify(document), csv, { backend: 'nlopt-bobyqa', maxIterations: 200 }, options);
+    assert.equal(fitted.available, true, `The fit did not run: ${JSON.stringify(fitted.error ?? fitted.diagnostics ?? '')}`);
+    assert.deepEqual(fitted.report.finalParameters.map((parameter) => parameter.id ?? parameter.parameterId), [4], 'The condition\'s parameter is not the one fitted.');
+    assert.ok(Math.abs(fitted.report.finalParameters[0].value - 3) < 0.05, `The fit should recover k = 3, got ${fitted.report.finalParameters[0].value}.`);
+    lines.push(`A node's condition's parameter fitted as any parameter is: k = ${fitted.report.finalParameters[0].value.toFixed(4)} from measurements of x = 3t.`);
 }
 
 // ---- Fractions summing to one: the order study ----------------------------------------------------------------------------------------

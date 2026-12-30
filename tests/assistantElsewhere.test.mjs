@@ -28,7 +28,7 @@ const asked = {
     shortName: 'Give the heat exchanger a short name', importedShape: 'Use my STL file for the pump', nodeTurn: 'Rotate the tank node by 90 degrees',
     displaySymbol: 'Typeset the damping as a Greek zeta', edgeDescription: 'Add a description to the coupling relationship', relationshipLook: 'Make the coupling red',
     severalEquations: 'Give the relationship a second equation for the other state', liveRange: 'I want a slider for the gain while it runs',
-    tuning: 'Fit the parameters to my measurements', arrayResets: 'Change the reset of the coupling array', arrayDetached: 'Detach member 3 from the array',
+    tuning: 'Fit the parameters to my measurements', arrayResets: 'Change the reset of the coupling array', conditions: 'Hold the two pins at a fixed distance with a rigid rod', arrayDetached: 'Detach member 3 from the array',
     edgeGroups: 'Group these relationships into an edge group', terminalPositions: 'Move the terminals of the pump subsystem', componentBlock: 'Save the model to my library as a component',
     runConfigurations: 'Use all the cores in parallel', twin: 'Connect the model to my MQTT broker as a live twin', scenarios: 'Run my sandbox scenario again',
     documents: 'Point it at the pump datasheet PDF on my desktop'

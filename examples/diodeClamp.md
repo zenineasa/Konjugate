@@ -4,7 +4,7 @@
 
 ## Overview
 
-The smallest model that needs a condition holding at every instant. A 5 V, 50 Hz sine source drives a junction through a resistor R1; a diode runs from the junction to ground, and a second resistor R2 from the junction to a capacitor. The junction holds no charge, so its voltage is not something that changes at a rate: it is whatever value makes the currents into it sum to zero, at every instant. The diode's exponential current means that value cannot be written as "voltage = …", so the junction's voltage is an algebraic state (written **0 =** in its card) that Konjugate finds by Newton's method at every step. It opens ready to run.
+The smallest model that needs a condition holding at every instant. A 5 V, 50 Hz sine source drives a junction through a resistor R1; a diode runs from the junction to ground, and a second resistor R2 from the junction to a capacitor. The junction holds no charge, so its voltage is not something that changes at a rate: it is whatever value makes the currents into it sum to zero, at every instant. The diode's exponential current means that value cannot be written as "voltage = …", so the junction's voltage is a balance (written **0 =** in its card, "the sum of what reaches it is zero") that Konjugate finds by Newton's method at every step. It opens ready to run.
 
 ## Model structure
 

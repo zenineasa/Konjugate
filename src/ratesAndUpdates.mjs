@@ -2,6 +2,7 @@
 
 import { t } from './i18n.mjs';
 import { relationshipResetsOnly } from './resets.mjs';
+import { relationshipHoldsOnly } from './conditions.mjs';
 import { modelRelationships } from './modelRelationships.mjs';
 
 // Rates and Updates (docs/proposals/ratesAndUpdates.md), as the canvas and code export see them: what each state is, every
@@ -80,6 +81,8 @@ export function termsReachingStates(nodes, edges, { includeDisabled = false } = 
         const nodeIdOf = (role) => (role === 'source' ? source.nodeId : target.nodeId);
         // A relationship that only resets (a collision, docs/proposals/resetAtEvent.md) adds no term to either end.
         if (relationshipResetsOnly(edge)) continue;
+        // Nor does one that only holds (a rigid rod, docs/proposals/algebraicConstraints.md, Conditions and found states).
+        if (relationshipHoldsOnly(edge)) continue;
         const outputs = edge.equationModel?.outputs;
         if (Array.isArray(outputs)) {
             outputs.forEach((output, outputIndex) => add(output.stateId, {
@@ -109,8 +112,8 @@ export function termsReachingStates(nodes, edges, { includeDisabled = false } = 
     return reaching;
 }
 
-// What each state is, by state id: { kind: 'rate' | 'update' | 'algebraic', said } -- `said` when the file says it (only a file says
-// 'algebraic': docs/proposals/algebraicConstraints.md). A state that says
+// What each state is, by state id: { kind: 'rate' | 'update' | 'algebraic' | 'found', said } -- `said` when the file says it (only a file
+// says 'algebraic' or 'found': docs/proposals/algebraicConstraints.md). A state that says
 // no kind is an Update when a setsValue source term, a program's setsValue output or a relationship's several equations
 // set it, and a Rate otherwise, as the engine reads it -- in a file that says no kind at all, and for a state placed or
 // pasted into one that does. A state's kind is the same whether its node is on or off, so a disabled node's own terms, and a
@@ -121,7 +124,7 @@ export function stateKinds(nodes, edges) {
     for (const node of nodes) {
         for (const state of node.states ?? []) {
             if (state.kind !== undefined) {
-                kinds.set(Number(state.id), { kind: state.kind === 'update' ? 'update' : state.kind === 'algebraic' ? 'algebraic' : 'rate', said: true });
+                kinds.set(Number(state.id), { kind: ['update', 'algebraic', 'found'].includes(state.kind) ? state.kind : 'rate', said: true });
                 continue;
             }
             const setByValue = (reaching.get(Number(state.id)) ?? []).some((term) => term.setsValue);

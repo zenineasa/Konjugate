@@ -9,7 +9,7 @@
     "section": [
         "Acausal electrical"
     ],
-    "description": "A capacitor between two junctions: its Voltage across (V, from pin p to pin n, starting at 0) changes at Current / Capacitance (F, default 1e-6), and its Current (A) is found at every instant so that the voltage across equals the voltage from p to n. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its four pins in one step, Pin p voltage and Pin n voltage bringing the junctions' voltages into its equation, Pin p current and Pin n current taking its current out of the junction at pin p and into the junction at pin n.",
+    "description": "A capacitor between two junctions: its Voltage across (V, from pin p to pin n, starting at 0) changes at Current / Capacitance (F, default 1e-6), and its Current (A) is found at every instant by its voltage condition: Voltage across equals Voltage between pins, the voltage from p to n. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its four pins in one step, Pin p voltage and Pin n voltage bringing the junctions' voltages into its Voltage between pins, Pin p current and Pin n current taking its current out of the junction at pin p and into the junction at pin n.",
     "color": "#5a8fc4",
     "endpoints": [
         {
@@ -35,7 +35,7 @@
                 "label": "Current",
                 "initialValue": 0,
                 "unit": "A",
-                "kind": "algebraic"
+                "kind": "found"
             },
             {
                 "symbol": "voltageAcross",
@@ -43,13 +43,16 @@
                 "initialValue": 0,
                 "unit": "V",
                 "kind": "rate"
+            },
+            {
+                "symbol": "pinVoltage",
+                "label": "Voltage between pins",
+                "initialValue": 0,
+                "unit": "V",
+                "kind": "algebraic"
             }
         ],
         "sourceTerms": [
-            {
-                "state": "current",
-                "expression": "-\\mathrm{voltageAcross}"
-            },
             {
                 "state": "voltageAcross",
                 "expression": "\\frac{\\mathrm{current}}{\\mathrm{capacitance}}",
@@ -61,6 +64,17 @@
                         "unit": "F"
                     }
                 ]
+            },
+            {
+                "state": "pinVoltage",
+                "expression": "-\\mathrm{pinVoltage}"
+            }
+        ],
+        "conditions": [
+            {
+                "name": "voltage",
+                "left": "\\mathrm{voltageAcross}",
+                "right": "\\mathrm{pinVoltage}"
             }
         ]
     },
@@ -71,14 +85,14 @@
             "to": "capacitor",
             "ports": {
                 "source": "voltage",
-                "target": "current"
+                "target": "pinVoltage"
             },
             "output": {
                 "role": "target",
-                "state": "current"
+                "state": "pinVoltage"
             },
             "latex": "\\mathrm{sourceVoltage}",
-            "description": "Pin p's voltage enters the element's equation on its Current with a plus sign: what the element holds is the voltage from pin p to pin n."
+            "description": "Pin p's voltage is added to the element's Voltage between pins (0 = the sum of what reaches it, its own part minus the Voltage between pins)."
         },
         {
             "name": "Pin n voltage",
@@ -86,14 +100,14 @@
             "to": "capacitor",
             "ports": {
                 "source": "voltage",
-                "target": "current"
+                "target": "pinVoltage"
             },
             "output": {
                 "role": "target",
-                "state": "current"
+                "state": "pinVoltage"
             },
             "latex": "-\\mathrm{sourceVoltage}",
-            "description": "Pin n's voltage enters the element's equation on its Current with a minus sign, so the two pins together give the voltage from p to n."
+            "description": "Pin n's voltage is subtracted from the element's Voltage between pins, so the Voltage between pins is the difference between the two."
         },
         {
             "name": "Pin p current",

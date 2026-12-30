@@ -24,7 +24,7 @@
   },
   {
    "code": "stateKindInvalid",
-   "message": "State \"Voltage\" has kind \"sideways\": a state is a rate (it changes over time by what reaches it), an update (what reaches it is its next value) or algebraic (found at every instant so that what reaches it sums to zero).",
+   "message": "State \"Voltage\" has kind \"sideways\": a state is a rate (it changes over time by what reaches it), an update (what reaches it is its next value), found (by conditions elsewhere) or algebraic (found at every instant so that what reaches it sums to zero).",
    "arguments": [
     {
      "name": "state",
@@ -2342,6 +2342,252 @@
      "number": 301
     }
    ]
+  },
+  {
+   "code": "conditionsTooFew",
+   "message": "Pin C has 2 found states but 1 condition: add one, or give a state its own equation.",
+   "arguments": [
+    {
+     "name": "nodes",
+     "entityKind": "node",
+     "entityId": "7",
+     "text": "Pin C"
+    },
+    {
+     "name": "nodesCount",
+     "entityKind": "",
+     "entityId": "",
+     "number": 1
+    },
+    {
+     "name": "found",
+     "entityKind": "",
+     "entityId": "",
+     "number": 2
+    },
+    {
+     "name": "conditions",
+     "entityKind": "",
+     "entityId": "",
+     "number": 1
+    }
+   ]
+  },
+  {
+   "code": "conditionsTooMany",
+   "message": "Pin C has 2 found states but 3 conditions: Pin C, Coupler rod and Rocker rod. Remove one, or mark another state found.",
+   "arguments": [
+    {
+     "name": "nodes",
+     "entityKind": "node",
+     "entityId": "7",
+     "text": "Pin C"
+    },
+    {
+     "name": "nodesCount",
+     "entityKind": "",
+     "entityId": "",
+     "number": 1
+    },
+    {
+     "name": "owners",
+     "entityKind": "node",
+     "entityId": "7",
+     "text": "Pin C"
+    },
+    {
+     "name": "owners",
+     "entityKind": "edge",
+     "entityId": "12",
+     "text": "Coupler rod"
+    },
+    {
+     "name": "owners",
+     "entityKind": "edge",
+     "entityId": "15",
+     "text": "Rocker rod"
+    },
+    {
+     "name": "ownersCount",
+     "entityKind": "",
+     "entityId": "",
+     "number": 3
+    },
+    {
+     "name": "found",
+     "entityKind": "",
+     "entityId": "",
+     "number": 2
+    },
+    {
+     "name": "conditions",
+     "entityKind": "",
+     "entityId": "",
+     "number": 3
+    }
+   ]
+  },
+  {
+   "code": "foundStateUnmoved",
+   "message": "Pin C's x is found, but no condition or balance reads it, so nothing moves it. Add a condition that reads it, or give it its own equation.",
+   "arguments": [
+    {
+     "name": "state",
+     "entityKind": "state",
+     "entityId": "8",
+     "text": "Pin C's x"
+    }
+   ]
+  },
+  {
+   "code": "conditionMovesNothing",
+   "message": "Coupler rod's length condition reads no found state, so nothing can be moved to make it hold. Mark a state it reads found, or remove the condition.",
+   "arguments": [
+    {
+     "name": "condition",
+     "entityKind": "",
+     "entityId": "",
+     "text": "Coupler rod's length condition"
+    },
+    {
+     "name": "owner",
+     "entityKind": "edge",
+     "entityId": "12",
+     "text": "Coupler rod"
+    }
+   ]
+  },
+  {
+   "code": "foundStateHasParts",
+   "message": "Pin C's x is found by conditions, so nothing may add to it: a part reaches it. Parts belong in a balance (0 = the sum of what reaches it); remove the part, or make Pin C's x a balance.",
+   "arguments": [
+    {
+     "name": "state",
+     "entityKind": "state",
+     "entityId": "8",
+     "text": "Pin C's x"
+    }
+   ]
+  },
+  {
+   "code": "conditionInvalid",
+   "message": "Coupler rod's length condition may read only its relationship's two ends' states, its parameters and the time.",
+   "arguments": [
+    {
+     "name": "condition",
+     "entityKind": "",
+     "entityId": "",
+     "text": "Coupler rod's length condition"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "notEnds"
+    }
+   ]
+  },
+  {
+   "code": "conditionInvalid",
+   "message": "Pin C's on the rail condition may read only its node's own states, its parameters and the time.",
+   "arguments": [
+    {
+     "name": "condition",
+     "entityKind": "",
+     "entityId": "",
+     "text": "Pin C's on the rail condition"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "otherNode"
+    }
+   ]
+  },
+  {
+   "code": "conditionInvalid",
+   "message": "Coupler rod's length condition reads a parameter its owner does not have.",
+   "arguments": [
+    {
+     "name": "condition",
+     "entityKind": "",
+     "entityId": "",
+     "text": "Coupler rod's length condition"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "parameter"
+    }
+   ]
+  },
+  {
+   "code": "conditionInvalid",
+   "message": "Coupler rod's length condition needs its left side written in a form that can be worked out.",
+   "arguments": [
+    {
+     "name": "condition",
+     "entityKind": "",
+     "entityId": "",
+     "text": "Coupler rod's length condition"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "left"
+    }
+   ]
+  },
+  {
+   "code": "conditionInvalid",
+   "message": "Coupler rod's length condition needs its right side written in a form that can be worked out.",
+   "arguments": [
+    {
+     "name": "condition",
+     "entityKind": "",
+     "entityId": "",
+     "text": "Coupler rod's length condition"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "right"
+    }
+   ]
+  },
+  {
+   "code": "conditionInvalid",
+   "message": "Coupler rod's length condition: Unknown executable symbol: nowhere.",
+   "arguments": [
+    {
+     "name": "condition",
+     "entityKind": "",
+     "entityId": "",
+     "text": "Coupler rod's length condition"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "problem"
+    },
+    {
+     "name": "problem",
+     "entityKind": "",
+     "entityId": "",
+     "text": "unknownSymbol"
+    },
+    {
+     "name": "detail",
+     "entityKind": "",
+     "entityId": "",
+     "text": "nowhere"
+    }
+   ]
   }
  ],
  "findings": [
@@ -3672,6 +3918,104 @@
     {
      "name": "tries",
      "number": 8
+    }
+   ]
+  },
+  {
+   "code": "constraintStartFailed",
+   "message": "Konjugate could not meet Node's never condition at the start: it was still 679.532 off after 200 tries, moving Node's w. Check the start values, which are where the search begins.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node's w",
+     "entityKind": "state",
+     "entityId": "2"
+    },
+    {
+     "name": "statesCount",
+     "number": 1
+    },
+    {
+     "name": "state",
+     "text": "Node's w"
+    },
+    {
+     "name": "residual",
+     "number": 679.5318926619565
+    },
+    {
+     "name": "tries",
+     "number": 200
+    },
+    {
+     "name": "condition",
+     "text": "Node's never condition"
+    },
+    {
+     "name": "variant",
+     "text": "condition"
+    }
+   ]
+  },
+  {
+   "code": "constraintDidNotConverge",
+   "message": "Node's square condition could not be met at t = 1.1 s: it was still 0.10863 off after 50 tries, moving Node's w. The model may have no solution here, or it may need smaller steps.",
+   "arguments": [
+    {
+     "name": "states",
+     "text": "Node's w",
+     "entityKind": "state",
+     "entityId": "3"
+    },
+    {
+     "name": "statesCount",
+     "number": 1
+    },
+    {
+     "name": "state",
+     "text": "Node's w"
+    },
+    {
+     "name": "residual",
+     "number": 0.10863031940071859
+    },
+    {
+     "name": "tries",
+     "number": 50
+    },
+    {
+     "name": "condition",
+     "text": "Node's square condition"
+    },
+    {
+     "name": "variant",
+     "text": "condition"
+    },
+    {
+     "name": "time",
+     "number": 1.1
+    }
+   ]
+  },
+  {
+   "code": "algebraicPartNonFinite",
+   "message": "Node's logarithm condition gave a value that is not a number at t = 0 s.",
+   "arguments": [
+    {
+     "name": "state",
+     "text": "Node's w"
+    },
+    {
+     "name": "time",
+     "number": 0
+    },
+    {
+     "name": "condition",
+     "text": "Node's logarithm condition"
+    },
+    {
+     "name": "variant",
+     "text": "condition"
     }
    ]
   }

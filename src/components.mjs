@@ -1140,7 +1140,8 @@ export function applyRootPortSignals(document) {
         ...(next.sharedParameters ?? []).map((shared) => shared.symbol),
         ...(next.nodes ?? []).flatMap((node) => [
             ...(node.states ?? []).map((state) => state.symbol),
-            ...(node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).map((parameter) => parameter.symbol))
+            ...(node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).map((parameter) => parameter.symbol)),
+            ...(node.conditions ?? []).flatMap((condition) => condition.parameters ?? []).map((parameter) => parameter.symbol)
         ]),
         ...(next.edges ?? []).flatMap((edge) => (edge.parameters ?? []).map((parameter) => parameter.symbol))
     ].filter(Boolean));
@@ -1205,7 +1206,7 @@ export function exposeParameter(document, subsystemId, target, { allocateId = nu
     let sharedParameterId = typeof target === 'number' ? target : target?.sharedParameterId;
     if (target?.parameterId != null) {
         const members = subsystemMembers(next, subsystemId);
-        const parameter = [...members.edges.flatMap((edge) => edge.parameters ?? []), ...members.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))]
+        const parameter = [...members.edges.flatMap((edge) => edge.parameters ?? []), ...members.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? [])), ...members.nodes.flatMap((node) => (node.conditions ?? []).flatMap((condition) => condition.parameters ?? []))]
             .find((candidate) => candidate.id === target.parameterId);
         if (!parameter) throw new LocalizedError('components.noParameter');
         sharedParameterId = target.newId ?? allocateId?.() ?? nextFreeId(next);
@@ -1230,7 +1231,8 @@ export function exposableParameters(document, subsystemId) {
     const shared = members.sharedParameters.filter((item) => !item.exposed).map((item) => ({ label: `${item.name} (${item.symbol}) · shared`, target: item.id }));
     const own = [
         ...members.edges.flatMap((edge) => (edge.parameters ?? []).filter((parameter) => parameter.sharedParameterId == null).map((parameter) => ({ label: `${parameter.name ?? parameter.symbol} (${parameter.symbol}) · ${edge.name}`, target: { parameterId: parameter.id } }))),
-        ...members.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).filter((parameter) => parameter.sharedParameterId == null).map((parameter) => ({ label: `${parameter.name ?? parameter.symbol} (${parameter.symbol}) · ${node.name}`, target: { parameterId: parameter.id } }))))
+        ...members.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).filter((parameter) => parameter.sharedParameterId == null).map((parameter) => ({ label: `${parameter.name ?? parameter.symbol} (${parameter.symbol}) · ${node.name}`, target: { parameterId: parameter.id } })))),
+        ...members.nodes.flatMap((node) => (node.conditions ?? []).flatMap((condition) => condition.parameters ?? []).filter((parameter) => parameter.sharedParameterId == null).map((parameter) => ({ label: `${parameter.name ?? parameter.symbol} (${parameter.symbol}) · ${node.name}`, target: { parameterId: parameter.id } })))
     ];
     return [...shared, ...own];
 }

@@ -108,6 +108,7 @@
     "results.execution.modelExchangeLoop": "The outputs of {names} depend instantly on each other; Konjugate solves them together at every stage ({tries} tries each on average).",
     "results.execution.modelExchangeLoopAtSteps": "The outputs of {names} depend instantly on each other; Konjugate solves them together at the end of every global step ({tries} tries each on average).",
     "results.execution.constraints": "{count, plural, one {# value is} other {# values are}} found at every instant, in {blocks, plural, one {# system} other {# systems}} solved together at every stage (the largest of {largest, plural, one {# equation} other {# equations}}; {tries} tries each on average).",
+    "results.execution.conditionsHeld": "{count, plural, one {# condition} other {# conditions}} held at every instant.",
     "results.execution.constraintsAtSteps": "{count, plural, one {# value is} other {# values are}} found at every instant, in {blocks, plural, one {# system} other {# systems}} solved together at the end of every global step (the largest of {largest, plural, one {# equation} other {# equations}}; {tries} tries each on average).",
     "results.execution.stepped": "{count, plural, one {# node} other {# nodes}} stepped on their own, coupled to the rest at first order: {names}.",
     "results.execution.switches": "{events, plural, one {# switch} other {# switches}} located and stepped to exactly, from {conditions, plural, one {# condition} other {# conditions}} in the equations.",

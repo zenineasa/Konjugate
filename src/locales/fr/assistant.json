@@ -150,6 +150,8 @@
     "assistant.elsewhere.arrayResets.where": "La fiche du tableau › Enregistrer de nouveau en relations séparées, puis la fiche de chaque relation › Équations › Réinitialisations",
     "assistant.elsewhere.componentBlock.what": "Le nom et la description du modèle comme composant dans la bibliothèque",
     "assistant.elsewhere.componentBlock.where": "Ports › Enregistrer dans ma bibliothèque, avec son Nom et sa Description",
+    "assistant.elsewhere.conditions.what": "Une condition, une équation vérifiée à chaque instant",
+    "assistant.elsewhere.conditions.where": "La fiche du nœud ou de la relation › Équations › Vérifié à chaque instant › ＋ Condition, ou la liste Conditions de la barre du haut",
     "assistant.elsewhere.displaySymbol.what": "La composition typographique d’un symbole",
     "assistant.elsewhere.displaySymbol.where": "La ligne du paramètre dans l’onglet Paramètres de sa fiche › Affiché comme (un état est toujours affiché par son symbole)",
     "assistant.elsewhere.documents.what": "Indiquer un document à l’assistant, ou changer où un document peut être envoyé",

@@ -20,7 +20,7 @@ export const knownProjectRequirements = Object.freeze([
     'equalityTolerance', // src/equalityTolerance.mjs
     'fittedParts', // src/fittedParts.mjs
     'fmiModelExchange', // src/nodeProgram.mjs
-    'algebraicStates' // src/algebraicStates.mjs
+    'algebraicStates' // src/algebraicStates.mjs: balances, found states and conditions
 ]);
 
 const known = new Set(knownProjectRequirements);

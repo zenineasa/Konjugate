@@ -13,7 +13,9 @@
 #include <limits>
 #include <map>
 #include <sstream>
+#include <optional>
 #include <stdexcept>
+#include <tuple>
 
 namespace konjugate {
 
@@ -92,16 +94,26 @@ std::vector<unsigned char> usedBindingsOf(const ContributionTask& task) {
     return used;
 }
 
-// Per plan state, the states each algebraic state's residual reads (its parts' used bindings), and whether it has any part.
+bool heldProgramPart(const ContributionTask& task) {
+    return task.implementation != ContributionImplementation::equation && task.programVersion != 2;
+}
+
+// Per plan state, the states each algebraic state's residual reads (its parts' used bindings), and whether it has any part. A version 1
+// program's part is held within a solve: what it reads of the unknowns is not read at the instant (`heldReads`, with the part, for the
+// finding that names it when it is the only route).
 struct ResidualReads {
     std::vector<std::vector<std::size_t>> reads;
     std::vector<unsigned char> hasParts;
+    std::vector<std::vector<std::pair<std::size_t, const ContributionTask*>>> heldReads;
 };
 
 ResidualReads residualReadsOf(const ExecutionPlan& plan) {
     ResidualReads result;
     result.reads.resize(plan.initialStates.size());
     result.hasParts.assign(plan.initialStates.size(), 0);
+    result.heldReads.resize(plan.initialStates.size());
+    std::vector<unsigned char> unknown(plan.initialStates.size(), 0);
+    for (const auto state : plan.constraintStates) unknown[state] = 1;
     for (const auto& node : plan.nodes) {
         const auto found = plan.residualTasks.find(node.nodeId);
         if (found == plan.residualTasks.end()) continue;
@@ -109,10 +121,13 @@ ResidualReads residualReadsOf(const ExecutionPlan& plan) {
             const auto output = node.stateIndexes.at(task.outputStateIndex);
             result.hasParts[output] = 1;
             const auto used = usedBindingsOf(task);
+            const bool held = heldProgramPart(task);
             for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
                 if (!used[binding]) continue;
                 const auto state = boundState(node, task.bindings[binding]);
-                if (state != none) result.reads[output].push_back(state);
+                if (state == none) continue;
+                if (held && unknown[state]) result.heldReads[output].emplace_back(state, &task);
+                else result.reads[output].push_back(state);
             }
         }
     }
@@ -233,6 +248,61 @@ bool factorInto(const std::vector<double>& matrix, std::size_t n, InstantKept& k
 
 void solveWith(const InstantKept& kept, std::vector<double>& values) { integrators::solveInstantWith(kept, values); }
 
+// The programs of one solve's residual parts: a version 1 program's part given once, at its first evaluation in the solve, and held through
+// the rest of it (docs/proposals/algebraicConstraints.md, Programs and FMUs: a constant within every solve); every other call passed on.
+class HoldingEvaluator final : public ProviderEvaluator {
+public:
+    explicit HoldingEvaluator(ProviderEvaluator& inner) : inner_(inner) {}
+
+    std::vector<double> evaluateBatch(const std::vector<const ContributionTask*>& tasks, const std::vector<std::span<const double>>& inputs,
+                                      double simulationTime, double stepSize) override {
+        std::vector<double> values(tasks.size(), 0.0);
+        std::vector<const ContributionTask*> fresh;
+        std::vector<std::span<const double>> freshInputs;
+        std::vector<std::size_t> place;
+        for (std::size_t index = 0; index < tasks.size(); ++index) {
+            const auto* task = tasks[index];
+            if (task->programVersion != 2) {
+                const auto found = held_.find(keyOf(*task));
+                if (found != held_.end()) {
+                    values[index] = found->second;
+                    continue;
+                }
+            }
+            fresh.push_back(task);
+            freshInputs.push_back(inputs[index]);
+            place.push_back(index);
+        }
+        if (fresh.empty()) return values;
+        const auto given = inner_.evaluateBatch(fresh, freshInputs, simulationTime, stepSize);
+        for (std::size_t index = 0; index < fresh.size(); ++index) {
+            values[place[index]] = given.at(index);
+            if (fresh[index]->programVersion != 2) held_.emplace(keyOf(*fresh[index]), given.at(index));
+        }
+        return values;
+    }
+    std::vector<std::pair<std::string, double>> evaluateNode(const NodeProviderTask& task, std::span<const double> inputs, double time, double step) override {
+        return inner_.evaluateNode(task, inputs, time, step);
+    }
+    bool declaredPure(const std::string& processKey) const override { return inner_.declaredPure(processKey); }
+    bool programAdvancesEachStep(EntityId owner) const override { return inner_.programAdvancesEachStep(owner); }
+    double programClockPeriod(EntityId owner) const override { return inner_.programClockPeriod(owner); }
+    std::optional<std::vector<std::string>> programOutputDependencies(EntityId owner, const std::string& outputKey) const override {
+        return inner_.programOutputDependencies(owner, outputKey);
+    }
+    bool suppliesJacobian(const ContributionTask& task) const override { return inner_.suppliesJacobian(task); }
+    bool evaluateJacobianBatch(const std::vector<const ContributionTask*>& tasks, const std::vector<std::span<const double>>& inputs,
+                               double simulationTime, double stepSize, std::vector<std::vector<double>>& derivatives) override {
+        return inner_.evaluateJacobianBatch(tasks, inputs, simulationTime, stepSize, derivatives);
+    }
+
+private:
+    using Key = std::tuple<EntityId, EntityId, std::size_t, bool>;
+    static Key keyOf(const ContributionTask& task) { return {task.sourceId, task.outputStateId, task.sequence, task.negateOutput}; }
+    ProviderEvaluator& inner_;
+    std::map<Key, double> held_;
+};
+
 // Solves one plan's instant system at one point.
 class InstantSolver {
 public:
@@ -338,6 +408,8 @@ private:
     StateValues localStates_;
     // Per plan state, the residual its parts summed to at the last evaluation.
     std::vector<double> residualOf_;
+    // The version 1 programs' parts held through this solve (InstantSystem::heldParts).
+    std::optional<HoldingEvaluator> holding_;
 
     ProviderEvaluator& providers() const {
         if (!providers_) throw std::runtime_error("A node program requires an initialized provider runtime.");
@@ -375,7 +447,12 @@ private:
         localStates_.resize(node.stateIndexes.size());
         for (std::size_t local = 0; local < node.stateIndexes.size(); ++local) localStates_[local] = states_.at(node.stateIndexes[local]);
         try {
-            evaluateContributionTasksInto(node, localStates_, states_, own ? ownParametersOf(node) : residualParametersOf(index), time_, 0, providers_, nullptr, nullptr,
+            ProviderEvaluator* evaluator = providers_;
+            if (system_.heldParts && providers_) {
+                if (!holding_) holding_.emplace(*providers_);
+                evaluator = &*holding_;
+            }
+            evaluateContributionTasksInto(node, localStates_, states_, own ? ownParametersOf(node) : residualParametersOf(index), time_, 0, evaluator, nullptr, nullptr,
                 latched ? latches_ : nullptr, evaluated_, symbols_);
         } catch (const CodedError& error) {
             // An iterate of a stage's solve outside a part's domain (a logarithm's argument below zero after a full Newton correction): the
@@ -976,12 +1053,14 @@ std::vector<ConstraintFinding> analyseConstraintStructure(const ExecutionPlan& p
         // when that reaches an unknown, 3 when it does once more.
         std::vector<std::size_t> frontier;
         std::size_t held = none;
+        const ContributionTask* heldPart = nullptr;
         for (const auto at : part) {
             for (const auto read : residual.reads[unknowns[at]]) {
                 if (algebraic[read] || stageValue[read]) continue;
                 if (heldSetter[read] != none) held = heldSetter[read];
                 else frontier.push_back(read);
             }
+            if (!heldPart && !residual.heldReads[unknowns[at]].empty()) heldPart = residual.heldReads[unknowns[at]].front().second;
         }
         std::size_t index = 0;
         for (std::size_t order = 2; order <= 3 && !frontier.empty() && index == 0; ++order) {
@@ -1003,7 +1082,14 @@ std::vector<ConstraintFinding> analyseConstraintStructure(const ExecutionPlan& p
             }
             frontier = std::move(next);
         }
-        if (index) findings.push_back({"constraintIndexTooHigh", states, index});
+        if (heldPart && held == none) {
+            ConstraintFinding finding{"constraintThroughHeldPart", states, 0, none};
+            const auto& owner = heldPart->programOwner;
+            finding.heldName = owner.rfind("node ", 0) == 0 ? owner.substr(5) : owner;
+            finding.heldEntity = heldPart->sourceId;
+            finding.heldKind = heldPart->programOwnerKind == 2 ? "relationship" : "term";
+            findings.push_back(std::move(finding));
+        } else if (index) findings.push_back({"constraintIndexTooHigh", states, index});
         else if (held != none) findings.push_back({"constraintThroughHeldPart", states, 0, held});
         else findings.push_back({"constraintRedundant", states});
     }
@@ -1045,6 +1131,11 @@ ConstraintStructureError constraintStructureError(const ExecutionPlan& plan, con
         message = "The equations of " + names + " hold only values that change through their rates, so nothing at an instant can make them true "
             "(index " + std::to_string(finding.index) + "). Write the model in fewer coordinates, or let the constraint find a value directly.";
         arguments.number("index", static_cast<double>(finding.index));
+    } else if (!finding.heldName.empty()) {
+        message = "The equations of " + names + " reach " + (finding.states.size() == 1 ? "it" : "them") + " only through '" + finding.heldName +
+            "', which steps on its own and is held through the step, so its output cannot follow them. Use Model Exchange for an FMU, or "
+            "convert the program to the current format.";
+        arguments.entity("node", finding.heldKind, std::to_string(finding.heldEntity), finding.heldName);
     } else {
         const auto& node = plan.nodes.at(finding.heldNode);
         const auto nodeName = node.nodeProvider && !node.nodeProvider->programOwner.empty() ? node.nodeProvider->programOwner.substr(
@@ -1295,6 +1386,7 @@ std::shared_ptr<InstantSystem> compileInstantSystem(const ExecutionPlan& plan) {
             own.stateIds = node.stateIds;
             own.stateIndexes = node.stateIndexes;
             if (hasTasks) own.contributions = parts->second;
+            for (const auto& task : own.contributions) if (heldProgramPart(task)) system->heldParts = true;
             // Each part numbered by its place in the node: evaluateContributionTasksInto gives a program's part after every equation's, so
             // its value is found by this number (evaluateResidualNode, constraintRowDerivatives), not by its place in what it gives.
             for (std::size_t part = 0; part < own.contributions.size(); ++part) own.contributions[part].sequence = part;
@@ -1445,6 +1537,12 @@ void constraintRowDerivatives(const ExecutionPlan& plan, const InstantSystem& sy
                 if (state != none && std::find(bound.begin(), bound.end(), state) == bound.end()) bound.push_back(state);
             }
             std::sort(bound.begin(), bound.end());
+            // A version 1 program is held within a solve: a constant to the unknowns (differenced by the Rate states it reads only).
+            if (heldProgramPart(part)) {
+                bound.erase(std::remove_if(bound.begin(), bound.end(), [&](std::size_t state) {
+                    return state < system.entryOfState.size() && system.entryOfState[state] != none;
+                }), bound.end());
+            }
             for (const auto state : bound) {
                 const double value = states.at(state);
                 const double step = relative * std::max(std::abs(value), 1.0);

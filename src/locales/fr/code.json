@@ -298,6 +298,7 @@
     "codeExport.toSettle": "Pour l’exporter, réglez les mises à jour de « {node} » sur « Se stabiliser au sein du pas » (son onglet Numérique) : ses mises à jour se lisent alors les unes les autres au sein du pas au lieu de telles qu’elles étaient à son début, ce qui change le moment où elles voient les nouvelles valeurs les unes des autres, de sorte que ses résultats peuvent différer de ceux de cette simulation.",
     "codeExport.unboundInput": "{entity} : l’entrée « {input} » du programme n’est affectée à rien et n’a pas de valeur par défaut -- export bloqué.",
     "codeExport.unitKinds": "{port} : {from} et {to} mesurent des grandeurs de nature différente -- export bloqué.",
+    "codeExport.unknownConstraintForm": "La forme des contraintes « {form} » de la configuration de simulation n’est pas une forme que Konjugate connaît : elle doit être automatic, stateSpace ou massMatrix.",
     "codeExport.unknownMethod": "La méthode « {method} » de la configuration de simulation n’est pas une méthode que cette version de Konjugate sait exporter.",
     "codeExport.unknownUnit": "{port} : « {unit} » n’est pas une unité que Konjugate connaît.",
     "codeExport.valueAndClock": "{entity} : le programme fixe une valeur et a une horloge, ce que l’export de code ne sait pas encore écrire -- export bloqué.",

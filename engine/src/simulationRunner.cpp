@@ -1765,8 +1765,10 @@ private:
     }
     // Index reduction (indexReduction.hpp): `values` projected onto the hidden constraints, the sensitivities following; whether it moved.
     // Out of line and cold, so a run without reduction keeps its code as it was; its members are at the class's end.
-    [[gnu::noinline, gnu::cold]] bool projectHidden(double time, Values& values, const std::vector<unsigned char>* allowed = nullptr);
-    void startOntoHiddenConstraints(double time);
+    [[gnu::noinline, gnu::cold]] bool projectHidden(double time, Values& values, const std::vector<unsigned char>* allowed = nullptr,
+                                                    const std::vector<unsigned char>* fixed = nullptr);
+    // Whether it moved anything.
+    bool startOntoHiddenConstraints(double time);
     bool advanceProgramsWithin(double time, double step, const Values& accepted) {
         if (!providerRuntime) {
             acceptedStageValues(accepted, time);
@@ -2121,11 +2123,12 @@ private:
     // again (their functions reading the algebraic states as solved with the latches they hold), the algebraic states solved with them,
     // and again, until the latches agree with the values; each latch that changed recorded as a change at `time` (`record`: not at a run's
     // first reading), so the relatch that follows a round finds nothing more to change.
-    void resolveConstraintsAfterJump(double time, Values& values, bool record = true) {
+    // `fixed` (by plan state): states the projection onto hidden constraints keeps where they are (a twin's measured states).
+    void resolveConstraintsAfterJump(double time, Values& values, bool record = true, const std::vector<unsigned char>* fixed = nullptr) {
         if (!executionPlan.instantSystem || !executionPlan.instantSystem->implicit) return;
         // After reduction (stage 7), a jump of a constrained Rate state (a pendulum's speed) is followed by projection onto the hidden
         // constraints, as an impact is; a state restored as it was kept is on them already, and is not moved.
-        projectHidden(time, values);
+        projectHidden(time, values, nullptr, fixed);
         if (!switching || !executionPlan.instantSystem->latchedResidualNodes) {
             acceptStageValues(values, time, InstantSolve::jump);
             return;
@@ -2554,13 +2557,16 @@ public:
     bool lastStepProjected = false;
     std::vector<ProjectionLevel> projectionApplied;
     std::vector<std::pair<std::size_t, double>> startAdjusted;
+    // The start's projection as it was applied (each level's moved states and where they began), for the sensitivities' start.
+    std::vector<ProjectionLevel> startProjection;
 };
 
-bool Simulation::projectHidden(double time, Values& values, const std::vector<unsigned char>* allowed) {
+bool Simulation::projectHidden(double time, Values& values, const std::vector<unsigned char>* allowed, const std::vector<unsigned char>* fixed) {
     if (!executionPlan.indexReduction || !executionPlan.instantSystem) return false;
     if (!runControl.activeSchedules.empty()) refuseVaryingReducedParameters(*executionPlan.indexReduction, runControl.activeSchedules, time);
+    // The start's projection is kept (its levels and where each began) for the sensitivities, which follow it once they start.
     const bool moved = projectOntoHiddenConstraints(executionPlan, values, runControl.parameterValues, runControl.activeSchedules, time,
-        executionPlan.instantSystem->settings, &projectionStatistics, allowed, sensitivityTracker ? &projectionApplied : nullptr);
+        executionPlan.instantSystem->settings, &projectionStatistics, allowed, sensitivityTracker || allowed ? &projectionApplied : nullptr, fixed);
     if (moved && sensitivityTracker) {
         trackSensitivities([&](SensitivityTracker& tracker) {
             tracker.projected(time, values, projectionApplied, runControl.parameterValues, runControl.activeSchedules);
@@ -3018,7 +3024,8 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     // solves then start where the uninterrupted run's did.
     // Index reduction (stage 7): a fresh start on the hidden constraints, moving only the states marked starts near.
     if (executionPlan.indexReduction && !configuration.get_child_optional("startCheckpoint")) {
-        startOntoHiddenConstraints(startTime);
+        // States it moves are read by the found states: with the nodes' start outputs already solved for above, solved again from them.
+        if (startOntoHiddenConstraints(startTime)) instantStarted = false;
         stepExecutor->restore(states);
     }
     if (executionPlan.instantSystem && !instantStarted) {
@@ -3551,8 +3558,12 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
         if (executionPlan.indexReduction && !executionPlan.startsNear.empty() && executionPlan.instantSystem) {
             std::vector<unsigned char> allowed(states.size(), 0);
             for (const auto state : executionPlan.startsNear) if (state < allowed.size()) allowed[state] = 1;
-            sensitivityTracker->projected(currentTime, states, projectionLevels(executionPlan, states, executionPlan.instantSystem->settings, &allowed),
-                runControl.parameterValues, runControl.activeSchedules);
+            // A level the start moved follows the nearest point it moved to exactly (where it began, from the start's projection).
+            auto levels = projectionLevels(executionPlan, states, executionPlan.instantSystem->settings, &allowed);
+            for (auto& level : levels) {
+                for (const auto& applied : startProjection) if (applied.level == level.level && applied.moves == level.moves) level.entry = applied.entry;
+            }
+            sensitivityTracker->projected(currentTime, states, levels, runControl.parameterValues, runControl.activeSchedules);
         }
         sensitivityTracker->stageValuesMoved(currentTime, states, runControl.parameterValues, runControl.activeSchedules);
         sensitivityTracker->afterUpdates(states, states, currentTime, false, runControl.parameterValues, runControl.activeSchedules);
@@ -4256,7 +4267,7 @@ void Simulation::checkProgramClocks() {
             const auto& node = executionPlan.nodes[index];
             if (wholeModel.nodes[index].stepped || !node.hasVersion2Programs) continue;
             stageNodeMask[index] = 1;
-            for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
+            for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms, &node.residualPrograms}) {
                 for (const auto& task : *tasks) {
                     if (task.programVersion == 2 && providerRuntime->programAdvancesEachStep(task.sourceId)) programsAdvanceAtSteps = memoryAdvancesAtSteps = true;
                 }
@@ -4320,9 +4331,21 @@ void Simulation::afterGlobalStep(double time, double stepSize) {
         });
     }
     // Once the Updates have landed, those outputs again from what they read now, so a sample shows them with the step's Updates.
+    // A condition in a part the Updates turned (u > 0.5 with u an Update) is read again here and the algebraic states found on its new branch
+    // (resolveConstraintsAfterJump), so the sample shows them there and the next step starts from them; each latch that changed is an event
+    // at this instant, as the next step's start would have found it.
     const auto restage = [&] {
         if (hasInstantValues(executionPlan)) {
-            acceptStageValues(states, time, InstantSolve::jump);
+            if (switching && switching->established && executionPlan.instantSystem && executionPlan.instantSystem->implicit &&
+                executionPlan.instantSystem->latchedResidualNodes) {
+                const auto before = switching->latches;
+                resolveConstraintsAfterJump(time, states, false);
+                for (std::size_t index = 0; index < before.size(); ++index) {
+                    if (switching->latches[index] != before[index]) switching->fired.emplace_back(time, index);
+                }
+            } else {
+                acceptStageValues(states, time, InstantSolve::jump);
+            }
             trackSensitivities([&](SensitivityTracker& tracker) { tracker.stageValuesMoved(time, states, runControl.parameterValues, runControl.activeSchedules); });
         }
     };
@@ -4945,14 +4968,14 @@ void Simulation::floorAlgebraicTolerances(const boost::property_tree::ptree& doc
 // (a pendulum's speed along its rod), so a fresh start that does not meet them moves the states marked starts near (initialValueFixed:
 // false) the least distance that does, saying how far (constraintStartAdjusted, the result's startAdjusted); fixed values that cannot
 // meet them are refused (constraintStartInconsistent), never quietly moved.
-void Simulation::startOntoHiddenConstraints(double time) {
-    if (!executionPlan.indexReduction || !executionPlan.instantSystem) return;
+bool Simulation::startOntoHiddenConstraints(double time) {
+    if (!executionPlan.indexReduction || !executionPlan.instantSystem) return false;
     const auto& settings = executionPlan.instantSystem->settings;
     const double threshold = instantThreshold(settings);
     const auto violation = [&] {
         return hiddenConstraintViolation(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, settings);
     };
-    if (violation() <= threshold) return;
+    if (violation() <= threshold) return false;
     const auto before = states;
     bool met = false;
     if (!executionPlan.startsNear.empty()) {
@@ -4961,6 +4984,7 @@ void Simulation::startOntoHiddenConstraints(double time) {
         try {
             projectHidden(time, states, &allowed);
             met = violation() <= threshold;
+            startProjection = projectionApplied;
         } catch (const CodedError&) {
             met = false;
         }
@@ -4986,6 +5010,7 @@ void Simulation::startOntoHiddenConstraints(double time) {
             stateListArguments(executionPlan, read).text("equations", names).flag("startsNear", !executionPlan.startsNear.empty()));
     }
     for (std::size_t state = 0; state < states.size(); ++state) if (states[state] != before[state]) startAdjusted.emplace_back(state, states[state] - before[state]);
+    return !startAdjusted.empty();
 }
 
 void Simulation::configureInstantSystem(const boost::property_tree::ptree& document, const boost::property_tree::ptree& configuration) {
@@ -5862,8 +5887,10 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         else applyEulerBoundaryResets(currentTime, states);
         // Algebraic states found again from the states the resets left (docs/proposals/algebraicConstraints.md, Consistent reinitialisation),
         // before the nodes read them through the step; with FMUs, applyEulerFmuInstant does it after their events.
-        if (resetsThisGlobalStep > 0 && eventNodes.empty() && executionPlan.instantSystem && executionPlan.instantSystem->implicit) {
-            acceptStageValues(states, currentTime, InstantSolve::jump);
+        if (resetsThisGlobalStep > 0 && eventNodes.empty()) {
+            // After reduction, onto the hidden constraints first, as after any jump (a kick along a rod taken off before the step).
+            const bool projected = executionPlan.indexReduction && projectHidden(currentTime, states);
+            if (projected || (executionPlan.instantSystem && executionPlan.instantSystem->implicit)) acceptStageValues(states, currentTime, InstantSolve::jump);
         }
     }
     // FMUs integrated by Konjugate: their events of their own that are due here, and the discrete inputs and parameters that changed.
@@ -6065,7 +6092,14 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             // (the start's solve, restoreState's), so the conditions are read from them as they are.
             std::optional<ReadingAsGiven> reading;
             if (first) reading.emplace(switchingReadsAsGiven);
+            const auto latchesBefore = massMatrixForm && !first ? switching->latches : std::vector<double>{};
             switching->beginGlobalStep(currentTime, reached);
+            // In the mass-matrix form the method carries the algebraic states: a condition a control or a schedule turned here has them found
+            // on its new branch before the method starts from them (the state-space form finds them at every evaluation).
+            if (massMatrixForm && !first && switching->latches != latchesBefore && executionPlan.instantSystem && executionPlan.instantSystem->implicit) {
+                acceptStageValues(reached, currentTime, InstantSolve::jump);
+                trackSensitivities([&](SensitivityTracker& tracker) { tracker.stageValuesMoved(currentTime, reached, runControl.parameterValues, runControl.activeSchedules); });
+            }
         }
         // Resets: read without firing at a run's start (or once its states were replaced); otherwise those whose conditions an Update, a
         // control or a schedule changed at this instant fire here.
@@ -7013,7 +7047,10 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
         // Without FMUs to take that event, algebraic states found again from the states replaced, as after any jump, with the conditions as
         // they hold there (the next step reads them afresh).
         if (!overrides.empty() && eventNodes.empty() && executionPlan.instantSystem) {
-            if (executionPlan.instantSystem->implicit) resolveConstraintsAfterJump(checkpoint.time, states, false);
+            // The states replaced are measured: the projection onto hidden constraints moves the others, never them.
+            std::vector<unsigned char> measured(states.size(), 0);
+            for (const auto& [index, value] : overrides) measured[index] = 1;
+            if (executionPlan.instantSystem->implicit) resolveConstraintsAfterJump(checkpoint.time, states, false, &measured);
             else acceptStageValues(states, checkpoint.time, InstantSolve::jump);
         }
     } catch (...) {
@@ -7090,6 +7127,9 @@ ProviderCheckpointStates Simulation::restoreState(const protocol::RestoreState& 
                     InstantSolve::jump, solve);
             };
             if (executionPlan.instantSystem->implicit) {
+                // Onto the hidden constraints first (index reduction): a state given back off them (a position set by hand) is moved the
+                // least distance, as after a jump; one read from a session is on them already and stays to the bit.
+                projectHidden(command.time(), states);
                 const auto given = states;
                 // The trial solve starts from the values given, not from the session's kept point: a consistent state on another root (a
                 // linkage in its other assembly, a loop between FMU outputs with two solutions) stays on it. Every block it solves: the algebraic

@@ -11,6 +11,7 @@
 
 import { differentiateNode, plusNode, productNode, simplifiedNode } from './expressionDerivative.mjs';
 import { LocalizedError } from './i18n.mjs';
+import { programSourceVersion } from './providerTemplate.mjs';
 
 const none = -1;
 // codeExport.mjs's compileExpressionNode, given by the caller (which imports this module).
@@ -97,6 +98,14 @@ const sortedUnique = (list) => [...new Set(list)].sort((left, right) => left - r
 // The states a part reads at an instant: those its equation uses (boundStateIds), by place in the program's state vector.
 const partReads = (part, stateRecord) => part.boundStateIds.map((stateId) => stateRecord.get(stateId)?.globalIndex).filter((index) => index !== undefined);
 
+// A program in the older format giving a part (not a node's program): held within each solve, a constant to the unknowns
+// (heldProgramPart in engine/src/instantSystem.cpp), so what it reads is not read at the instant (matching, blocks, the matrix).
+export const heldProgramPart = (part) => Boolean(part.implementation) && part.nodeOutput === undefined
+    && programSourceVersion(part.implementation.kind, part.implementation.source) !== 2;
+// The held parts of a model's instant system, in its blocks' rows' order: each one's place in the held values.
+export const heldPartsOf = (model) => (model.instant?.blocks ?? []).flatMap((block) => block.rowParts.flat()).filter(heldProgramPart);
+const instantReads = (part, stateRecord) => (heldProgramPart(part) ? [] : partReads(part, stateRecord));
+
 // Each condition kept on the found state its matching leads to (planConditions in engine/src/conditionPlan.cpp): the equations are every
 // balance (an algebraic state that is not found), in state order, then every condition, in the order the model lists them (its nodes', then
 // its relationships'); each balance's candidates its own state first, then the other unknowns it reads; a condition's the unknowns it reads.
@@ -111,7 +120,7 @@ function homeConditions({ nodePlans, stateRecord, unknowns, foundIndexes, condit
         for (const part of plan.residualParts ?? []) {
             const output = stateRecord.get(part.outputStateId).globalIndex;
             if (!balanceReads.has(output)) balanceReads.set(output, []);
-            balanceReads.get(output).push(...partReads(part, stateRecord));
+            balanceReads.get(output).push(...instantReads(part, stateRecord));
         }
     }
     const equations = [];
@@ -258,7 +267,8 @@ export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, u
     };
     const sortedKeys = (expression) => [...collectKeys(expression)].sort((left, right) => globalOrder(left, stateCount) - globalOrder(right, stateCount));
     const statesRead = (expression) => sortedKeys(expression).map((key) => globalOrder(key, stateCount)).filter((index) => index < stateCount);
-    const readsInstant = (expression) => statesRead(expression).some((index) => algebraic.has(index) || held.has(index));
+    const instantState = (index) => algebraic.has(index) || held.has(index);
+    const readsInstant = (expression) => statesRead(expression).some(instantState);
     const refuse = (variant, values) => { throw new LocalizedError(`engine.issue.constraintNotDifferentiable.${variant}`, values); };
     // A Rate state's equation (rateOf): the sum of the terms into it, node by node, in each node's order; null for zero.
     const rateOf = (index) => {
@@ -287,10 +297,12 @@ export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, u
         }
         return rate;
     };
-    // Differentiated until it reads an unknown, at most three times (differentiate): its levels, or null.
-    const differentiate = (equation, label) => {
+    // Differentiated until it reads an unknown, at most three times (differentiate): its levels, or null. A balance's (`state`, its unknown)
+    // goes on past the limit only to count its index, refused by name as the engine refuses it (constraintIndexTooHigh).
+    const differentiate = (equation, label, state = null) => {
         const levels = [equation];
-        for (let order = 1; order <= 3; order += 1) {
+        const counted = state === null ? 3 : 3 + 4;
+        for (let order = 1; order <= counted; order += 1) {
             const last = levels.at(-1);
             let total = null;
             for (const key of sortedKeys(last)) {
@@ -317,7 +329,10 @@ export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, u
                 total = plusNode(total, productNode(partial, rate.expression));
             }
             levels.push(total ? simplifiedNode(total) : { literal: 0 });
-            if (readsInstant(levels.at(-1))) return levels;
+            if (readsInstant(levels.at(-1))) {
+                if (order <= 3) return levels;
+                throw new LocalizedError('engine.issue.constraintIndexTooHigh', { states: stateLabel(state), statesCount: 1, index: order + 1 });
+            }
         }
         return null;
     };
@@ -361,7 +376,8 @@ export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, u
         for (let level = 0; level < levelCount; level += 1) {
             const read = new Set();
             for (const index of reduction.levelConstraints[level]) {
-                for (const [state] of reduction.hidden[index].byState) if (!algebraic.has(state) && !update.has(state) && !held.has(state)) read.add(state);
+                // A Rate state with no rate (a fixed pivot's position) is a constant of the motion: never moved.
+                for (const [state] of reduction.hidden[index].byState) if (!algebraic.has(state) && !update.has(state) && !held.has(state) && rateOf(state).expression) read.add(state);
             }
             const sorted = [...read].sort((left, right) => left - right);
             reduction.levelMoves[level] = sorted.filter((state) => !lower.has(state));
@@ -373,7 +389,7 @@ export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, u
         reduction.stateLabel = stateLabel;
         return reduction;
     };
-    return { globalOf, readsInstant, statesRead, differentiate, keep, homePart, finish, stateLabel, nodeOfState };
+    return { globalOf, readsInstant, instantState, statesRead, differentiate, keep, homePart, finish, stateLabel, nodeOfState };
 }
 
 // The balances reaching no unknown reduced (reduceBalances), before the conditions are homed: each balance's parts replaced by the reduced
@@ -388,17 +404,23 @@ function reduceBalances({ nodePlans, stateRecord, unknowns, foundIndexes, reduce
         let programPart = false;
         let any = false;
         let sum = null;
+        // A program's part reading an unknown (0 = i - diode(V), V read by the program alone) reaches it: index 1, left as it is.
+        let instant = false;
         for (const part of plan.residualParts ?? []) {
             if (!isHere(part)) continue;
             any = true;
-            if (part.implementation) { programPart = true; continue; }
+            if (part.implementation) {
+                programPart = true;
+                if (partReads(part, stateRecord).some(reducer.instantState)) instant = true;
+                continue;
+            }
             sum = plusNode(sum, reducer.globalOf(part));
         }
-        if (!any || !sum || reducer.readsInstant(sum)) continue;
+        if (!any || !sum || instant || reducer.readsInstant(sum)) continue;
         const label = reducer.stateLabel(state);
         if (programPart) throw new LocalizedError('engine.issue.constraintNotDifferentiable.programPart', { equation: label });
         if (!reducer.statesRead(sum).length) continue;
-        const levels = reducer.differentiate(sum, label);
+        const levels = reducer.differentiate(sum, label, state);
         if (!levels) continue;
         reducer.keep(levels, label, state);
         const stateId = [...stateRecord.values()].find((record) => record.globalIndex === state).state.id;
@@ -449,7 +471,7 @@ export function compileInstantSystem({ nodePlans, stateRecord, globalStateCount,
     for (const plan of nodePlans) {
         for (const part of plan.residualParts ?? []) {
             const output = entryOfState[stateRecord.get(part.outputStateId).globalIndex];
-            for (const index of partReads(part, stateRecord)) if (entryOfState[index] !== none) reads[output].push(entryOfState[index]);
+            for (const index of instantReads(part, stateRecord)) if (entryOfState[index] !== none) reads[output].push(entryOfState[index]);
         }
     }
     for (let entry = 0; entry < count; ++entry) reads[entry] = sortedUnique(reads[entry]);
@@ -725,6 +747,7 @@ function blockNames(model, block) {
 // programs' entries by differences (`entries(block, indent)`), for blocks with parts a program gives.
 export function cppInstantLines(model, settings, { rejects, emit, doubleLiteral, member = false, rejection = 'konjugate::integrators::StageRejected', retryAsJump = false, programs = null }) {
     const { blocks } = model.instant;
+    const held = heldPartsOf(model).length;
     // In a program's main the functions are lambdas; in an FMU's model (`member`) they are its member functions and the data its members.
     const indent = '    ';
     const fn = (name, args, body) => (member
@@ -788,6 +811,8 @@ export function cppInstantLines(model, settings, { rejects, emit, doubleLiteral,
         `${indent}const char* const instantBlockNames[${blocks.length}] = { ${blocks.map((block) => quoted(blockNames(model, block))).join(', ')} };`,
         `${indent}std::vector<konjugate::integrators::InstantKept> instantKept = std::vector<konjugate::integrators::InstantKept>(${blocks.length});`,
         `${indent}std::vector<std::vector<double>> instantFinal = std::vector<std::vector<double>>(${blocks.length});`,
+        // The older-format programs' parts, each given at its first evaluation in a solve and held through the rest of it.
+        ...(held ? [`${indent}std::vector<double> instantHeld = std::vector<double>(${held}, 0.0);`, `${indent}std::vector<unsigned char> instantHeldSet = std::vector<unsigned char>(${held}, 0);`] : []),
         `${indent}// Each block's rows at \`y\`, its unknowns written into \`values\` first: each row the sum of its state's parts, in the engine's order.`,
         ...fn('instantResidual', 'std::size_t block, std::vector<double>& values, double instantTime, const std::vector<double>& y, std::vector<double>& r', [
             `${indent}    switch (block) {`,
@@ -840,6 +865,7 @@ export function cppInstantLines(model, settings, { rejects, emit, doubleLiteral,
         ]),
         ...fn('instantSolveAll', 'konjugate::integrators::InstantSolve kind, double time, std::vector<double>& values', [
             `${indent}    for (auto& final : instantFinal) final.clear();`,
+            ...(held ? [`${indent}    std::fill(instantHeldSet.begin(), instantHeldSet.end(), 0);`] : []),
             `${indent}    for (std::size_t block = 0; block < instantBlockStates.size(); ++block) instantSolveBlock(block, kind, time, values, instantFinal[block]);`
         ]),
         ...fn('instantAccept', 'konjugate::integrators::InstantSolve kind, double time, std::vector<double>& values, bool solve', [
@@ -1112,6 +1138,7 @@ class InstantStepEvents:
 // instant_accept(kind, time, values, solve).
 export function pythonInstantLines(model, settings, { rejects, emit, doubleLiteral, programs = null }) {
     const { blocks } = model.instant;
+    const held = heldPartsOf(model).length;
     const indent = '    ';
     const branch = (blockIndex) => `${indent}    ${blockIndex === 0 ? 'if' : 'elif'} block == ${blockIndex}:`;
     const residualCases = blocks.flatMap((block, blockIndex) => [
@@ -1161,6 +1188,7 @@ export function pythonInstantLines(model, settings, { rejects, emit, doubleLiter
         `${indent}instant_block_names = [${blocks.map((block) => quoted(blockNames(model, block))).join(', ')}]`,
         `${indent}instant_kept = [InstantKept() for _ in range(${blocks.length})]`,
         `${indent}instant_final = [None] * ${blocks.length}`,
+        ...(held ? [`${indent}instant_held = [None] * ${held}`] : []),
         '',
         `${indent}# Each block's rows at \`y\`, its unknowns written into \`values\` first: each row the sum of its state's parts, in the engine's order.`,
         `${indent}def instant_residual(block, values, instant_time, y, r):`,
@@ -1185,6 +1213,7 @@ export function pythonInstantLines(model, settings, { rejects, emit, doubleLiter
         `${indent}def instant_solve_all(kind, time, values):`,
         `${indent}    for block in range(${blocks.length}):`,
         `${indent}        instant_final[block] = None`,
+        ...(held ? [`${indent}    instant_held[:] = [None] * ${held}`] : []),
         `${indent}    for block in range(${blocks.length}):`,
         `${indent}        instant_final[block] = instant_solve_block(block, kind, time, values)`,
         '',
@@ -1236,7 +1265,7 @@ struct HiddenView {
 template <typename Hidden>
 bool hiddenLevelCorrection(Hidden& hidden, std::size_t level, const std::vector<std::size_t>& moves, const std::vector<double>& states, double time,
                            const konjugate::integrators::InstantSettings& settings, std::vector<double>& correction, std::vector<double>& weights,
-                           double& size, bool absoluteOnly) {
+                           double& size, bool absoluteOnly, const std::vector<double>* anchor = nullptr) {
     constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
     const auto& constraints = hidden.levelConstraints[level];
     const auto rows = constraints.size();
@@ -1271,6 +1300,15 @@ bool hiddenLevelCorrection(Hidden& hidden, std::size_t level, const std::vector<
             if (sum != 0) matrix.push_back({a, b, sum});
         }
     }
+    // With an anchor (the start's), the constraint linearised here met at the point nearest the anchor, whose fixed point is the nearest
+    // point on the constraints (levelCorrection).
+    if (anchor) {
+        for (std::size_t row = 0; row < rows; ++row) {
+            for (std::size_t column = 0; column < moves.size(); ++column) {
+                residual[row] += jacobian[row * moves.size() + column] * ((*anchor)[column] - states[moves[column]]);
+            }
+        }
+    }
     // At the start, a constraint no state marked starts near reaches is left out; the start's check refuses it when it does not hold.
     if (absoluteOnly) {
         for (std::size_t row = 0; row < rows; ++row) {
@@ -1286,7 +1324,7 @@ bool hiddenLevelCorrection(Hidden& hidden, std::size_t level, const std::vector<
     for (std::size_t column = 0; column < moves.size(); ++column) {
         double sum = 0;
         for (std::size_t row = 0; row < rows; ++row) sum += jacobian[row * moves.size() + column] * multipliers[row];
-        correction[column] = -weights[column] * sum;
+        correction[column] = (anchor ? (*anchor)[column] - states[moves[column]] : 0.0) - weights[column] * sum;
         if (!std::isfinite(correction[column])) return false;
         size = std::max(size, std::abs(correction[column]) / scales[column]);
     }
@@ -1319,9 +1357,12 @@ bool projectOntoHidden(Hidden& hidden, std::vector<double>& states, double time,
         const auto moves = hiddenMovesAt(hidden, level, allowed);
         if (moves.empty()) continue;
         bool levelMoved = false;
+        // At the start, where the level began: each correction is taken from it.
+        std::vector<double> entry;
+        if (allowed) for (const auto state : moves) entry.push_back(states[state]);
         for (std::size_t iteration = 0;; ++iteration) {
             double size = 0;
-            if (!hiddenLevelCorrection(hidden, level, moves, states, time, settings, correction, weights, size, allowed != nullptr)) {
+            if (!hiddenLevelCorrection(hidden, level, moves, states, time, settings, correction, weights, size, allowed != nullptr, allowed ? &entry : nullptr)) {
                 hiddenProjectionFailed(hidden, level, time, true);
             }
             if (iteration == 0 && size <= threshold) break;
@@ -1393,7 +1434,7 @@ class HiddenView:
         self.derivative = derivative
 
 
-def hidden_level_correction(hidden, level, moves, states, time, settings, absolute_only):
+def hidden_level_correction(hidden, level, moves, states, time, settings, absolute_only, anchor=None):
     """One level's minimum-norm correction at \`states\` (levelCorrection): (correction, weights, size), or None when J W J^T is singular."""
     constraints = hidden.level_constraints[level]
     rows = len(constraints)
@@ -1421,6 +1462,11 @@ def hidden_level_correction(hidden, level, moves, states, time, settings, absolu
                 total += jacobian[a * width + column] * weights[column] * jacobian[b * width + column]
             if total != 0:
                 matrix.append((a, b, total))
+    # With an anchor (the start's), the constraint linearised here met at the point nearest the anchor (levelCorrection).
+    if anchor is not None:
+        for row in range(rows):
+            for column in range(width):
+                residual[row] += jacobian[row * width + column] * (anchor[column] - states[moves[column]])
     # At the start, a constraint no state marked starts near reaches is left out; the start's check refuses it when it does not hold.
     if absolute_only:
         for row in range(rows):
@@ -1435,7 +1481,7 @@ def hidden_level_correction(hidden, level, moves, states, time, settings, absolu
         total = 0.0
         for row in range(rows):
             total += jacobian[row * width + column] * multipliers[row]
-        correction[column] = -weights[column] * total
+        correction[column] = ((anchor[column] - states[moves[column]]) if anchor is not None else 0.0) - weights[column] * total
         if not math.isfinite(correction[column]):
             return None
         size = max(size, abs(correction[column]) / scales[column])
@@ -1461,8 +1507,9 @@ def project_onto_hidden(hidden, states, time, settings, allowed=None):
         if not moves:
             continue
         iteration = 0
+        entry = [states[state] for state in moves] if allowed is not None else None
         while True:
-            found = hidden_level_correction(hidden, level, moves, states, time, settings, allowed is not None)
+            found = hidden_level_correction(hidden, level, moves, states, time, settings, allowed is not None, entry)
             if found is None:
                 hidden_projection_failed(hidden, level, time, True)
             correction, _weights, size = found
@@ -1551,6 +1598,28 @@ export function hiddenTables(model) {
 // (`member`): the tables, each constraint's value and derivatives as functions of the states and the time, and
 //   instantProject(time, values)       the states projected onto the hidden constraints (whether any moved),
 //   instantProjectStart(time, values)  a fresh start moved onto them through its states marked starts near, or refused.
+// An FMU's start projection run again (settle(), before the first step, after a host sets a value): every state marked starts near put back
+// at the file's start first, so the start moves from the file's values under the new parameters, as the engine's run with them would; the
+// states a host sets (`hostSet`, their global indexes) left as set. Then the projection, whose refusal for a combination a host is still
+// setting part way is kept (`refusal`, a member) and thrown at the first step, unless a later setting meets it; with `accept`, the
+// start's solve after it. `indent`: the lines' own.
+export function cppFmuStartProjectionLines(model, { hostSet = new Set(), indent = '        ', accept, doubleLiteral }) {
+    const restore = [...model.stateRecord.values()]
+        .filter((record) => record.state.initialValueFixed === false && Number.isInteger(record.globalIndex) && !hostSet.has(record.globalIndex))
+        .sort((left, right) => left.globalIndex - right.globalIndex)
+        .map((record) => `${indent}state_[${record.globalIndex}] = ${doubleLiteral(Number(record.state.initialValue ?? 0))};`);
+    return [
+        ...restore,
+        `${indent}startRefusal_.clear();`,
+        `${indent}try {`,
+        `${indent}    instantProjectStart(startTime_, state_);`,
+        `${indent}} catch (const std::runtime_error& error) {`,
+        `${indent}    startRefusal_ = error.what();`,
+        `${indent}}`,
+        `${indent}if (startRefusal_.empty()) ${accept}`
+    ];
+}
+
 export function cppHiddenLines(model, { emit, member = false }) {
     const { reduction, levelNames, startsNear, refusal } = hiddenTables(model);
     const indent = '    ';

@@ -34,6 +34,9 @@ struct HiddenConstraint {
     CompiledExpression value;
     std::vector<std::pair<std::size_t, CompiledExpression>> byState;      // plan state, derivative
     std::vector<std::pair<std::size_t, CompiledExpression>> byParameter;  // IndexReduction::parameters slot, derivative
+    // Per byState entry, its own derivatives by every state and parameter it reads (global symbols, the time left out): the constraint's
+    // curvature, which the start projection's exact sensitivity needs (SensitivityTracker::projected with the levels' entry values).
+    std::vector<std::vector<std::pair<std::size_t, CompiledExpression>>> secondByState;
     std::size_t level = 0;
     std::size_t equation = 0;  // IndexReduction::equationLabels
 };
@@ -79,6 +82,8 @@ public:
     bool readsInstant(const CompiledExpression& expression) const;
     // The same for a part as `node` binds it, without making its global copy: whether a binding its expression uses reads such a state.
     bool partReadsInstant(const NodeExecutionPlan& node, const ContributionTask& task) const;
+    // Whether any of a program's `bindings` (as `node` binds them) reads such a state.
+    bool programReadsInstant(const NodeExecutionPlan& node, const std::vector<CompiledBinding>& bindings) const;
     // Differentiates `equation` (global symbols) until it reads an unknown, at most three times: its levels, the last the residual to
     // keep, or nothing when no differentiation reaches one (the existing findings then say why). Throws CodedError
     // constraintNotDifferentiable when a Rate state it needs is moved by a program or an FMU, or it reads a scheduled parameter.
@@ -134,16 +139,20 @@ struct ProjectionLevel {
     std::vector<std::size_t> moves;          // plan states moved
     std::vector<double> weights;             // their weights squared
     std::vector<std::size_t> constraints;    // IndexReduction::hidden
+    std::vector<double> entry;               // at the start, the moved states' values before the level moved them (empty otherwise)
 };
 
 // Projects `states` onto every hidden constraint, level by level, moving each level's states the least distance weighted by the instant
 // system's scale rule (InstantSettings): a level is left as it is when its correction is within the solve's threshold. `allowed` (by plan
-// state), when given, limits what may move (the start's states marked starts near). Returns whether anything moved; `applied`, when given,
-// receives each level that moved. Throws CodedError constraintProjectionFailed when a level cannot be met.
+// state), when given, limits what may move (the start's states marked starts near): the start's projection is then the nearest point on the
+// constraints to where the level started (each correction taken from that point, not from the last iterate), so its sensitivity is that of
+// the minimum it converges to. `fixed` (by plan state), when given, keeps those states where they are (a twin's measured states). Returns
+// whether anything moved; `applied`, when given, receives each level that moved. Throws CodedError constraintProjectionFailed when a level
+// cannot be met.
 bool projectOntoHiddenConstraints(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
                                   const std::vector<ParameterSchedule>& activeSchedules, double time, const InstantSettings& settings,
                                   ProjectionStatistics* statistics, const std::vector<unsigned char>* allowed = nullptr,
-                                  std::vector<ProjectionLevel>* applied = nullptr);
+                                  std::vector<ProjectionLevel>* applied = nullptr, const std::vector<unsigned char>* fixed = nullptr);
 
 // Each level's projection at `states` as projectOntoHiddenConstraints would set it up (moving only what `allowed` allows, weighed as at the
 // start when `allowed` is given), whether or not it would move anything: the start's projection for the sensitivities, which follow how

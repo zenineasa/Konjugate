@@ -298,6 +298,7 @@
     "codeExport.toSettle": "Para exportarlo, ponga las Actualizaciones de «{node}» en «Converger dentro del paso» (su pestaña Numérico): entonces sus actualizaciones se leen entre sí dentro del paso en lugar de como estaban al comienzo, lo que cambia cuándo ven los valores nuevos de las demás, así que sus números pueden diferir de los de esta simulación.",
     "codeExport.unboundInput": "La entrada ‘{input}’ del programa de {entity} no está asignada a nada y no tiene valor predeterminado: exportación bloqueada.",
     "codeExport.unitKinds": "{port}: {from} y {to} miden magnitudes de distinto tipo; exportación bloqueada.",
+    "codeExport.unknownConstraintForm": "La forma de las restricciones «{form}» de la configuración de la simulación no es una que Konjugate conozca: debe ser automatic, stateSpace o massMatrix.",
     "codeExport.unknownMethod": "El método «{method}» de la configuración de la simulación no es uno que esta versión de Konjugate pueda exportar.",
     "codeExport.unknownUnit": "{port}: «{unit}» no es una unidad que Konjugate conozca.",
     "codeExport.valueAndClock": "El programa de {entity} fija un valor y tiene un reloj, algo que la exportación de código todavía no puede escribir: exportación bloqueada.",

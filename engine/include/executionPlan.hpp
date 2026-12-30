@@ -629,6 +629,9 @@ struct NodeExecutionPlan {
     std::size_t estimatedOperationsPerSubstep = 0;
     // True when any of the node's terms, or its own program, is a version 2 program: advance() may be due after its substeps.
     bool hasVersion2Programs = false;
+    // The node's version 2 programs that are parts of an algebraic state's residual (ExecutionPlan::residualTasks), copied here once the plan is
+    // complete so advance() and clock ticks reach them as they reach the node's other programs.
+    std::vector<ContributionTask> residualPrograms;
     // True when any parameter of this node's tasks follows a stored schedule, so its values are
     // re-resolved every substep (as they are while an intervention is recorded).
     bool hasParameterSchedules = false;

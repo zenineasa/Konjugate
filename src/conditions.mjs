@@ -183,6 +183,21 @@ export function relationshipConditionFromFields(edge, nodes, condition, { name =
     };
 }
 
+// The relationships conditionGroups counts, as the engine does, from those an editor holds (`edges`: its own relationships, one member of each
+// array for each node it touches, and every member touching a node being edited, src/modelRelationships.mjs): every member of an array whose
+// members bear on the counts, its definition holding a condition or a node it joins holding a found state or a balance, in place of those of
+// its members held. Another array's members hold no condition and read no unknown, so the editor's few stand for them. `view` is the model's
+// relationships (modelRelationships) making each member with its array's id (`arrayId`), as the app's does; `nodes` the model's nodes. The
+// given `edges` when no array needs it.
+export function conditionRelationships(view, nodes, edges) {
+    const holders = new Set((nodes ?? []).filter((node) => node && !node.deleted && (node.states ?? []).some(isInstantState)).map((node) => node.id));
+    const counted = (view?.arrays ?? []).filter((record) => conditionsOf(record.definition).length || view.nodesOf(record).some((id) => holders.has(id)));
+    if (!counted.length) return edges;
+    const expanded = new Set(counted.map((record) => record.id));
+    const members = counted.flatMap((record) => [...view.members({ record })]);
+    return [...(edges ?? []).filter((edge) => !expanded.has(edge.arrayId)), ...members];
+}
+
 // ---- How conditions and found states group and count ------------------------------------------------------------------------------
 // Every condition of the model and every found or balance state, grouped by what is solved together, as the engine's plan checks them
 // (engine/src/conditionPlan.cpp): the unknowns are the found and balance states, the equations the balances and the conditions, and two of

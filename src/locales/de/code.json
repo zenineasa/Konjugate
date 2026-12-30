@@ -298,6 +298,7 @@
     "codeExport.toSettle": "Um es zu exportieren, setzen Sie die Aktualisierungen von „{node}“ auf „Innerhalb des Schritts ausgleichen“ (Registerkarte „Numerik“): Seine Aktualisierungen lesen einander dann innerhalb des Schritts statt so, wie sie zu dessen Beginn waren. Das ändert, wann sie die neuen Werte der anderen sehen, sodass seine Zahlen von diesem Lauf abweichen können.",
     "codeExport.unboundInput": "{entity}: Der Eingang ‚{input}‘ des Programms ist an nichts gebunden und hat keinen Standardwert – Export blockiert.",
     "codeExport.unitKinds": "{port}: {from} und {to} messen verschiedene Arten von Größen – Export blockiert.",
+    "codeExport.unknownConstraintForm": "Die Form der Bedingungen „{form}“ in der Laufkonfiguration kennt Konjugate nicht: Sie muss automatic, stateSpace oder massMatrix sein.",
     "codeExport.unknownMethod": "Das Verfahren „{method}“ der Laufkonfiguration kann diese Version von Konjugate nicht exportieren.",
     "codeExport.unknownUnit": "{port}: „{unit}“ ist keine Einheit, die Konjugate kennt.",
     "codeExport.valueAndClock": "{entity}: Das Programm setzt einen Wert und hat einen Takt, was der Code-Export noch nicht schreiben kann – Export blockiert.",

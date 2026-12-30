@@ -1266,6 +1266,10 @@ void SensitivityTracker::projected(double time, const StateValues& states, const
     std::vector<std::size_t> tunedOf(reduction.parameters.size());
     for (std::size_t slot = 0; slot < reduction.parameters.size(); ++slot) tunedOf[slot] = tunedIndexOf(reduction.parameters[slot], parameters_);
     for (const auto& level : levels) {
+        if (!level.entry.empty()) {
+            projectedNearest(time, states, level, values, tunedOf);
+            continue;
+        }
         const auto rows = level.constraints.size();
         const auto moved = level.moves.size();
         std::vector<std::size_t> columnOf(states.size(), none);
@@ -1311,6 +1315,111 @@ void SensitivityTracker::projected(double time, const StateValues& states, const
         }
     }
     for (const auto value : sensitivities_) if (!std::isfinite(value)) throw std::runtime_error("A sensitivity's derivative is not a finite number.");
+}
+
+void SensitivityTracker::projectedNearest(double time, const StateValues& states, const ProjectionLevel& level, const std::vector<double>& values,
+                                          const std::vector<std::size_t>& tunedOf) {
+    const auto& reduction = *plan_.indexReduction;
+    const auto count = parameters_.size();
+    const auto rows = level.constraints.size();
+    const auto moved = level.moves.size();
+    const auto stateCount = reduction.stateCount;
+    std::vector<std::size_t> columnOf(states.size(), none);
+    for (std::size_t column = 0; column < moved; ++column) columnOf[level.moves[column]] = column;
+    // The weights relative to the largest (W~ = W / omega): the multipliers lambda~ = omega lambda are then of the constraints' own size.
+    double largest = 0;
+    for (const auto weight : level.weights) largest = std::max(largest, weight);
+    std::vector<double> weights(moved);
+    for (std::size_t column = 0; column < moved; ++column) weights[column] = level.weights[column] / largest;
+    // J over the moved states, and J S + G_p over everything else (the moved states' own sensitivities are the unknowns).
+    std::vector<double> jacobian(rows * moved, 0.0);
+    std::vector<double> outside(rows * count, 0.0);
+    for (std::size_t row = 0; row < rows; ++row) {
+        const auto& hidden = reduction.hidden[level.constraints[row]];
+        for (const auto& [state, derivative] : hidden.byState) {
+            const double value = evaluateGlobal(reduction, derivative, states, values, time);
+            if (columnOf[state] != none) {
+                jacobian[row * moved + columnOf[state]] = value;
+                continue;
+            }
+            for (std::size_t parameter = 0; parameter < count; ++parameter) outside[row * count + parameter] += value * sensitivities_[state * count + parameter];
+        }
+        for (const auto& [slot, derivative] : hidden.byParameter) {
+            if (tunedOf[slot] != none) outside[row * count + tunedOf[slot]] += evaluateGlobal(reduction, derivative, states, values, time);
+        }
+    }
+    std::vector<unsigned char> reached(rows, 0);
+    for (std::size_t row = 0; row < rows; ++row) {
+        for (std::size_t column = 0; column < moved && !reached[row]; ++column) reached[row] = jacobian[row * moved + column] != 0.0;
+    }
+    // The multipliers at the minimum: (J W~ J^T) lambda~ = -J (x - x0).
+    std::vector<RowDerivative> normal;
+    std::vector<double> multipliers(rows, 0.0);
+    for (std::size_t a = 0; a < rows; ++a) {
+        for (std::size_t column = 0; column < moved; ++column) {
+            multipliers[a] -= jacobian[a * moved + column] * (states[level.moves[column]] - level.entry[column]);
+        }
+        for (std::size_t b = 0; b < rows; ++b) {
+            double sum = 0;
+            for (std::size_t column = 0; column < moved; ++column) sum += jacobian[a * moved + column] * weights[column] * jacobian[b * moved + column];
+            if (sum != 0) normal.push_back({a, b, sum});
+        }
+        if (!reached[a]) {
+            normal.push_back({a, a, 1.0});
+            multipliers[a] = 0.0;
+        }
+    }
+    if (!solveConstraintSystem(rows, normal, multipliers, 1)) throw std::runtime_error("A projection's sensitivity could not be worked out.");
+    // The minimum's conditions differentiated: rows of the moved states, W~^-1 (dx - dx0) + K dx + L + J^T dlambda~ = 0, with K and L the
+    // multipliers times the constraints' second derivatives (by the moved states, and by everything else that moves with a parameter);
+    // rows of the constraints, J dx + (J S + G_p) outside = 0.
+    const auto size = moved + rows;
+    std::vector<RowDerivative> matrix;
+    std::vector<double> rhs(size * count, 0.0);
+    for (std::size_t column = 0; column < moved; ++column) {
+        matrix.push_back({column, column, 1.0 / weights[column]});
+        const auto state = level.moves[column];
+        for (std::size_t parameter = 0; parameter < count; ++parameter) rhs[column * count + parameter] = sensitivities_[state * count + parameter] / weights[column];
+    }
+    for (std::size_t row = 0; row < rows; ++row) {
+        const auto& hidden = reduction.hidden[level.constraints[row]];
+        const double multiplier = multipliers[row];
+        if (!reached[row]) {
+            matrix.push_back({moved + row, moved + row, 1.0});
+            continue;
+        }
+        for (std::size_t column = 0; column < moved; ++column) {
+            const double slope = jacobian[row * moved + column];
+            if (slope == 0.0) continue;
+            matrix.push_back({column, moved + row, slope});
+            matrix.push_back({moved + row, column, slope});
+        }
+        for (std::size_t parameter = 0; parameter < count; ++parameter) rhs[(moved + row) * count + parameter] = -outside[row * count + parameter];
+        if (multiplier == 0.0) continue;
+        for (std::size_t entry = 0; entry < hidden.byState.size(); ++entry) {
+            const auto column = columnOf[hidden.byState[entry].first];
+            if (column == none) continue;
+            for (const auto& [symbol, curvature] : hidden.secondByState[entry]) {
+                const double value = multiplier * evaluateGlobal(reduction, curvature, states, values, time);
+                if (value == 0.0) continue;
+                if (symbol < stateCount) {
+                    if (columnOf[symbol] != none) {
+                        matrix.push_back({column, columnOf[symbol], value});
+                    } else {
+                        for (std::size_t parameter = 0; parameter < count; ++parameter) rhs[column * count + parameter] -= value * sensitivities_[symbol * count + parameter];
+                    }
+                } else {
+                    const auto tuned = tunedOf[symbol - stateCount - 1];
+                    if (tuned != none) rhs[column * count + tuned] -= value;
+                }
+            }
+        }
+    }
+    if (!solveConstraintSystem(size, matrix, rhs, count)) throw std::runtime_error("A projection's sensitivity could not be worked out.");
+    for (std::size_t column = 0; column < moved; ++column) {
+        const auto state = level.moves[column];
+        for (std::size_t parameter = 0; parameter < count; ++parameter) sensitivities_[state * count + parameter] = rhs[column * count + parameter];
+    }
 }
 
 bool SensitivityTracker::moves(std::size_t state) const {

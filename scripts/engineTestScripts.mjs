@@ -71,6 +71,7 @@ export const engineTestScripts = [
     ['tests/engine/ringSettling.mjs', withEngine],
     ['tests/engine/solvedRings.mjs', withEngine],
     ['tests/engine/indexReduction.mjs', withEngine],
+    ['tests/engine/constraintFourthReview.mjs', withEngine],
     ['tests/engine/instantSolveRounding.mjs'],
     ['tests/engine/updateChainAcrossNodes.mjs', withEngine],
     ['tests/engine/updateTiming.mjs', withEngine],

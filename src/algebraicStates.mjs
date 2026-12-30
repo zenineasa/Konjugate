@@ -82,8 +82,11 @@ function largestId(document) {
 // keeps only the relationships within the subsystem. Their ids are one more than any the document uses, and on, so they are the same at every
 // save of the same model. Released placement shows its error only in its developer console, so the card it shows before Place says why: the
 // notice, alone when there is no description, else before it and a space (docs/relationshipArrays.md, How a released Konjugate refuses it).
-// `requirement: false` (a definition document) leaves `requires` as it is.
-export function markAlgebraicStates(document, { requirement = true } = {}) {
+// `requirement: false` (a definition document) leaves `requires` as it is. A Rate state's starts near (`initialValueFixed: false`, stage 7) is
+// kept only while something could move its start (a balance, a found state or a condition in the file, its definitions included): without,
+// it is taken out with the rest, as the canvas no longer offers it. `startsNearUsed` (for a definition document) says whether the file
+// holding it has any.
+export function markAlgebraicStates(document, { requirement = true, startsNearUsed = null } = {}) {
     if (!document || typeof document !== 'object') return document;
     const own = (document.nodes ?? []).some(holdsInstantStates) || ownsConditions(document);
     const needed = own || hasAlgebraicStates(document);
@@ -93,8 +96,10 @@ export function markAlgebraicStates(document, { requirement = true } = {}) {
     const lists = !requirement || required.includes(algebraicStatesRequirement) === needed;
     const kindsSaid = !own || !(document.nodes ?? []).some(holdsInstantStates) || saysKinds(withoutAlgebraicKinds(document.nodes ?? []));
     const noticed = !document.component || typeof document.component !== 'object' || hasNotice(document.component) === needed;
-    const definitions = markedDefinitions(document);
-    if (needed === hasSentinel && lists && kindsSaid && noticed && definitions === document.subsystemDefinitions) return document;
+    const nearUsed = startsNearUsed ?? needed;
+    const nearKept = nearUsed || !(document.nodes ?? []).some(startsNear);
+    const definitions = markedDefinitions(document, nearUsed);
+    if (needed === hasSentinel && lists && kindsSaid && noticed && nearKept && definitions === document.subsystemDefinitions) return document;
     let next = { ...document };
     if (definitions !== document.subsystemDefinitions) next.subsystemDefinitions = definitions;
     if (needed) {
@@ -106,7 +111,15 @@ export function markAlgebraicStates(document, { requirement = true } = {}) {
         if (hasSentinel) next.edges = edges.filter((edge) => !isAlgebraicSentinel(edge));
     }
     if (!noticed) next.component = needed ? withNotice(document.component) : withoutNotice(document.component);
+    if (!nearKept) next.nodes = (next.nodes ?? []).map((node) => (startsNear(node) ? { ...node, states: node.states.map(withoutStartsNear) } : node));
     return next;
+}
+
+const startsNear = (node) => (node?.states ?? []).some((state) => state && state.initialValueFixed !== undefined);
+function withoutStartsNear(state) {
+    if (!state || state.initialValueFixed === undefined) return state;
+    const { initialValueFixed: unusedFixed, ...rest } = state;
+    return rest;
 }
 
 export const algebraicStatesSentinelStateId = -1;
@@ -152,6 +165,19 @@ function sentinelsFor(document) {
         covered.add(top);
         at.push(node.id);
     }
+    // A relationship's condition within one top-level subsystem is that subsystem's too (a rod kept by differentiating it, between two Rate
+    // states, may be all it holds): its sentinel at the relationship's source there. One between two subsystems is neither's alone, as a
+    // released placement keeps only the relationships within the subsystem.
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    for (const edge of document.edges ?? []) {
+        if (edge?.sentinel !== undefined || !hasConditions(edge)) continue;
+        const [source, target] = [edge.source, edge.target].map((end) => byId.get(Number(end !== null && typeof end === 'object' ? end.nodeId : end)));
+        if (!source || !target) continue;
+        const top = topOf(source.subsystemId);
+        if (top === null || top !== topOf(target.subsystemId) || covered.has(top)) continue;
+        covered.add(top);
+        at.push(source.id);
+    }
     return at.map((nodeId, index) => made(index, nodeId));
 }
 
@@ -167,14 +193,15 @@ function withRequires(document, requires) {
     return Object.fromEntries(Object.entries(document).flatMap(([key, value]) => (key === 'metadata' ? [[key, value], ['requires', requires]] : [[key, value]])));
 }
 
-// The definitions held with each marked, or the same array when none changes.
-function markedDefinitions(document) {
+// The definitions held with each marked, or the same array when none changes. `startsNearUsed`: whether the file holding them could use a
+// state's starts near.
+function markedDefinitions(document, startsNearUsed) {
     const definitions = document.subsystemDefinitions;
     if (!Array.isArray(definitions)) return definitions;
     let changed = false;
     const next = definitions.map((definition) => {
         if (!definition?.document) return definition;
-        const marked = markAlgebraicStates(definition.document, { requirement: false });
+        const marked = markAlgebraicStates(definition.document, { requirement: false, startsNearUsed });
         if (marked === definition.document) return definition;
         changed = true;
         return { ...definition, document: marked };

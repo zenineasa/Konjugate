@@ -293,6 +293,7 @@
     "codeExport.toSettle": "To export it, set \"{node}\"'s Updates to \"Settle within the step\" (its Numerics tab): its Updates then read each other within the step instead of as they were at its start, which changes when they see each other's new values, so its numbers can differ from this run's.",
     "codeExport.unboundInput": "Input ‘{input}’ of the program of the {entity} is not bound to anything and has no default -- export blocked.",
     "codeExport.unitKinds": "{port}: {from} and {to} measure different kinds of quantity -- export blocked.",
+    "codeExport.unknownConstraintForm": "The run configuration's constraints form “{form}” is not one Konjugate knows: it must be automatic, stateSpace or massMatrix.",
     "codeExport.unknownMethod": "The run configuration's method “{method}” is not one this version of Konjugate can export.",
     "codeExport.unknownUnit": "{port}: \"{unit}\" is not a unit Konjugate knows.",
     "codeExport.valueAndClock": "The program of the {entity} sets a value and has a clock, which code export cannot write yet -- export blocked.",

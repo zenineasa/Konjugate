@@ -41,7 +41,7 @@ import { LocalizedError, messagePart } from './i18n.mjs';
 import { fittedForExport } from './fittedLowering.mjs';
 import { conditionGroups, conditionsOf, relationshipHoldsOnly } from './conditions.mjs';
 import { balanceReads } from './algebraicStates.mjs';
-import { compileInstantSystem, relatchInstant, cppChainSolveLines, cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppUpdateRingSolver, cppInstantLines, cppInstantStepEvents, instantSettingsOf, instantSymbolTexts, pythonChainSolveLines, pythonHiddenLines, pythonHiddenProjection, pythonInstantClasses, pythonUpdateRingSolver, pythonInstantLines } from './constraintExport.mjs';
+import { compileInstantSystem, relatchInstant, cppChainSolveLines, cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppUpdateRingSolver, cppInstantLines, cppInstantStepEvents, heldPartsOf, instantSettingsOf, instantSymbolTexts, pythonChainSolveLines, pythonHiddenLines, pythonHiddenProjection, pythonInstantClasses, pythonUpdateRingSolver, pythonInstantLines } from './constraintExport.mjs';
 
 // The Rosenbrock methods, Rodas4 and Rodas5P: the same machinery (Jacobian, linear algebra, controller, events), their steps apart.
 const isRosenbrock = (method) => method === 'rodas4' || method === 'rodas5p';
@@ -1337,6 +1337,12 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
 
 // `options.wholeModel`: the model is run by a whole-model method, under which a node's integration does not apply. `options.modelExchange`
 // (with `fmu`): a Model Exchange FMU, whose host integrates the whole model and sees the resets' instants (src/fmiModelExchangeCodeGen.mjs).
+// An algebraic or found state's name as the engine says it in its findings ("Junction's v").
+function instantStateLabel(node, stateId) {
+    const state = (node?.states ?? []).find((entry) => Number(entry.id) === Number(stateId));
+    return `${node?.name ?? '?'}'s ${state?.symbol ?? state?.name ?? '?'}`;
+}
+
 export function buildModel(sourceDocument, options = {}) {
     // Standalone programs have no runtime notion of sharing: bake each link to its shared value.
     const document = { ...resolveSharedParameters(sourceDocument) };
@@ -1430,6 +1436,8 @@ export function buildModel(sourceDocument, options = {}) {
         // the reset's parameters and the time, all at the reset's instant.
         plan.resets = (plan.node.resets ?? []).map((reset) => {
             const stateId = reset.stateId ?? plan.node.states.find((state) => state.symbol === reset.state)?.id;
+            // An algebraic or found state is found at every instant: a reset cannot set it (the engine's resetOnAlgebraicState).
+            if (instantIds.has(Number(stateId))) throw new LocalizedError('engine.issue.resetOnAlgebraicState', { state: instantStateLabel(plan.node, stateId) });
             const built = buildContribution({
                 entityLabel: `reset on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.sourceTerm', { node: plan.node.name }), ownerPlan: plan, alwaysLocal: true, // i18n-ignore: entityLabel names the part in the exported code's comments and in bug errors
                 time: 'reset', bindings: reset.bindings ?? [], outputStateId: stateId, mathJson: ['List', reset.when?.mathJson, reset.value?.mathJson], implementation: null,
@@ -1660,6 +1668,12 @@ export function buildModel(sourceDocument, options = {}) {
             plan.residualParts = plan.contributions.filter((contribution) => instantIds.has(Number(contribution.outputStateId)));
             plan.contributions = plan.contributions.filter((contribution) => !instantIds.has(Number(contribution.outputStateId)));
             plan.residualParts.push(...nodeProgramResidualParts(plan, instantIds, stateRecord));
+            // A found state is found by conditions: no part may add to it (the engine's foundStateHasParts).
+            const ontoFound = plan.residualParts.find((part) => foundIds.has(Number(part.outputStateId)));
+            if (ontoFound) {
+                const record = stateRecord.get(Number(ontoFound.outputStateId)) ?? stateRecord.get(ontoFound.outputStateId);
+                throw new LocalizedError('engine.issue.foundStateHasParts', { state: instantStateLabel(record.node, record.state.id) });
+            }
         }
         instant = compileInstantSystem({
             nodePlans, stateRecord, globalStateCount: globalIndex, unknownIds: instantIds, foundIds, conditions: conditionEntries, compileExpression: compileExpressionNode,
@@ -1697,6 +1711,7 @@ export function buildModel(sourceDocument, options = {}) {
         for (const reset of edge.resets) {
             const endId = reset.role === 'source' ? edge.source.nodeId : edge.target.nodeId;
             const stateId = reset.stateId ?? nodeById.get(endId)?.states.find((state) => state.symbol === reset.state)?.id;
+            if (instantIds.has(Number(stateId))) throw new LocalizedError('engine.issue.resetOnAlgebraicState', { state: instantStateLabel(nodeById.get(endId), stateId) });
             const record = stateRecord.get(stateId);
             if (!record) throw new Error(`A reset of relationship "${edge.name}" sets a state that is not in the model.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
             const symbols = new Map();
@@ -2099,7 +2114,7 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
         ] : []),
         // `flow`: at a global step's end, where a relationship's crossing across the step fires, its side then read from `beforeResets` (the
         // states before the step's resets, a node's own at its last substep's among them) against its side at the step's start.
-        `    const auto applyGlobalResets = [&](double globalResetTime, std::vector<double>& values${crossings ? ', bool flow = false, const std::vector<double>* beforeResets = nullptr' : ''}) {`,
+        `    const auto applyGlobalResets = [&](double globalResetTime, std::vector<double>& values${crossings ? ', bool flow = false, const std::vector<double>* beforeResets = nullptr' : ''})${model.instant ? ' -> bool' : ''} {`,
         ...(crossings ? [
             '        std::vector<unsigned char> sidesNow;',
             '        relationshipSidesOf(globalResetTime, beforeResets ? *beforeResets : values, sidesNow);'
@@ -2189,7 +2204,7 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
         '            split();',
         `            ${established} = true;`,
         ...(crossings ? [`            relationshipSidesOf(globalResetTime, values, ${relationshipSides});`] : []),
-        '            return;',
+        model.instant ? '            return false;' : '            return;',
         '        }',
         ...(crossings ? [
             `        if (${relationshipSides}.size() == sidesNow.size() && flow) {`,
@@ -2203,7 +2218,7 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
         ] : []),
         ...nodeRanges.map((range) => `        for (std::size_t index = 0; index < ${range.count}; ++index) resets.held[${range.offset} + index] = index < ${held(range.nodeIndex)}.size() ? ${held(range.nodeIndex)}[index] : 0;`),
         `        for (std::size_t index = 0; index < ${totalRelResetCount}; ++index) resets.held[${relationshipOffset} + index] = index < ${relationshipHeld}.size() ? ${relationshipHeld}[index] : 0;`,
-        '        resets.apply(globalResetTime, values, [](double, std::vector<double>&) {});',
+        model.instant ? '        const bool fired = resets.apply(globalResetTime, values, [](double, std::vector<double>&) {});' : '        resets.apply(globalResetTime, values, [](double, std::vector<double>&) {});',
         '        split();',
         // Each relationship crossing's side after this instant's jumps, read from the states as they are.
         ...(crossings ? [`        relationshipSidesOf(globalResetTime, values, ${relationshipSides});`] : []),
@@ -2216,6 +2231,7 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
             ...emitPatternMemberCheckCpp(arr, ai, resetOffset, 'slot', 'pair.member', arr.resets.map((r) => r.stateName), '        '),
             '        }'
         ] : []),
+        ...(model.instant ? ['        return fired;'] : []),
         '    };'
     ];
 }
@@ -2228,19 +2244,28 @@ const nodeStateList = (model, plan, vector) => plan.node.states.map((state) => `
 export function cppResetBoundaryLines(model, { vector = 'globalState', time = 'static_cast<double>(step) * globalTimeStep', held = (nodeIndex) => `resetHeld${nodeIndex}`,
     established = 'resetsEstablished' } = {}) {
     if (!hasResets(model)) return [];
+    // Beside algebraic states, a reset that fired is a jump: the states moved onto the hidden constraints after a reduction, then the
+    // instant system found again from them, before the nodes read it through the step (simulationRunner.cpp, integrateStep).
+    const jumped = model.instant ? [
+        '        if (resetsFired) {',
+        ...(model.instant.reduction ? [`            instantProject(${time}, ${vector});`] : []),
+        `            instantAccept(konjugate::integrators::InstantSolve::jump, ${time}, ${vector}, true);`,
+        '        }'
+    ] : [];
     // With relationships' resets, every reset at once on the whole vector (stage 3).
-    if (hasRelationshipResets(model)) return [`        applyGlobalResets(${time}, ${vector});`];
-    const lines = [`        if (${established}) {`];
+    if (hasRelationshipResets(model)) return model.instant ? [`        const bool resetsFired = applyGlobalResets(${time}, ${vector});`, ...jumped] : [`        applyGlobalResets(${time}, ${vector});`];
+    const lines = [...(model.instant ? ['        bool resetsFired = false;'] : []), `        if (${established}) {`];
     model.nodePlans.forEach((plan, nodeIndex) => {
         if (!plan.resets?.length) return;
         const list = nodeStateList(model, plan, vector);
+        const apply = `applyResets${nodeIndex}(${time}, resetState${nodeIndex}, ${held(nodeIndex)})`;
         lines.push(
             `            double resetState${nodeIndex}[${list.length}] = { ${list.join(', ')} };`,
-            `            applyResets${nodeIndex}(${time}, resetState${nodeIndex}, ${held(nodeIndex)});`,
+            model.instant ? `            if (${apply}) resetsFired = true;` : `            ${apply};`,
             ...list.map((entry, index) => `            ${entry} = resetState${nodeIndex}[${index}];`)
         );
     });
-    lines.push('        }', `        ${established} = true;`);
+    lines.push('        }', `        ${established} = true;`, ...jumped);
     return lines;
 }
 
@@ -3683,6 +3708,12 @@ function stagePatternEntries(reads, integrated) {
 // `constraints.form`, or automatically where its stage matrix has fewer entries than the state-space form's. Null for the state-space form;
 // else { integrated (the algebraic states too), algebraic (per state), errorGroups (the nodes' and then the algebraic states'), reads }.
 export function massMatrixFormOf(model, runConfiguration, method) {
+    // A form the engine does not know is refused under a whole-model method, as the engine refuses it there (constraintFormAsked), not
+    // taken as automatic.
+    const given = runConfiguration?.constraints?.form;
+    if (given !== undefined && method !== 'nodeByNode' && !['automatic', 'stateSpace', 'massMatrix'].includes(given)) {
+        throw new LocalizedError('codeExport.unknownConstraintForm', { form: String(given) });
+    }
     if (!model.instant || !(isRosenbrock(method) || method === 'bdf')) return null;
     const asked = runConfiguration?.constraints?.form ?? 'automatic';
     if (asked === 'stateSpace') return null;
@@ -4474,7 +4505,7 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
         ...(instantHook ? cppInstantEventHookLines(model, { resets: false, massMatrix: true, crossings: false }).map((line) => `    ${line}`) : []),
         ...cppStageLambdas(model, providerInfo, 'konjugate::integrators::StageRejected').split('\n').map((line) => `    ${line}`),
         `        std::vector<std::function<void()>> nodeIntegrators = { ${nodeIntegratorList} };`,
-        ...(instant ? cppFmuInstantDeclarations(model, massMatrix, corners, projectsAtAcceptedSteps(model, method, massMatrix)) : []),
+        ...(instant ? cppFmuInstantDeclarations(model, massMatrix, corners, projectsAtAcceptedSteps(model, method, massMatrix), located && model.instant.blocks.some((block) => block.latched)) : []),
         '        const auto evaluateStage = [&](std::size_t internalStep, std::size_t stage, double time, const std::vector<double>& states, std::vector<double>& rates) {',
         '            stageStep = internalStep;',
         '            stageIndex = stage;',
@@ -4788,12 +4819,13 @@ function cppFmuInstantEventsLines({ located, programs, inner, noEvents, massMatr
 }
 
 // Beside algebraic states, in an FMU's doStep (8 spaces in): a stage's values with them found, and an accepted step's, where they are kept.
-function cppFmuInstantDeclarations(model, massMatrix, corners, project = false) {
+function cppFmuInstantDeclarations(model, massMatrix, corners, project = false, latched = false) {
     return [
         '        std::vector<double> instantStage;',
         '        std::vector<double> instantScratch;',
         ...cppInstantAcceptedLines('        ', project, false),
-        ...(massMatrix ? cppMassMatrixLines(model, corners).map((line) => `    ${line}`) : [])
+        ...(massMatrix ? cppMassMatrixLines(model, corners, { restartLater: latched }).map((line) => `    ${line}`) : []),
+        ...(massMatrix && latched ? cppInstantRestartLines(model, true).map((line) => `    ${line}`) : [])
     ];
 }
 
@@ -4824,7 +4856,7 @@ function cppStiffSystemLines(massMatrix, maker) {
 //                                   whether any moved,
 //   cornersAtEnds(from, to)         a schedule's corner within a rounding of the global step's ends: read on the step's side of it, and at
 //                                   the start the algebraic states found again after it.
-function cppMassMatrixLines(model, corners) {
+function cppMassMatrixLines(model, corners, { restartLater = false } = {}) {
     const { unknowns } = model.instant;
     return [
         `    std::vector<double> massMatrixResiduals(${model.globalStateCount}, 0.0);`,
@@ -4843,6 +4875,7 @@ function cppMassMatrixLines(model, corners) {
         ] : ['    const auto residualTime = [](double time) { return time; };']),
         '    const auto instantResiduals = [&](double givenTime, const std::vector<double>& states) {',
         '        const double time = residualTime(givenTime);',
+        ...(heldPartsOf(model).length ? ['        std::fill(instantHeldSet.begin(), instantHeldSet.end(), 0);'] : []),
         '        massMatrixScratch = states;',
         '        std::fill(massMatrixResiduals.begin(), massMatrixResiduals.end(), 0.0);',
         '        for (std::size_t block = 0; block < instantBlockStates.size(); ++block) {',
@@ -4858,15 +4891,24 @@ function cppMassMatrixLines(model, corners) {
         '            for (std::size_t row = 0; row < blockStates.size(); ++row) massMatrixResiduals[blockStates[row]] = massMatrixR[row];',
         '        }',
         '    };',
+        ...(restartLater ? [] : cppInstantRestartLines(model, false)),
+    ];
+}
+
+// instantRestart(time, values): the algebraic states found again where the mass-matrix form starts over with no event; with parts whose
+// conditions are latched (`latched`), as at an event, on the branches the conditions take after the jump (findAlgebraicStatesAtEvent, so
+// declared after it), as the engine's massMatrixRestart does.
+function cppInstantRestartLines(model, latched) {
+    return [
         '    const auto instantRestart = [&](double time, std::vector<double>& values) {',
         '        const std::vector<double> before = values;',
-        '        instantAccept(konjugate::integrators::InstantSolve::stage, time, values, true);',
+        latched ? '        findAlgebraicStatesAtEvent(time, values);' : '        instantAccept(konjugate::integrators::InstantSolve::stage, time, values, true);',
         '        bool changed = false;',
-        `        for (const std::size_t state : { ${unknowns.join(', ')} }) {`,
+        `        for (const std::size_t state : { ${model.instant.unknowns.join(', ')} }) {`,
         '            if (std::memcmp(&values[state], &before[state], sizeof(double)) != 0) changed = true;',
         '        }',
         '        return changed;',
-        '    };',
+        '    };'
     ];
 }
 
@@ -4913,6 +4955,8 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
     // The mass-matrix form (stage 8): the algebraic states integrated by the method, each evaluation giving their residuals.
     const massMatrix = meta.massMatrix ?? null;
     const corners = Boolean(massMatrix && model.schedules.length);
+    // With parts whose conditions are latched, the restart finds the algebraic states as at an event, declared after that.
+    const latchedRestart = Boolean(massMatrix && located && model.instant.blocks.some((block) => block.latched));
     // Beside algebraic states the method is given instantEvents: the switching conditions (with the resets) or none, and after every step it
     // accepts the algebraic states found and kept there, then the programs advanced (the engine's ProgramStepEvents).
     const events = instant ? (adaptive || stiff ? 'instantEvents' : null) : programs ? (withResets ? 'programResetting' : 'programEvents') : located ? switchingEvents : null;
@@ -4947,7 +4991,7 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
             '    std::vector<double> instantScratch;',
             ...cppInstantAcceptedLines('    ', projectsAtAcceptedSteps(model, meta.method, massMatrix), false)
         ] : []),
-        ...(massMatrix ? cppMassMatrixLines(model, corners) : []),
+        ...(massMatrix ? cppMassMatrixLines(model, corners, { restartLater: latchedRestart }) : []),
         '    [[maybe_unused]] std::size_t stageStep = 0;',
         '    [[maybe_unused]] std::size_t stageIndex = 0;',
         '    double stepTime = 0;',
@@ -4956,6 +5000,7 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
         }) : []),
         ...cppSwitchingLines(model, meta.switching ?? []),
         ...(instant && located ? cppInstantJumpLines(model) : []),
+        ...(latchedRestart ? cppInstantRestartLines(model, true) : []),
         ...cppWholeResetLines(model, meta.switching ?? [], { eventHook: instantHook }),
         ...(instantHook ? cppInstantEventHookLines(model, { resets: withResets, massMatrix: Boolean(massMatrix), crossings: hasWholeCrossings(meta.switching) }) : []),
         cppStageLambdas(model, providerInfo, adaptive || stiff ? 'konjugate::integrators::StageRejected' : 'std::runtime_error'),
@@ -5738,7 +5783,7 @@ function pythonGlobalResetLines(model) {
         '            split()',
         '            resets_established = True',
         ...(crossings ? ['            relationship_reset_sides[:] = relationship_sides_of(reset_time, values)'] : []),
-        '            return',
+        model.instant ? '            return False' : '            return',
         ...(crossings ? [
             '        if flow and len(relationship_reset_sides) == len(sides_now):',
             ...loopedLines(model.relationshipResets.flatMap((reset, index) => (reset.crossing ? [{ key: reset.arrayId, lines: [`            resets.crossed[${relationshipOffset + index}] = 1 if crossing_fires(${reset.crossing.direction}, relationship_reset_sides[${index}], sides_now[${index}]) else 0`] }] : [])), 'python'),
@@ -5753,7 +5798,7 @@ function pythonGlobalResetLines(model) {
         ]),
         `        for index in range(${totalRelResetCount}):`,
         `            resets.held[${relationshipOffset} + index] = relationship_reset_held[index] if index < len(relationship_reset_held) else 0`,
-        '        resets.apply(reset_time, values, lambda _time, _values: None)',
+        model.instant ? '        fired = resets.apply(reset_time, values, lambda _time, _values: None)' : '        resets.apply(reset_time, values, lambda _time, _values: None)',
         '        split()',
         ...(crossings ? ['        relationship_reset_sides[:] = relationship_sides_of(reset_time, values)'] : []),
         ...loopedLines(places.map((place, index) => ({ key: place.relationship ? place.reset.arrayId : null, lines: [
@@ -5763,6 +5808,7 @@ function pythonGlobalResetLines(model) {
             `            raise RuntimeError(${resetMessages(place.reset).notFinite('reset_time', 'python')})`
         ] })), 'python'),
         ...patMeta.flatMap(({ arr, ai, resetOffset }) => emitPatternMemberCheckPython(arr, ai, resetOffset, arr.resets.map((r) => r.stateName), '        ')),
+        ...(model.instant ? ['        return fired'] : []),
         ''
     ];
 }
@@ -5803,19 +5849,26 @@ function pythonResetBeforeCommitLines(model, plan) {
 
 function pythonResetBoundaryLines(model) {
     if (!hasResets(model)) return [];
+    // Beside algebraic states, a reset that fired is a jump (cppResetBoundaryLines).
+    const jumped = model.instant ? [
+        '        if resets_fired:',
+        ...(model.instant.reduction ? ['            instant_project(step * global_time_step, global_state)'] : []),
+        '            instant_accept(INSTANT_JUMP, step * global_time_step, global_state, True)'
+    ] : [];
     // With relationships' resets, every reset at once on the whole vector (stage 3).
-    if (hasRelationshipResets(model)) return ['        apply_global_resets(step * global_time_step, global_state)'];
-    const lines = ['        if resets_established:'];
+    if (hasRelationshipResets(model)) return model.instant ? ['        resets_fired = apply_global_resets(step * global_time_step, global_state)', ...jumped] : ['        apply_global_resets(step * global_time_step, global_state)'];
+    const lines = [...(model.instant ? ['        resets_fired = False'] : []), '        if resets_established:'];
     model.nodePlans.forEach((plan, nodeIndex) => {
         if (!plan.resets?.length) return;
         const list = nodeStateList(model, plan, 'global_state');
+        const apply = `apply_resets_${nodeIndex}(step * global_time_step, reset_state_${nodeIndex}, reset_held_${nodeIndex})`;
         lines.push(
             `            reset_state_${nodeIndex} = [${list.join(', ')}]`,
-            `            apply_resets_${nodeIndex}(step * global_time_step, reset_state_${nodeIndex}, reset_held_${nodeIndex})`,
+            model.instant ? `            if ${apply}:\n                resets_fired = True` : `            ${apply}`,
             ...list.map((entry, index) => `            ${entry} = reset_state_${nodeIndex}[${index}]`)
         );
     });
-    lines.push('        resets_established = True');
+    lines.push('        resets_established = True', ...jumped);
     return lines;
 }
 
@@ -6360,7 +6413,7 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
             ]),
             ''
         ] : []),
-        ...(massMatrix ? pythonMassMatrixLines(model, corners) : []),
+        ...(massMatrix ? pythonMassMatrixLines(model, corners, located) : []),
         '    def evaluate_stage(internal_step, stage, step_time, snapshot, rates):',
         '        node_time_step = global_time_step / steps_per_global_step',
         // The algebraic states found at the stage, in a copy of its states (withStageValues); in the mass-matrix form read as given, their
@@ -6508,7 +6561,7 @@ function pythonStiffSystemLines(massMatrix, maker) {
 }
 
 // The mass-matrix form's own functions in Python: as cppMassMatrixLines.
-function pythonMassMatrixLines(model, corners) {
+function pythonMassMatrixLines(model, corners, located = false) {
     const { unknowns } = model.instant;
     return [
         `    mass_matrix_residuals = [0.0] * ${model.globalStateCount}`,
@@ -6531,6 +6584,7 @@ function pythonMassMatrixLines(model, corners) {
         ]),
         '    def instant_residuals(given_time, states):',
         '        time = residual_time(given_time)',
+        ...(heldPartsOf(model).length ? [`        instant_held[:] = [None] * ${heldPartsOf(model).length}`] : []),
         '        scratch = list(states)',
         '        for index in range(len(mass_matrix_residuals)):',
         '            mass_matrix_residuals[index] = 0.0',
@@ -6546,7 +6600,8 @@ function pythonMassMatrixLines(model, corners) {
         '',
         '    def instant_restart(time, values):',
         '        before = list(values)',
-        '        instant_accept(INSTANT_STAGE, time, values, True)',
+        // With parts whose conditions are latched, as at an event (cppInstantRestartLines).
+        located && model.instant.blocks.some((block) => block.latched) ? '        find_algebraic_states_at_event(time, values)' : '        instant_accept(INSTANT_STAGE, time, values, True)',
         `        return any(_instant_bits(values[state]) != _instant_bits(before[state]) for state in (${unknowns.join(', ')},))`,
         ''
     ];
@@ -7012,7 +7067,18 @@ export function instantProgramEmitter(model, providerInfo, language) {
         return cpp ? `${indent}std::vector<double> raw = { ${list} };` : `${indent}raw = [${list}]`;
     };
     const programIndex = (part) => part.program.outputs.findIndex((port) => port.key === part.outputKey);
+    // The older-format programs' parts, each held through a solve from its first evaluation in it (HoldingEvaluator in
+    // engine/src/instantSystem.cpp); src/constraintExport.mjs declares the held values and clears them as each solve begins.
+    const heldIndex = new Map(heldPartsOf(model).map((part, index) => [part, index]));
     const residual = (part, indent) => {
+        if (heldIndex.has(part)) {
+            const at = heldIndex.get(part);
+            const evaluated = termLines(part, vector, 'part', `${indent}    `, false);
+            return cpp
+                ? [`${indent}if (instantHeldSet[${at}]) {`, `${indent}    part = instantHeld[${at}];`, `${indent}} else {`, ...evaluated,
+                    `${indent}    instantHeld[${at}] = part;`, `${indent}    instantHeldSet[${at}] = 1;`, `${indent}}`]
+                : [`${indent}if instant_held[${at}] is not None:`, `${indent}    part = instant_held[${at}]`, `${indent}else:`, ...evaluated, `${indent}    instant_held[${at}] = part`];
+        }
         if (part.nodeOutput === undefined) return termLines(part, vector, 'part', indent, false);
         return cpp
             ? [`${indent}{`, rawLine(part, `${indent}    `), `${indent}    std::vector<double> programOutputs(${part.program.outputs.length}, 0.0);`,
@@ -7026,7 +7092,8 @@ export function instantProgramEmitter(model, providerInfo, language) {
         // The terms' and relationships' programs, in the residual nodes' order and their parts' order.
         for (const nodeIndex of block.residualNodes) {
             for (const part of model.nodePlans[nodeIndex].residualParts) {
-                if (!part.implementation || part.nodeOutput !== undefined) continue;
+                // An older-format program's part is held through the solve: a constant to the block's unknowns.
+                if (!part.implementation || part.nodeOutput !== undefined || heldIndex.has(part)) continue;
                 const row = rowOf(part.outputStateId);
                 if (row < 0) continue;
                 const bound = [...new Set([...part.symbols.values()].filter((symbol) => symbol.globalIndex !== undefined && !symbol.parameter).map((symbol) => symbol.globalIndex))].sort((a, b) => a - b);

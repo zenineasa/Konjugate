@@ -23,6 +23,7 @@ import { assembleSspPackage, dottedNames, modelExchangeRings, partNameOf, planSs
 import { compareSspRuns, sspStateAliases, sspStateNames } from '../src/fmuComparison.mjs';
 import { includedProjectPath, includedRecordPath, packageFmuAttachments, readIncludedProject } from '../src/sspIncludedProject.mjs';
 import { instancePorts } from '../src/components.mjs';
+import { nodeConditionFromFields } from '../src/conditions.mjs';
 import { chainedGains } from './sspExportCases.mjs';
 import { replacementHost } from './fixtures/fmuReplacementHost.mjs';
 import { createHash } from 'node:crypto';
@@ -803,4 +804,25 @@ test('Open it and compare with Components as their own FMUs: a port found by its
     assert.equal(missing.status, 'missing');
     // Without delays, a port is not matched by its instance's name: the default export names a component's states as its nodes.
     assert.equal(compareSspRuns({ original: { document, samples: original([[0, 0]]) }, opened: { document: opened, samples: back([[0, 0]]) }, modelName: 'Gains' }).status, 'notCompared');
+});
+
+test('Components as their own FMUs: a node of a component read by the part Konjugate builds is held there without its conditions, which find nothing there', () => {
+    // The controller inside the component finds an effort by a condition of its own; the part Konjugate builds reads its command.
+    const { document } = replacementHost();
+    const controllerId = document.edges.find((edge) => edge.name === 'Drive').source.nodeId;
+    const controllerName = document.nodes.find((node) => node.id === controllerId).name;
+    const withEffort = (node) => {
+        node.states.push({ id: 7777, name: 'Effort', symbol: 'effort', initialValue: 0, unit: '', kind: 'found' });
+        node.conditions = [nodeConditionFromFields(node, { id: 7778, parameters: [] }, { name: 'effort law', left: 'effort', right: '2', newId: () => 7779 })];
+    };
+    withEffort(document.nodes.find((node) => node.id === controllerId));
+    withEffort(document.subsystemDefinitions[0].document.nodes.find((node) => node.name === controllerName));
+    const plan = planSspExport(document, { name: 'Host', componentFmus: true });
+    assert.deepEqual(plan.problems, []);
+    // In the component's FMU the condition finds the effort; in the part Konjugate builds the controller only holds the values read, every
+    // state an Update set from outside, so a condition there would move nothing (conditionMovesNothing): it is not written.
+    const holder = plan.konjugateParts[0].document.nodes.find((node) => node.id === controllerId);
+    assert.ok(holder.states.every((state) => state.kind === 'update'));
+    assert.equal(holder.conditions, undefined);
+    assert.equal(plan.componentParts[0].document.nodes.find((node) => node.name === controllerName).conditions.length, 1);
 });

@@ -298,6 +298,7 @@
     "codeExport.toSettle": "エクスポートするには、「{node}」の更新を「ステップ内で収束させる」（「数値計算」タブ）にしてください。更新はステップ開始時点の値ではなく、ステップ内で互いを読み取るようになり、新しい値を見るタイミングが変わるため、数値がこのシミュレーションと異なることがあります。",
     "codeExport.unboundInput": "{entity}のプログラムの入力「{input}」は何にも割り当てられておらず、既定値もありません。エクスポートは中止されました。",
     "codeExport.unitKinds": "{port}：{from} と {to} は異なる種類の量を表します。エクスポートは中止されました。",
+    "codeExport.unknownConstraintForm": "シミュレーション設定の制約の形式「{form}」は Konjugate が知らないものです。automatic、stateSpace、massMatrix のいずれかでなければなりません。",
     "codeExport.unknownMethod": "シミュレーション設定の手法「{method}」は、このバージョンの Konjugate ではエクスポートできません。",
     "codeExport.unknownUnit": "{port}：「{unit}」は Konjugate が知らない単位です。",
     "codeExport.valueAndClock": "{entity}のプログラムは値を設定し、クロックも持っていますが、コードのエクスポートではまだ書き出せません。エクスポートは中止されました。",

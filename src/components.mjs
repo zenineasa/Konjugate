@@ -19,7 +19,7 @@
 
 import { markAlgebraicStates } from './algebraicStates.mjs';
 import { collectEntityIds, remapIds } from './graphClipboard.mjs';
-import { programSettlesUpdates, sayKindsAlike, stateKinds, termsReachingStates } from './ratesAndUpdates.mjs';
+import { modelSolvesRings, programSettlesUpdates, sayKindsAlike, solvedSettlingRingsRequirement, stateKinds, termsReachingStates } from './ratesAndUpdates.mjs';
 import { scheduleProblem } from './parameterSchedule.mjs';
 import { distinctPartName } from './boxPorts.mjs';
 import { settlingNodeProgramsRequirement } from './nodeProgram.mjs';
@@ -1289,8 +1289,11 @@ export function componentDocumentOf(document, subsystemId) {
     delete result.ownership;
     // The file says what it needs of the Konjugate that opens it, as a project does when saved: one from before node programs settled
     // would run it with other numbers.
-    const others = (result.requires ?? []).filter((entry) => entry !== settlingNodeProgramsRequirement);
-    const settled = (result.nodes ?? []).some((node) => programSettlesUpdates(node)) ? [...others, settlingNodeProgramsRequirement] : others;
+    const others = (result.requires ?? []).filter((entry) => entry !== settlingNodeProgramsRequirement && entry !== solvedSettlingRingsRequirement);
+    const programs = (result.nodes ?? []).some((node) => programSettlesUpdates(node)) ? [...others, settlingNodeProgramsRequirement] : others;
+    // One solving rings of settling Updates at once says so too (docs/proposals/algebraicConstraints.md, Settled Updates solved by Newton): a
+    // node, a subsystem inside, or the subsystem itself, whose numerics its component block keeps.
+    const settled = modelSolvesRings(result.nodes, [...(result.subsystems ?? []), result.component]) ? [...programs, solvedSettlingRingsRequirement] : programs;
     // A component holding a reset, a node's or a relationship's, says so too (docs/proposals/resetAtEvent.md); an array's members have the
     // resets its definition has.
     // And one holding an = or ≠ with a tolerance of its own (docs/proposals/equalityTolerance.md).

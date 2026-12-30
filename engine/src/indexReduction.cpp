@@ -218,10 +218,25 @@ bool IndexReducer::readsInstant(const CompiledExpression& expression) const {
 
 bool IndexReducer::partReadsInstant(const NodeExecutionPlan& node, const ContributionTask& task) const {
     std::set<std::size_t> used;
-    collectSymbols(task.expression, used);
+    // An equation reads the bindings its expression names; a version 2 program every binding it has (it is evaluated at every iterate). A
+    // version 1 program is held within a solve and adds nothing to what a residual reads at the instant (its own finding,
+    // constraintThroughHeldPart, says when it is the only route).
+    if (task.implementation == ContributionImplementation::equation) collectSymbols(task.expression, used);
+    else if (task.programVersion == 2) for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) used.insert(binding);
+    else return programReadsInstant(node, task.bindings);
     for (const auto binding : used) {
         if (binding >= task.bindings.size()) continue;
         const auto& compiled = task.bindings[binding];
+        std::size_t state = none;
+        if (compiled.source == BindingSource::localState) state = node.stateIndexes.at(compiled.valueIndex);
+        else if (compiled.source == BindingSource::synchronizationSnapshot) state = compiled.valueIndex;
+        if (state != none && state < algebraic_.size() && (algebraic_[state] || stageValue_[state] || held_[state])) return true;
+    }
+    return false;
+}
+
+bool IndexReducer::programReadsInstant(const NodeExecutionPlan& node, const std::vector<CompiledBinding>& bindings) const {
+    for (const auto& compiled : bindings) {
         std::size_t state = none;
         if (compiled.source == BindingSource::localState) state = node.stateIndexes.at(compiled.valueIndex);
         else if (compiled.source == BindingSource::synchronizationSnapshot) state = compiled.valueIndex;
@@ -331,8 +346,20 @@ void IndexReducer::keep(const std::vector<CompiledExpression>& levels, const std
             auto derivative = differentiateExpression(hidden.value, symbol);
             if (!derivative) continue;
             derivative = simplified(std::move(*derivative));
-            if (symbol < stateCount_) hidden.byState.emplace_back(symbol, std::move(*derivative));
-            else hidden.byParameter.emplace_back(symbol - stateCount_ - 1, std::move(*derivative));
+            if (symbol < stateCount_) {
+                std::vector<std::pair<std::size_t, CompiledExpression>> second;
+                std::set<std::size_t> reads;
+                collectSymbols(*derivative, reads);
+                for (const auto read : reads) {
+                    if (read == stateCount_) continue;
+                    auto curvature = differentiateExpression(*derivative, read);
+                    if (curvature) second.emplace_back(read, simplified(std::move(*curvature)));
+                }
+                hidden.secondByState.push_back(std::move(second));
+                hidden.byState.emplace_back(symbol, std::move(*derivative));
+            } else {
+                hidden.byParameter.emplace_back(symbol - stateCount_ - 1, std::move(*derivative));
+            }
         }
         reduction_->hidden.push_back(std::move(hidden));
     }
@@ -392,8 +419,9 @@ std::shared_ptr<const IndexReduction> IndexReducer::finish() {
     for (std::size_t level = 0; level < levels; ++level) {
         std::set<std::size_t> read;
         for (const auto index : reduction.levelConstraints[level]) {
+            // A Rate state with no rate (a fixed pivot's position) is a constant of the motion: the projection never moves it.
             for (const auto& [state, derivative] : reduction.hidden[index].byState) {
-                if (!algebraic_[state] && !update_[state] && !stageValue_[state] && !held_[state]) read.insert(state);
+                if (!algebraic_[state] && !update_[state] && !stageValue_[state] && !held_[state] && rateOf(state).expression) read.insert(state);
             }
         }
         for (const auto state : read) if (!lower[state]) reduction.levelMoves[level].push_back(state);
@@ -417,21 +445,31 @@ void reduceBalances(ExecutionPlan& plan, IndexReducer& reducer, const std::unord
         if (home == none) continue;
         const auto& node = plan.nodes[home];
         // A program's output onto it reads what it binds: such a balance is left to the instant system's findings unless it needs differentiating.
+        // A balance reaching an unknown (every balance of an index-1 model) is left as it is: found from its parts' bindings, before any is
+        // copied into global symbols. A program's part reaching one (0 = i - diode(V), V read by the program alone) does too.
         bool programPart = false;
-        if (node.nodeProvider) for (const auto& output : node.nodeProvider->outputs) if (output.residual && node.stateIndexes.at(output.stateIndex) == state) programPart = true;
+        bool instant = false;
+        if (node.nodeProvider) for (const auto& output : node.nodeProvider->outputs) {
+            if (!output.residual || node.stateIndexes.at(output.stateIndex) != state) continue;
+            programPart = true;
+            std::vector<CompiledBinding> read;
+            for (const auto& binding : node.nodeProvider->bindings) {
+                if (!output.declaresDependencies || std::find(output.dependsOn.begin(), output.dependsOn.end(), binding.symbol) != output.dependsOn.end()) read.push_back(binding);
+            }
+            if (reducer.programReadsInstant(node, read)) instant = true;
+        }
         const auto parts = plan.residualTasks.find(node.nodeId);
         if (parts == plan.residualTasks.end()) continue;
-        // A balance reaching an unknown (every balance of an index-1 model) is left as it is: found from its parts' bindings, before any is
-        // copied into global symbols.
         bool any = false;
         bool equation = false;
-        bool instant = false;
         for (const auto& task : parts->second) {
+            if (instant) break;
             if (node.stateIndexes.at(task.outputStateIndex) != state) continue;
             any = true;
-            if (task.implementation != ContributionImplementation::equation) { programPart = true; continue; }
-            equation = true;
-            if (reducer.partReadsInstant(node, task)) { instant = true; break; }
+            const bool program = task.implementation != ContributionImplementation::equation;
+            if (program) programPart = true;
+            else equation = true;
+            if (reducer.partReadsInstant(node, task)) instant = true;
         }
         if (!any || !equation || instant) continue;
         std::optional<CompiledExpression> sum;
@@ -488,11 +526,13 @@ void refuseVaryingReducedParameters(const IndexReduction& reduction, const std::
             if (control != schedule.parameterId) continue;
             // A step, a pulse or a staircase on a value that is not live does not reach it (parameterValue); an input stream always does.
             if (!schedule.input && !parameter.live) continue;
+            // Only a hidden level was differentiated, so only a parameter one reads needs its rate: the most-differentiated level, which the
+            // instant system keeps at zero at every instant, reads it as any equation does. The equation named is the one whose level reads it.
             std::string label;
             for (const auto& hidden : reduction.hidden) {
                 for (const auto& entry : hidden.byParameter) if (entry.first == slot && label.empty()) label = reduction.equationLabels[hidden.equation];
             }
-            if (label.empty() && !reduction.equationLabels.empty()) label = reduction.equationLabels.front();
+            if (label.empty()) continue;
             const std::string why = schedule.input
                 ? "it reads a parameter that an input stream drives, whose rate is not known. Stream into a parameter it does not read."
                 : "it reads a parameter that follows a schedule, whose rate is not known. Give the parameter a constant value.";
@@ -508,7 +548,7 @@ namespace {
 // singular. `size` receives the largest |dx| / scale.
 bool levelCorrection(const IndexReduction& reduction, std::size_t level, const std::vector<std::size_t>& moves, const StateValues& states,
                      const std::vector<double>& parameters, double time, const InstantSettings& settings, std::vector<double>& correction,
-                     std::vector<double>& weights, double& size, bool absoluteOnly) {
+                     std::vector<double>& weights, double& size, bool absoluteOnly, bool decouple = false, const std::vector<double>* anchor = nullptr) {
     const auto& constraints = reduction.levelConstraints[level];
     const auto rows = constraints.size();
     std::vector<std::size_t> columnOf(reduction.stateCount, none);
@@ -546,7 +586,17 @@ bool levelCorrection(const IndexReduction& reduction, std::size_t level, const s
     // At the start only the states marked starts near move: a constraint none of them reaches (another pendulum's rod, or one whose slope
     // in them is zero there) cannot be moved onto here, so it is left out (its row decoupled, its multiplier moving nothing); whether it
     // holds is the start's check afterwards, which refuses it by name when it does not.
-    if (absoluteOnly) {
+    // With an anchor (the start's projection), the correction is taken from the level's starting point: the constraint linearised here,
+    // G + J (x - here) = 0, met at the point nearest the anchor, x = anchor - W J^T (J W J^T)^-1 (G + J (anchor - here)). Its fixed point is
+    // where the constraints hold and the move from the anchor is W J^T times a multiplier: the nearest point on them.
+    if (anchor) {
+        for (std::size_t row = 0; row < rows; ++row) {
+            for (std::size_t column = 0; column < moves.size(); ++column) {
+                residual[row] += jacobian[row * moves.size() + column] * ((*anchor)[column] - states[moves[column]]);
+            }
+        }
+    }
+    if (absoluteOnly || decouple) {
         for (std::size_t row = 0; row < rows; ++row) {
             bool reached = false;
             for (std::size_t column = 0; column < moves.size() && !reached; ++column) reached = jacobian[row * moves.size() + column] != 0.0;
@@ -560,16 +610,21 @@ bool levelCorrection(const IndexReduction& reduction, std::size_t level, const s
     for (std::size_t column = 0; column < moves.size(); ++column) {
         double sum = 0;
         for (std::size_t row = 0; row < rows; ++row) sum += jacobian[row * moves.size() + column] * multipliers[row];
-        correction[column] = -weights[column] * sum;
+        correction[column] = (anchor ? (*anchor)[column] - states[moves[column]] : 0.0) - weights[column] * sum;
         if (!std::isfinite(correction[column])) return false;
         size = std::max(size, std::abs(correction[column]) / scales[column]);
     }
     return true;
 }
 
-std::vector<std::size_t> movesAt(const IndexReduction& reduction, std::size_t level, const std::vector<unsigned char>* allowed) {
+std::vector<std::size_t> movesAt(const IndexReduction& reduction, std::size_t level, const std::vector<unsigned char>* allowed,
+                                 const std::vector<unsigned char>* fixed = nullptr) {
     std::vector<std::size_t> moves;
-    for (const auto state : reduction.levelMoves[level]) if (!allowed || (state < allowed->size() && (*allowed)[state])) moves.push_back(state);
+    for (const auto state : reduction.levelMoves[level]) {
+        if (allowed && !(state < allowed->size() && (*allowed)[state])) continue;
+        if (fixed && state < fixed->size() && (*fixed)[state]) continue;
+        moves.push_back(state);
+    }
     return moves;
 }
 
@@ -593,7 +648,7 @@ std::vector<std::size_t> movesAt(const IndexReduction& reduction, std::size_t le
 bool projectOntoHiddenConstraints(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
                                   const std::vector<ParameterSchedule>& activeSchedules, double time, const InstantSettings& settings,
                                   ProjectionStatistics* statistics, const std::vector<unsigned char>* allowed,
-                                  std::vector<ProjectionLevel>* applied) {
+                                  std::vector<ProjectionLevel>* applied, const std::vector<unsigned char>* fixed) {
     if (!plan.indexReduction) return false;
     const auto& reduction = *plan.indexReduction;
     const auto parameters = reductionParameterValues(reduction, liveParameterValues, activeSchedules, time);
@@ -602,12 +657,16 @@ bool projectOntoHiddenConstraints(const ExecutionPlan& plan, StateValues& states
     if (applied) applied->clear();
     std::vector<double> correction, weights;
     for (std::size_t level = 0; level < reduction.levelConstraints.size(); ++level) {
-        const auto moves = movesAt(reduction, level, allowed);
+        const auto moves = movesAt(reduction, level, allowed, fixed);
         if (moves.empty()) continue;
         bool levelMoved = false;
+        // At the start, where the level began: each correction is taken from it (the nearest point on the constraints).
+        std::vector<double> entry;
+        if (allowed) for (const auto state : moves) entry.push_back(states[state]);
         for (std::size_t iteration = 0;; ++iteration) {
             double size = 0;
-            if (!levelCorrection(reduction, level, moves, states, parameters, time, settings, correction, weights, size, allowed != nullptr)) {
+            if (!levelCorrection(reduction, level, moves, states, parameters, time, settings, correction, weights, size, allowed != nullptr,
+                    fixed != nullptr, allowed ? &entry : nullptr)) {
                 projectionFailed(plan, reduction, level, time, true);
             }
             if (iteration == 0 && size <= threshold) break;
@@ -625,6 +684,7 @@ bool projectOntoHiddenConstraints(const ExecutionPlan& plan, StateValues& states
             record.moves = moves;
             record.weights = weights;
             record.constraints = reduction.levelConstraints[level];
+            record.entry = std::move(entry);
             applied->push_back(std::move(record));
         }
     }

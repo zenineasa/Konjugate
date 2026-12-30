@@ -205,6 +205,23 @@ export function modelSolvesRings(nodes = [], subsystems = []) {
     return (nodes ?? []).some((node) => node && !node.deleted && solvesRings(node)) || (subsystems ?? []).some((subsystem) => subsystem && !subsystem.deleted && solvesRings(subsystem));
 }
 
+// A document (or the canvas's nodes and subsystems) without settleRings on a node whose Updates no longer settle, as a subsystem around it
+// stopping settling leaves it: solving rings at once means nothing for Updates worked out once per step, so the file stops saying it, and its
+// requires with it. A node's numerics with nothing else left go too. Mutates `document`; returns it.
+export function dropIdleRingSettings(document) {
+    const nodes = (document?.nodes ?? []).filter((node) => node && !node.deleted);
+    const explicit = saysKinds(nodes);
+    for (const node of nodes) {
+        if (!solvesRings(node) || nodeUpdates(node, explicit, document.subsystems ?? []).updates === 'settle') continue;
+        delete node.settleRings;
+        if (node.numerics) {
+            delete node.numerics.settleRings;
+            if (!Object.keys(node.numerics).length) delete node.numerics;
+        }
+    }
+    return document;
+}
+
 // The ring of settling Updates holding `stateId` in a project document, solved at once ("Solve the ring at once", offered by ringDidNotSettle):
 // numerics.settleRings "solve" said on each of its nodes that does not solve its rings already, or, for a node that says nothing of its
 // Updates and settles because a subsystem around it does, on that subsystem. Mutates `document`; returns { document, nodes: [name],

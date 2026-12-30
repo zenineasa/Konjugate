@@ -73,7 +73,7 @@ import { isPathSetting, missingSettings, settingText } from '../nodeProgramSetti
 import { describeRunFailure } from '../runFailure.mjs';
 import { backToPrevious, swapToCpp } from '../writeInCpp.mjs';
 import { missingModuleOf, normalizePythonPackages, packageForModule, packagesToInstall, pythonSourcesOf, validPackageName, withPythonPackages } from '../pythonPackages.mjs';
-import { findingMessage, issueMessage } from '../engineMessages.mjs';
+import { findingMessage, issueMessage, refusingIssue } from '../engineMessages.mjs';
 import { fmuInUseText, fmuRemovalQuestion, fmuSizeText, fmuUsage, modelFmuReferences } from '../fmuLibrary.mjs';
 import { fmuRunSuggestion, fmuStepCheck, fmuStepSentences, wholeNumberOf } from '../fmuSteps.mjs';
 import { generateFmiModel } from '../fmiCodeGen.mjs';
@@ -146,7 +146,7 @@ import {
     resetIssue, resetWords, retargetedRelationshipReset, stateResets, relationshipResetAdds, resetAdds, resetValueMode, composedResetValue, readResetValue,
     relationshipResetStateSymbol, relationshipResetKickText
 } from '../resets.mjs';
-import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, nodeSolvesRings, nodeUpdates, ringCuts, settlingSubsystems, solveRingInDocument, solvesRings, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
+import { cutRingWithPreviousStep, dropIdleRingSettings, lateReads, nodeProgramUpdates, nodeSolvesRings, nodeUpdates, ringCuts, settlingSubsystems, solveRingInDocument, solvesRings, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
 import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOwnParts, parameterForSymbol, readerLatexToStored, relationshipLatexInReaderNames, renameSymbols, shortNames, signedPart, stateInReaderNames, symbolsToAddAsParameters } from '../stateEquations.mjs';
 import { nodeSnapshotExcludedKeys, relationshipSnapshotExcludedKeys, snapshotDefinition, snapshotFields } from '../modelDefinition.mjs';
 import {
@@ -178,7 +178,7 @@ import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTo
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
 import { algebraicBlocks, balanceReads, markAlgebraicStates } from '../algebraicStates.mjs';
 import {
-    conditionGroups, conditionStateReads, conditionsOf, nodeConditionParameters, refreshNodeConditions, hasConditions, isFoundState, isInstantState, nodeConditionCandidates, nodeConditionFromFields, readConditionSide,
+    conditionGroups, conditionRelationships, conditionStateReads, conditionsOf, nodeConditionParameters, refreshNodeConditions, hasConditions, isFoundState, isInstantState, nodeConditionCandidates, nodeConditionFromFields, readConditionSide,
     relationshipConditionCandidates, relationshipConditionFromFields, relationshipHoldsOnly
 } from '../conditions.mjs';
 import { constraintUnitIssues } from '../constraintUnits.mjs';
@@ -4294,9 +4294,10 @@ function ownParts(definition, state, equations) {
 
 // The line a state reads as, closed: its name, symbol, start value and unit.
 function stateSummaryText(state) {
-    // A Rate state marked starts near reads so (stage 7): its start is where the run begins looking, moved onto the conditions when needed.
+    // A Rate state marked starts near reads so (stage 7): its start is where the run begins looking, moved onto the conditions when needed. In a
+    // model with nothing found at every instant the mark is not offered, and saving drops it (markAlgebraicStates), so it is not said.
     return t(state.kind === 'algebraic' ? 'cards.node.state.summaryAlgebraic' : state.kind === 'found' ? 'cards.node.state.summaryFound'
-        : state.initialValueFixed === false && (state.kind ?? 'rate') === 'rate' ? 'cards.node.state.summaryNear' : 'cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
+        : state.initialValueFixed === false && (state.kind ?? 'rate') === 'rate' && modelHasAlgebraicStates() ? 'cards.node.state.summaryNear' : 'cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
 }
 const formatNumber = (value) => (Number.isFinite(Number(value)) ? formatExactNumber(Number(value)) : String(value));
 
@@ -5199,11 +5200,15 @@ function addReset(node, state) {
 // by what is solved together; the canvas offers "Add a condition…" on a node's or relationship's menu and Add › Condition….
 
 // The model's conditions and found states as the editor reads them: the canvas's nodes and relationships, and their groups (src/conditions.mjs).
+// `edges` the relationships counted: those the editor holds, with every member of an array that holds a condition or joins a found state or a
+// balance, so each group counts as the engine counts it.
 function conditionContext(equations = stateEquationContext()) {
-    return { equations, groups: conditionGroups(equations.nodes, equations.edges, balanceReads(equations.nodes, equations.edges), { differentiate: true, differentiatedReads: balanceReads(equations.nodes, equations.edges, { used: true }) }), names: shortNames(equations.nodes) };
+    const edges = conditionRelationships(heldRelationships(), equations.nodes, equations.edges);
+    return { equations, edges, groups: conditionGroups(equations.nodes, edges, balanceReads(equations.nodes, edges), { differentiate: true, differentiatedReads: balanceReads(equations.nodes, edges, { used: true }) }), names: shortNames(equations.nodes) };
 }
 
-const conditionOwnerDefinition = (ownerKind, ownerId) => (ownerKind === 'node' ? nodeById(ownerId) : ownRelationshipById(ownerId));
+// An array's member owning a condition is no relationship of the model's own: made from its array.
+const conditionOwnerDefinition = (ownerKind, ownerId) => (ownerKind === 'node' ? nodeById(ownerId) : ownRelationshipById(ownerId) ?? heldRelationships().memberEdge(ownerId));
 const conditionOwnerTitle = (ownerKind, ownerId) => conditionOwnerDefinition(ownerKind, ownerId)?.title ?? '';
 const conditionOf = (ownerKind, ownerId, conditionId) => conditionsOf(conditionOwnerDefinition(ownerKind, ownerId)).find((condition) => condition.id === conditionId) ?? null;
 // "Coupler rod · length": a condition by its owner and its own name, as rows and lists say it.
@@ -5614,8 +5619,8 @@ function conditionForm(container, owner, context) {
             ? { ...node, states: node.states.map((state) => (ticked.has(Number(state.id)) ? { ...state, kind: 'found' } : state)) } : node);
         const withCondition = { ...condition, id: -1 };
         const ownerNodes = owner.kind === 'node' ? nodes.map((node) => (node.id === definition.id ? { ...node, conditions: [...conditionsOf(node), withCondition] } : node)) : nodes;
-        const ownerEdges = owner.kind === 'node' ? context.equations.edges
-            : context.equations.edges.map((edge) => (edge.id === definition.id ? { ...edge, conditions: [...conditionsOf(edge), withCondition] } : edge));
+        const ownerEdges = owner.kind === 'node' ? context.edges
+            : context.edges.map((edge) => (edge.id === definition.id ? { ...edge, conditions: [...conditionsOf(edge), withCondition] } : edge));
         const groups = conditionGroups(ownerNodes, ownerEdges, balanceReads(ownerNodes, ownerEdges), { differentiate: true, differentiatedReads: balanceReads(ownerNodes, ownerEdges, { used: true }) });
         const group = groups.find((candidate) => candidate.conditions.some((entry) => entry.conditionId === -1));
         if (condition.left.mathJson === null || condition.right.mathJson === null) preview.textContent = t('cards.conditions.form.preview.type');
@@ -6059,7 +6064,8 @@ function renderNodeUpdatesSetting(definition, equations) {
 // A state's fields, opened from its line: name, symbol, start value and unit, ↑ ↓ to reorder, ◎ to fit its start value, ×; and, for a Rate
 // state of a model with conditions, whether its start is fixed or "starts near" (docs/proposals/algebraicConstraints.md, Consistent
 // initialisation): conditions holding only values that change through their rates are differentiated in time and also restrict speeds, so a
-// start marked starts near may be moved the least distance that meets them (`initialValueFixed: false`, written only when false).
+// start marked starts near may be moved the least distance that meets them (`initialValueFixed: false`, written only when false). Offered only
+// while the model has a condition, a found state or a balance: without, saving drops the mark (markAlgebraicStates).
 function stateFieldsRow(node, state, index, kind = 'rate') {
     const definition = node.userData.definition;
     const row = document.createElement('div');
@@ -6075,7 +6081,7 @@ function stateFieldsRow(node, state, index, kind = 'rate') {
         <button type="button" class="moveState" data-move="1" title="${escapeHtml(t('cards.node.state.moveDownTitle', { key: altKeyLabel }))}" aria-label="${escapeHtml(t('cards.node.state.moveDownLabel', { symbol: state.symbol }))}" ${index === definition.states.length - 1 ? 'disabled data-unavailable' : ''}>↓</button>
         <button type="button" class="tuneState" aria-pressed="${state.tuning ? 'true' : 'false'}" title="${escapeHtml(t('cards.node.state.fitTitle'))}" aria-label="${escapeHtml(t('cards.node.state.fitLabel', { symbol: state.symbol }))}">◎</button>
         <button type="button" class="removeState" title="${escapeHtml(t('cards.node.state.remove'))}">×</button>
-        ${kind === 'rate' && (state.initialValueFixed === false || modelHasAlgebraicStates()) ? `<label class="editorStateStartsNear" title="${escapeHtml(t('cards.node.state.startsNearTitle'))}"><input type="checkbox" data-starts-near ${state.initialValueFixed === false ? 'checked' : ''} ${activeResult ? 'disabled' : ''}><span>${escapeHtml(t('cards.node.state.startsNear'))}</span></label>` : ''}
+        ${kind === 'rate' && modelHasAlgebraicStates() ? `<label class="editorStateStartsNear" title="${escapeHtml(t('cards.node.state.startsNearTitle'))}"><input type="checkbox" data-starts-near ${state.initialValueFixed === false ? 'checked' : ''} ${activeResult ? 'disabled' : ''}><span>${escapeHtml(t('cards.node.state.startsNear'))}</span></label>` : ''}
         ${state.tuning ? `<div class="editorStateTuning"><span>${escapeHtml(t('cards.node.state.fittedBetween'))}</span><input data-tuning-field="minimum" type="number" value="${escapeHtml(state.tuning.minimum)}" aria-label="${escapeHtml(t('cards.node.state.lowestLabel', { symbol: state.symbol }))}"><span>${escapeHtml(t('cards.node.state.fittedAnd'))}</span><input data-tuning-field="maximum" type="number" value="${escapeHtml(state.tuning.maximum)}" aria-label="${escapeHtml(t('cards.node.state.highestLabel', { symbol: state.symbol }))}"></div>` : ''}
     `;
     $$('.moveState', row).forEach((button) => button.addEventListener('click', () => moveNodeState(node, state.id, Number(button.dataset.move))));
@@ -13951,8 +13957,21 @@ $('#mergeFmuButton').addEventListener('click', async () => {
 });
 $('#exportCodeLanguage').addEventListener('change', updateExportCodeFields);
 $('#exportCodeCancel').addEventListener('click', () => $('#exportCodeDialog').close());
-$('#exportCodeDialog form').addEventListener('submit', (event) => {
+// A model the engine's validation refuses (an error: a part onto a found state, a reset on an algebraic state, an unknown constraints form, an
+// index past three) is not exported: the dialog says the engine's own first error instead, as Start would not run it. Waits for a validation
+// still going; one that could not run (no engine) refuses nothing here, the export then saying what it cannot write.
+async function exportRefusedByValidation() {
+    await validationSettled();
+    if ($('#validationSummary').dataset.validationSource !== 'engine') return false;
+    const issue = refusingIssue(currentValidation?.issues);
+    if (!issue) return false;
+    $('#exportCodeError').textContent = issueMessage(issue);
+    return true;
+}
+$('#exportCodeDialog form').addEventListener('submit', async (event) => {
     event.preventDefault();
+    $('#exportCodeError').textContent = '';
+    if (await exportRefusedByValidation()) return;
     if ($('#exportCodeFormat').value === 'fmu') exportFmu('2.0');
     else if ($('#exportCodeFormat').value === 'fmu3') exportFmu('3.0');
     else if ($('#exportCodeFormat').value === 'fmuMe') exportFmu('2.0', { modelExchange: true });
@@ -32430,6 +32449,9 @@ function applyDocumentChange(transform, message) {
     // Nodes the change brings in -- a component placed or pasted -- say their states' kinds as the model does.
     const known = new Set(before.nodes.map((node) => node.id));
     sayKindsAlike(after.nodes.filter((node) => known.has(node.id)), after.nodes.filter((node) => !known.has(node.id)), () => [...after.edges, ...modelRelationships(after).representatives()]);
+    // A node whose Updates no longer settle (its subsystem stopped settling, was ungrouped, or it left it) stops saying it solves its rings,
+    // and the file's requires with it (src/ratesAndUpdates.mjs).
+    dropIdleRingSettings(after);
     if (diffIsEmpty(documentDiff(before, after))) return false;
     reconcileModel(before, after);
     // What the change makes of the model's components (their keys, their definitions brought in step) is part of the step: done now rather

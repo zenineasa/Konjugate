@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { catalogMessage, engineMessage, issueMessage } from '../src/engineMessages.mjs';
+import { catalogMessage, engineMessage, issueMessage, refusingIssue } from '../src/engineMessages.mjs';
 import { setLanguage, sourceLanguage, useLanguage } from '../src/i18n.mjs';
 import { describeRunFailure } from '../src/runFailure.mjs';
 
@@ -152,4 +152,15 @@ test('an FMU\'s refusal is read from its values, and the node the engine names i
     const step = describeRunFailure('', document, {}, { ...refusal, arguments: [...stepValues, { name: 'call', text: 'fmi3DoStep' }, { name: 'doing', text: 'step' }, { name: 'step', number: 0.01 }, { name: 'said', text: 'false' }, { name: 'reason', text: '' }] });
     assert.equal(step.title, 'The run stopped at t = 0.5 s: the FMU \'Feedthrough\' refused its step (a step of 0.01 s).');
     assert.deepEqual(step.lines, []);
+});
+
+test('an export refuses a model its validation refuses, with the engine\'s own first error, and not one with warnings alone', () => {
+    const recordedIssue = (code, severity) => ({ ...recorded.issues.find((report) => report.code === code), severity });
+    const parts = recordedIssue('foundStateHasParts', 'error');
+    const issues = [recordedIssue('constraintIndexTooHigh', 'warning'), parts, recordedIssue('resetOnAlgebraicState', 'error')];
+    assert.equal(refusingIssue(issues), parts);
+    assert.equal(issueMessage(refusingIssue(issues)), parts.message, 'Said as the engine says it.');
+    assert.equal(refusingIssue([recordedIssue('constraintIndexTooHigh', 'warning')]), null);
+    assert.equal(refusingIssue([]), null);
+    assert.equal(refusingIssue(undefined), null);
 });

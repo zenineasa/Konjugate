@@ -215,3 +215,6 @@ export function engineMessage(family, report) {
 
 export const issueMessage = (issue) => engineMessage('issue', issue);
 export const findingMessage = (finding) => engineMessage('finding', finding);
+// The finding a model's validation refuses it with, the first of error severity, or null: what an export says in place of writing a model the
+// engine would not run (a part onto a found state, a reset on an algebraic state, an index past three), in the engine's own words (issueMessage).
+export const refusingIssue = (issues) => (issues ?? []).find((issue) => issue?.severity === 'error') ?? null;

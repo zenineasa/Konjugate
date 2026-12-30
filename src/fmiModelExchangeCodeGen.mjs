@@ -35,7 +35,7 @@ import {
     jacobianLayoutOf, latchConditions, programEntries, programRuntimeCpp, refuseFmuNodes, shareProgramInstances, stageReadsOf, switchingCount,
     symbolTexts, updateStateIndexes, withAsInterpretedDefinition, pythonStringContents, cppInstantJumpLines, instantProgramEmitter, cppRuntimePowerOperators, hasUpdateRings
 } from './codeExport.mjs';
-import { cppChainSolveLines, cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppInstantLines, cppUpdateRingSolver, instantSettingsOf, instantSymbolTexts } from './constraintExport.mjs';
+import { cppChainSolveLines, cppFmuStartProjectionLines, cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppInstantLines, cppUpdateRingSolver, instantSettingsOf, instantSymbolTexts } from './constraintExport.mjs';
 import { toleranceOf } from './integrationMethods.mjs';
 import {
     allSymbolOwners, arrayColumnMembers, assignInterfaceValueReferences, assignValueReferences, cppSettleBlocks, linkedSharedParameters,
@@ -583,6 +583,10 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
             '                instantProject(time_, state_);',
             '                instantKeepAt(konjugate::integrators::InstantSolve::jump, time_, state_, true);',
             '            }'
+        ] : model.instant ? [
+            // An input or parameter a host set in Event Mode: the algebraic states found again by the jump's damped search from where they
+            // were, and kept there (the engine's settleIfParametersChanged), so the next solves start on the branch the run was on.
+            '            if (jumped_) instantKeepAt(konjugate::integrators::InstantSolve::jump, time_, state_, true);'
         ] : []),
         resets ? `            if (applyWholeResets(time_, state_${crossings ? ', !jumped' : ''})) changed = true;` : '',
         // Read once: a host asking for the update again at this instant finds no crossing left to fire.
@@ -697,7 +701,8 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '    bool supportsStateCapture() const override { return true; }',
         '',
         '    std::vector<double> captureState() const override {',
-        '        std::vector<double> snapshot = { stateMagic, stateVersion, stateIdentity, time_, startTime_, static_cast<double>(step_), started_ ? 1.0 : 0.0 };',
+        // Whether it is in Event Mode and whether a value set there since is a jump the next update solves after, carried too.
+        '        std::vector<double> snapshot = { stateMagic, stateVersion, stateIdentity, time_, startTime_, static_cast<double>(step_), started_ ? 1.0 : 0.0, inEventMode_ ? 1.0 : 0.0, jumped_ ? 1.0 : 0.0 };',
         '        snapshot.insert(snapshot.end(), state_.begin(), state_.end());',
         ...parameterVariables.map((variable) => `        snapshot.push_back(${storageOf(variable)});`),
         ...(model.instant ? ['        snapshot.push_back(instantKeptTime_);', '        snapshot.insert(snapshot.end(), instantKeptValues_.begin(), instantKeptValues_.end());'] : []),
@@ -710,7 +715,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '',
         '    // The header: what wrote the state (this model, by a hash of its source) and the layout\'s version.',
         '    static constexpr double stateMagic = 1263160645.0; // "KJME"',
-        '    static constexpr double stateVersion = 1.0;',
+        '    static constexpr double stateVersion = 2.0;',
         '    static constexpr double stateIdentity = KONJUGATE_STATE_IDENTITY;',
         '',
         '    bool acceptsState(const std::vector<double>& snapshot) const override {',
@@ -735,6 +740,8 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '        startTime_ = snapshot.at(cursor++);',
         '        step_ = static_cast<std::uint64_t>(snapshot.at(cursor++));',
         '        started_ = snapshot.at(cursor++) != 0.0;',
+        '        inEventMode_ = snapshot.at(cursor++) != 0.0;',
+        '        jumped_ = snapshot.at(cursor++) != 0.0;',
         '        for (auto& value : state_) value = snapshot.at(cursor++);',
         ...parameterVariables.map((variable) => `        ${storageOf(variable)} = snapshot.at(cursor++);`),
         ...(model.instant ? [
@@ -907,6 +914,8 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '    }',
         '',
         '    void exitInitialization() override {',
+        // A start the projection could not meet with the values the host left: refused as the run starts.
+        ...(reduced ? ['        if (!started_ && !startRefusal_.empty()) throw std::runtime_error(startRefusal_);'] : []),
         '        started_ = true;',
         '        inEventMode_ = true;',
         '        step_ = 0;',
@@ -1065,8 +1074,8 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
             ...(instantLatchedMember ? ['        instantLatched = nullptr;'] : []),
             '        for (auto& kept : instantKept) kept = konjugate::integrators::InstantKept{};',
             ...model.instant.unknowns.map((index) => `        state_[${index}] = ${doubleLiteral([...model.stateRecord.values()].find((entry) => entry.globalIndex === index).state.initialValue ?? 0)};`),
-            ...(reduced ? ['        instantProjectStart(startTime_, state_);'] : []),
-            '        instantKeepAt(konjugate::integrators::InstantSolve::start, startTime_, state_, true);'
+            ...(reduced ? cppFmuStartProjectionLines(model, { hostSet: new Set(inputVariables.map((variable) => stateIndex.get(variable.stateId))), accept: 'instantKeepAt(konjugate::integrators::InstantSolve::start, startTime_, state_, true);', doubleLiteral })
+                : ['        instantKeepAt(konjugate::integrators::InstantSolve::start, startTime_, state_, true);'])
         ] : []),
         '    }',
         '',
@@ -1096,6 +1105,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
             `    std::vector<unsigned char> indicatorHeld_ = std::vector<unsigned char>(${indicatorCount}, 0);`
         ] : []),
         '    bool started_ = false;',
+        ...(reduced ? ['    std::string startRefusal_;'] : []),
         '    // The host\'s mode, and whether an input was set in Event Mode since the last event update.',
         '    bool inEventMode_ = false;',
         '    bool jumped_ = false;',

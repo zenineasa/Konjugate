@@ -20,7 +20,7 @@
 #   - { "kind": "script", "ops": [...] }: one instance driven call by call, each op's outcome recorded: start (instantiated, setup and
 #     Initialization Mode at "startTime", then, unless "init", out of it with its event loop and into Continuous-Time Mode), get (variables by
 #     name), derivatives, indicators, exitInit, enterEvent, update (one newDiscreteStates/updateDiscreteStates), eventLoop (updates until no
-#     more is asked), continuous, set (a variable by name), time, states, save (the FMU state taken and serialized, hex), load (hex, or
+#     more is asked), continuous, completed (a completed integrator step), set (a variable by name), time, states, save (the FMU state taken and serialized, hex), load (hex, or
 #     without it the last state saved in this script, deserialized and set: "ok" or the error), each a failure recorded as { "error" }
 #     rather than ending the job.
 #
@@ -297,6 +297,9 @@ for task in job['tasks']:
                     records.append([bool(update[4]), float(update[5])])
                 elif kind == 'continuous':
                     model.enterContinuousTimeMode()
+                    records.append('ok')
+                elif kind == 'completed':
+                    model.completedIntegratorStep()
                     records.append('ok')
                 elif kind == 'set':
                     reference = [by_name[op['name']]]

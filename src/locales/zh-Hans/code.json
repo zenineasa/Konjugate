@@ -298,6 +298,7 @@
     "codeExport.toSettle": "要导出它，请将“{node}”的更新设为“在步内收敛”（其“数值”选项卡）：这样各更新在步内读取彼此，而不是读取步开始时的值，这会改变它们何时看到彼此的新值，因此其数值可能与本次仿真不同。",
     "codeExport.unboundInput": "{entity}的程序的输入“{input}”没有绑定任何内容，也没有默认值——导出被阻止。",
     "codeExport.unitKinds": "{port}：{from} 和 {to} 度量的是不同种类的量——导出被阻止。",
+    "codeExport.unknownConstraintForm": "仿真配置的约束形式“{form}”不是 Konjugate 认识的形式：它必须是 automatic、stateSpace 或 massMatrix。",
     "codeExport.unknownMethod": "仿真配置的方法“{method}”不是此版本 Konjugate 能导出的。",
     "codeExport.unknownUnit": "{port}：“{unit}”不是 Konjugate 认识的单位。",
     "codeExport.valueAndClock": "{entity}的程序既设置值又有时钟，代码导出尚无法写出——导出被阻止。",

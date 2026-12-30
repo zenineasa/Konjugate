@@ -7,9 +7,9 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { algebraicBlocks, algebraicStatesRequirement, algebraicStatesSentinelName, firstAlgebraicState, markAlgebraicStates } from '../src/algebraicStates.mjs';
+import { algebraicBlocks, algebraicStatesRequirement, algebraicStatesSentinelName, balanceReads, firstAlgebraicState, markAlgebraicStates } from '../src/algebraicStates.mjs';
 import {
-    conditionGroups, conditionResidual, conditionStateReads, nodeConditionFromFields, nodeConditionParameters, refreshNodeConditions, relationshipConditionFromFields,
+    conditionGroups, conditionRelationships, conditionResidual, conditionStateReads, nodeConditionFromFields, nodeConditionParameters, refreshNodeConditions, relationshipConditionFromFields,
     relationshipHoldsOnly
 } from '../src/conditions.mjs';
 import { liveControlParameterIds, resolveSharedParameters } from '../src/sharedParameters.mjs';
@@ -18,6 +18,7 @@ import { constraintUnitIssues } from '../src/constraintUnits.mjs';
 import { generateStandaloneProgram } from '../src/codeExport.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument } from '../src/modelCodec.mjs';
 import { stateKinds } from '../src/ratesAndUpdates.mjs';
+import { modelRelationships } from '../src/modelRelationships.mjs';
 import { fourBar, robertsonDae } from './engine/fixtures/algebraicModels.mjs';
 
 const context = {
@@ -230,4 +231,74 @@ test('every parameter of a node\'s condition is one of the node\'s parameters: l
     // The assistant is told of them, with the node's own.
     const summary = summarizeDocumentForAssistant({ ...document, metadata: { units: 'SI' } });
     assert.deepEqual(summary.nodes[0].conditions[0].parameters.map((parameter) => parameter.symbol), ['total', 'shared']);
+});
+
+test('a top-level subsystem whose only constraint is a relationship\'s condition gets its own sentinel, at a node of its own', () => {
+    // A junction at the top with a found state and its condition; a rod holding two Rate pins in subsystem 9001, its condition kept by
+    // differentiating it, the subsystem's only constraint.
+    const junction = { id: 20, name: 'Junction', position: [0, 0, 0], sourceTerms: [], states: [{ id: 21, name: 'Current', symbol: 'i', initialValue: 0, unit: 'A', kind: 'found' }] };
+    junction.conditions = [nodeConditionFromFields(junction, { id: 22, parameters: [] }, { name: 'zero', left: 'i', right: '0', newId: () => 23 })];
+    const { pinB, pinC, rod } = rodAndPins({ cFound: ['rate', 'rate'] });
+    pinB.subsystemId = 9001;
+    pinC.subsystemId = 9001;
+    const document = {
+        format: 'konjugate', version: 1, metadata: {}, nodes: [junction, pinB, pinC], edges: [rod],
+        subsystems: [{ id: 9001, name: 'Linkage', parentSubsystemId: null, position: [0, 0, 0] }]
+    };
+    const sentinels = markAlgebraicStates(document).edges.filter((edge) => edge.sentinel !== undefined);
+    assert.deepEqual(sentinels.map((edge) => edge.source.nodeId), [20, 1], 'One at the junction, one in the subsystem at the rod\'s end there.');
+    // A rod whose ends are in different top-level subsystems is no subsystem's alone: a released placement of either drops it.
+    const apart = structuredClone(document);
+    apart.subsystems.push({ id: 9002, name: 'Other', parentSubsystemId: null, position: [0, 0, 0] });
+    apart.nodes.find((node) => node.id === 4).subsystemId = 9002;
+    assert.deepEqual(markAlgebraicStates(apart).edges.filter((edge) => edge.sentinel !== undefined).map((edge) => edge.source.nodeId), [20]);
+});
+
+test('an array\'s conditions are counted for every member, as the engine counts them, not only those the editor holds', () => {
+    // Four pins, each with a found X, and an array of gaps between every two of them, each member holding targetX - sourceX = 1: six
+    // conditions on four found states, too many by two.
+    const nodes = [1, 2, 3, 4].map((id) => ({ id, name: `Pin ${id}`, position: [id, 0, 0], sourceTerms: [], states: [{ id: 10 + id, name: 'X', symbol: 'x', initialValue: id, unit: 'm', kind: 'found' }] }));
+    const end = (role) => ({ kind: 'state', role, nodeId: role, stateId: `${role}.x`, symbol: `${role}X` });
+    const record = {
+        id: 900, name: 'Gaps', members: { pattern: 'unorderedPairs', nodes: { list: nodes.map((node) => node.id) } }, memberIds: { first: 1000, step: 2 },
+        definition: {
+            source: { nodeId: 'source', stateId: 'source.x' }, target: { nodeId: 'target', stateId: 'target.x' }, directionality: 'directed', enabled: true, parameters: [],
+            conditions: [{ id: 'member+1', name: 'gap', left: { latex: '\\mathrm{targetX}-\\mathrm{sourceX}', mathJson: ['Subtract', 'targetX', 'sourceX'] }, right: { latex: '1', mathJson: 1 }, bindings: [end('source'), end('target')] }]
+        }
+    };
+    // The app's view: each member made carrying its array's id.
+    const view = modelRelationships({ nodes, edges: [], relationshipArrays: [record] }, { make: (edge, array) => ({ ...edge, arrayId: array.id }) });
+    const count = (edges) => {
+        const groups = conditionGroups(nodes, edges, balanceReads(nodes, edges));
+        return groups.map((group) => [group.found.length, group.conditions.length, group.extra, group.matched]);
+    };
+    // The editor holds one member of the array for each node in each role, and every member touching the node it edits.
+    const held = [...view.representatives().filter((edge) => !view.touching(1).some((member) => member.id === edge.id)), ...view.touching(1)];
+    assert.ok(held.length < 6, 'The editor holds fewer than every member.');
+    assert.notDeepEqual(count(held), [[4, 6, 2, false]], 'Counted from what the editor holds, the conditions fall short.');
+    assert.deepEqual(count(conditionRelationships(view, nodes, held)), [[4, 6, 2, false]]);
+    // An array with no condition, whose nodes hold no found state or balance, is left as the editor holds it.
+    const plainNodes = nodes.map((node) => ({ ...node, states: node.states.map((state) => ({ ...state, kind: 'rate' })) }));
+    const plainRecord = { ...record, definition: { ...record.definition, conditions: undefined } };
+    const plainView = modelRelationships({ nodes: plainNodes, edges: [], relationshipArrays: [plainRecord] }, { make: (edge, array) => ({ ...edge, arrayId: array.id }) });
+    const representatives = plainView.representatives();
+    assert.equal(conditionRelationships(plainView, plainNodes, representatives), representatives);
+});
+
+test('a Rate state\'s starts near is dropped from the file once the model has no condition, found state or balance left to use it', () => {
+    const { pinB, pinC, rod } = rodAndPins({ cFound: ['rate', 'rate'] });
+    pinB.states[0].initialValueFixed = false;
+    const document = { format: 'konjugate', version: 1, metadata: {}, nodes: [pinB, pinC], edges: [rod] };
+    // With the rod's condition: kept.
+    assert.equal(markAlgebraicStates(document).nodes[0].states[0].initialValueFixed, false);
+    // The condition removed: nothing could move the start, so the file no longer says it, as if it had never been ticked.
+    const without = { ...document, edges: [{ ...rod, conditions: undefined }] };
+    delete without.edges[0].conditions;
+    const marked = markAlgebraicStates(without);
+    assert.equal('initialValueFixed' in marked.nodes[0].states[0], false);
+    assert.equal(pinB.states[0].initialValueFixed, false, 'The given document is not changed.');
+    assert.deepEqual(markAlgebraicStates(marked), marked);
+    // And in a definition the file holds.
+    const held = markAlgebraicStates({ ...without, subsystemDefinitions: [{ id: 900, document: { nodes: [structuredClone(pinB)], edges: [] } }] });
+    assert.equal('initialValueFixed' in held.subsystemDefinitions[0].document.nodes[0].states[0], false);
 });

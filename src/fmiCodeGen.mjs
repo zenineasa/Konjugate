@@ -27,7 +27,7 @@ import {
     cppInstantStepEndLines, cppInstantSubstepLines, emitExpression, cppOperators, cppRuntimePowerOperators, instantProgramEmitter
 } from './codeExport.mjs';
 import { instantSolveCpp, linearSolveCpp, resetsCpp } from './integratorSources.mjs';
-import { cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppInstantLines, cppInstantStepEvents, cppUpdateRingSolver, instantSettingsOf } from './constraintExport.mjs';
+import { cppFmuStartProjectionLines, cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppInstantLines, cppInstantStepEvents, cppUpdateRingSolver, instantSettingsOf } from './constraintExport.mjs';
 import { toleranceOf } from './integrationMethods.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 import { fittedForExport } from './fittedLowering.mjs';
@@ -696,6 +696,8 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         '    }',
         '',
         '    void doStep(double currentTime, double globalTimeStep) override {',
+        // A start the projection could not meet with the values the host left: refused at the first step.
+        ...(model.instant?.reduction ? ['        if (!started_ && !startRefusal_.empty()) throw std::runtime_error(startRefusal_);'] : []),
         '        started_ = true;',
         // A value a host set since the last step: the algebraic states found again from it, by the jump's damped search, before the step reads
         // them (settleIfParametersChanged); a state restored: kept again where it is with the residual it was kept with (instantKeepRestored),
@@ -744,8 +746,8 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
             '        for (auto& kept : instantKept) kept = konjugate::integrators::InstantKept{};',
             ...(instantLatched ? ['        instantLatched = nullptr;'] : []),
             ...unknownStarts,
-            ...(model.instant.reduction ? ['        instantProjectStart(startTime_, state_);'] : []),
-            '        instantAccept(konjugate::integrators::InstantSolve::start, startTime_, state_, true);'
+            ...(model.instant.reduction ? cppFmuStartProjectionLines(model, { hostSet: new Set(inputVariables.map((variable) => stateIndex.get(variable.stateId))), accept: 'instantAccept(konjugate::integrators::InstantSolve::start, startTime_, state_, true);', doubleLiteral })
+                : ['        instantAccept(konjugate::integrators::InstantSolve::start, startTime_, state_, true);'])
         ] : []),
         '    }',
         '',
@@ -769,6 +771,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         ] : []),
         '    bool started_ = false;',
         '    double startTime_ = 0.0;',
+        ...(model.instant?.reduction ? ['    std::string startRefusal_;'] : []),
         ...(hasResets(model) ? [
             '    // Whether each reset\'s condition held at the last step\'s end, and whether the conditions have been read once.',
             ...model.nodePlans.flatMap((plan, nodeIndex) => (plan.resets?.length ? [`    std::vector<unsigned char> ${resetHeldMember(nodeIndex)};`] : [])),

@@ -184,7 +184,9 @@ public:
                           const std::vector<ParameterSchedule>& activeSchedules);
     // The states the run projected onto hidden constraints at `time` (index reduction, stage 7; `levels` as projectOntoHiddenConstraints
     // applied them, `states` where they ended): each level's moved rows S <- S - W J^T (J W J^T)^-1 (J S + G_p), the projection's own
-    // tangent at a point on the constraints (exact to first order in what it moved).
+    // tangent at a point on the constraints (exact to first order in what it moved). A level whose `entry` holds where its states were before
+    // it moved them (the start's projection, the nearest point on the constraints to its start) follows that point exactly instead: the
+    // implicit function theorem on the minimum's conditions, W^-1 (x - x0) + J^T lambda = 0 and G = 0, the constraints' curvature included.
     void projected(double time, const StateValues& states, const std::vector<ProjectionLevel>& levels, const EntityValues& liveParameterValues,
                    const std::vector<ParameterSchedule>& activeSchedules);
     // Whether any parameter followed moves the state (plan index): an FMU's event that jumps it ends the sensitivities.
@@ -198,6 +200,9 @@ public:
     void setResidualTime(std::function<double(double)> residualTime) { residualTime_ = std::move(residualTime); }
 
 private:
+    // projected() for a level that moved from `level.entry` to the nearest point on its constraints (the start's projection).
+    void projectedNearest(double time, const StateValues& states, const ProjectionLevel& level, const std::vector<double>& values,
+                          const std::vector<std::size_t>& tunedOf);
     struct DerivativeTerm;
     struct TaskTerms;
     // dK/dp at a stage: the derivatives of the integrated states at (time, stageStates), moved by `stageSensitivities` (the stage's dx/dp),

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nodeFromDocument, nodeToDocument, subsystemFromDocument, subsystemToDocument } from '../src/modelCodec.mjs';
 import { documentRequires } from '../src/nodeProgram.mjs';
-import { modelSolvesRings, nodeSolvesRings, solveRingInDocument, solvedSettlingRingsRequirement } from '../src/ratesAndUpdates.mjs';
+import { dropIdleRingSettings, modelSolvesRings, nodeSolvesRings, solveRingInDocument, solvedSettlingRingsRequirement } from '../src/ratesAndUpdates.mjs';
 import { executionProjectDocument } from '../src/subsystems.mjs';
 import { conditionGroups } from '../src/conditions.mjs';
 import { balanceReads } from '../src/algebraicStates.mjs';
@@ -169,4 +169,72 @@ test('a constraint\'s run failures name the nodes of the states they name, in th
         assert.notEqual(said, english.title);
         assert.doesNotMatch(said, /\{[A-Za-z]+\}/);
     });
+});
+
+// A model of `ring` as a project holding it in subsystem 7 (with a definition), and a subsystem 8 around it when `outer`.
+async function ringProject({ subsystem = true, outer = false } = {}) {
+    const { migrateLegacySubsystems } = await import('../src/components.mjs');
+    const model = ring({ subsystem });
+    const project = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], ...model };
+    if (!subsystem) {
+        project.subsystems = [{ id: 7, name: 'Loop', parentSubsystemId: null, position: [0, 0, 0] }];
+        project.nodes.forEach((node) => { node.subsystemId = 7; });
+    }
+    if (outer) {
+        project.subsystems.push({ id: 8, name: 'Plant', parentSubsystemId: null, position: [0, 0, 0] });
+        project.subsystems[0].parentSubsystemId = 8;
+    }
+    return migrateLegacySubsystems(project);
+}
+
+test('a subsystem saved or copied as a component says solvedSettlingRings while a node, the subsystem or one inside solves its rings', async () => {
+    const { componentCopyOf, componentDocumentOf } = await import('../src/components.mjs');
+    const says = (document, id) => [componentDocumentOf(document, id), componentCopyOf(document, id).document]
+        .map((file) => (file.requires ?? []).includes(solvedSettlingRingsRequirement));
+    // Nothing solves its rings: not said.
+    assert.deepEqual(says(await ringProject(), 7), [false, false]);
+    // A node inside says it (its own Updates settling).
+    const byNode = await ringProject({ subsystem: false });
+    byNode.nodes[0].numerics.settleRings = 'solve';
+    assert.deepEqual(says(byNode, 7), [true, true], 'A node solving its rings.');
+    // The subsystem itself says it: its component block carries it.
+    const bySubsystem = await ringProject();
+    bySubsystem.subsystems[0].numerics = { settleRings: 'solve' };
+    const file = componentDocumentOf(bySubsystem, 7);
+    assert.equal(file.component.numerics?.settleRings, 'solve');
+    assert.deepEqual(says(bySubsystem, 7), [true, true], 'The subsystem solving its rings.');
+    // A subsystem inside the one saved says it.
+    const nested = await ringProject({ outer: true });
+    nested.subsystems.find((item) => item.id === 7).numerics = { settleRings: 'solve' };
+    assert.deepEqual(says(nested, 8), [true, true], 'A subsystem inside solving its rings.');
+    // And a file that said it once, no longer solving, says it no more.
+    const stale = await ringProject();
+    stale.requires = [solvedSettlingRingsRequirement];
+    stale.subsystemDefinitions.forEach((definition) => { definition.document.requires = [solvedSettlingRingsRequirement]; });
+    assert.deepEqual(says(stale, 7), [false, false]);
+});
+
+test('a node whose subsystem stops settling stops saying settleRings, and the file\'s requires with it', () => {
+    // Pump and Tank settle because their subsystem does, and Pump says it solves its rings.
+    const model = ring({ subsystem: true });
+    model.nodes[0].numerics.settleRings = 'solve';
+    const saysKind = (document) => document.nodes.flatMap((node) => node.states).some((state) => state.kind !== undefined);
+    assert.ok(saysKind(model));
+    // Still settling: kept.
+    dropIdleRingSettings(model);
+    assert.equal(model.nodes[0].numerics.settleRings, 'solve');
+    // The subsystem stops settling (as its card does it): Pump's Updates are once per step, and its setting means nothing.
+    delete model.subsystems[0].updates;
+    dropIdleRingSettings(model);
+    assert.deepEqual(model.nodes[0].numerics, { substepsPerGlobalStep: 1 });
+    assert.deepEqual(documentRequires([solvedSettlingRingsRequirement], model.nodes, () => null, model.edges, model.subsystems), []);
+    // A node saying settle itself keeps it whatever its subsystem says, and numerics with nothing else left go.
+    const own = ring({ subsystem: true });
+    own.subsystems[0].updates = 'oncePerStep';
+    own.nodes[0].updates = 'settle';
+    own.nodes[0].numerics = { settleRings: 'solve' };
+    own.nodes[1].numerics = { settleRings: 'solve' };
+    dropIdleRingSettings(own);
+    assert.deepEqual(own.nodes[0].numerics, { settleRings: 'solve' });
+    assert.equal('numerics' in own.nodes[1], false);
 });

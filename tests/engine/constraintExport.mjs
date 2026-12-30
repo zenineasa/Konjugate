@@ -929,8 +929,10 @@ try {
             ['reduced pendulum pushed by a relationship array', reducedThroughArray, 1, [['nodeByNode'], ['rungeKutta4'], ['dormandPrince54'], ['rodas4']]],
             ['cartesianPendulum.kjt', await exampleOf('cartesianPendulum'), 1, [['nodeByNode'], ['dormandPrince54'], ['rodas4']]],
             // Under Euler at 1 ms the slider crank's forces carry the multiply-adds the Python cannot round as one a thousand steps on: within
-            // 1e-8 (the C++ built without contraction differs from the engine by the same).
-            ['sliderCrank.kjt', await exampleOf('sliderCrank'), 1, [['nodeByNode'], ['dormandPrince54'], ['rodas4']], 1e-8]
+            // 1e-8 (the C++ built without contraction differs from the engine by the same). Euler at 1 ms is run for half a second: past that
+            // its error grows without bound (rod force 2.5e3 N at 0.98 s where Dormand–Prince gives 2.8e2 N at 1 s), and with Ground pivot A
+            // held where it is (it has no rate) the projection gives up at 0.993 s; at 1e-4 s Euler reaches 1 s.
+            ['sliderCrank.kjt', await exampleOf('sliderCrank'), 1, [['nodeByNode', { targetTime: 0.5 }], ['dormandPrince54'], ['rodas4']], 1e-8]
         ];
         let programs = 0;
         const pythonWorst = { explicit: 0, stiff: 0 };

@@ -113,6 +113,10 @@ struct InstantSystem {
     // Per residual node: the plan node it is, and its program's outputs that are parts of residuals (by output index).
     std::vector<std::size_t> residualPlanNode;
     std::vector<std::vector<std::size_t>> residualOutputs;
+    // Whether a residual part is a version 1 program: held within a solve (evaluated once, at the solve's first evaluation of its residual),
+    // a constant to the Newton iteration, adding nothing to which unknowns its residual reads (docs/proposals/algebraicConstraints.md,
+    // Programs and FMUs).
+    bool heldParts = false;
     // The residual nodes with their parts' conditions reading latches, as the stage terms' do under event location (compileEventPlan); null
     // when no part has a condition or events are not located. Read only by a solve given the latches (applyInstantSystem).
     std::shared_ptr<const std::vector<NodeExecutionPlan>> latchedResidualNodes;
@@ -141,6 +145,10 @@ struct ConstraintFinding {
     std::vector<std::size_t> states;
     std::size_t index = 0;
     std::size_t heldNode = static_cast<std::size_t>(-1);
+    // A held part that is a version 1 program's term (a node's own part, a relationship's), not a node: what it is in words, its id and kind.
+    std::string heldName;
+    EntityId heldEntity = 0;
+    std::string heldKind;
 };
 std::vector<ConstraintFinding> analyseConstraintStructure(const ExecutionPlan& plan);
 

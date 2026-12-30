@@ -3058,6 +3058,11 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             // set the state's value, which is found, not set.
             if (stateKinds.algebraic.contains(task.outputStateId)) {
                 if (termSetsValue) throw constraintSetError(plan, task.outputStateId, "term");
+                // A version 1 program's part is named as a version 2 program's is, for the finding that it is held (constraintThroughHeldPart).
+                if (task.implementation != ContributionImplementation::equation && task.programVersion != 2) {
+                    task.programOwner = "node " + value(node, "name") + "'s own part";
+                    task.programOwnerKind = 1;
+                }
                 plan.residualTasks[compiledNode.nodeId].push_back(std::move(task));
                 continue;
             }
@@ -3511,6 +3516,14 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             bindTask(task);
             // Into an algebraic state, the term is a part of its residual.
             if (stateKinds.algebraic.contains(contributionStateId)) {
+                if (task.implementation != ContributionImplementation::equation && task.programVersion != 2) {
+                    const auto nodeName = [&](const std::string& end) {
+                        const auto found = programContext().nodeNames.find(idValue(edge, end + ".nodeId"));
+                        return found != programContext().nodeNames.end() ? found->second : std::string("?");
+                    };
+                    task.programOwner = "relationship " + nodeName("source") + " → " + nodeName("target");
+                    task.programOwnerKind = 2;
+                }
                 plan.residualTasks[contributionNode.nodeId].push_back(std::move(task));
                 return;
             }
@@ -3859,6 +3872,12 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
         plan.indexReduction = reducer.finish();
         refuseSettersOfConstraintStates(plan);
         plan.instantSystem = compileInstantSystem(plan);
+        // A version 2 program that is a part of a residual advances after accepted steps and ticks with its clock as any other does.
+        for (auto& node : plan.nodes) {
+            const auto parts = plan.residualTasks.find(node.nodeId);
+            if (parts == plan.residualTasks.end()) continue;
+            for (const auto& task : parts->second) if (task.programVersion == 2) node.residualPrograms.push_back(task);
+        }
         if (plan.instantSystem) {
             plan.stageValueNodes.clear();
             for (const auto node : plan.instantSystem->nodeOrder) if (plan.nodes[node].nodeProvider) plan.stageValueNodes.push_back(node);
@@ -4348,7 +4367,7 @@ namespace {
 // those `which` says, the node's own program being apart when it settles.
 template <typename Want, typename Visit>
 void forEachNodeProgram(const NodeExecutionPlan& node, AdvancedPrograms which, Want&& want, Visit&& visit) {
-    if (which == AdvancedPrograms::others) for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
+    if (which == AdvancedPrograms::others) for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms, &node.residualPrograms}) {
         for (const auto& task : *tasks) {
             if (task.programVersion != 2 || task.negateOutput || !want(task.sourceId)) continue;
             visit(task.sourceId, task.bindings, task.parameters);

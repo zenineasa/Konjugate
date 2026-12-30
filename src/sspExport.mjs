@@ -947,6 +947,9 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
                 delete holder.definitionKey;
                 holder.enabled = true;
                 holder.states = holder.states.map((state) => ({ ...state, kind: 'update' }));
+                // Every state set from outside, none found: a condition of its own would move nothing here (conditionMovesNothing), and is
+                // kept where the node is, in its own part.
+                delete holder.conditions;
                 holderNodes.set(end.node.id, holder);
                 kNodes.push(holder);
             }

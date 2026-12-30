@@ -84,8 +84,13 @@
                 "cartesianPendulum.kjt",
                 "idealGearDriveTrain.kjt",
                 "pumpSuctionIncompressible.kjt",
-                "sliderCrank.kjt",
                 "andrewsSqueezer.kjt"
+            ]
+        },
+        {
+            "recordedWith": "the engine of the algebraic constraints' fourth review batch (built in this working tree after 1372b8f1), not a release: the projection no longer moves Ground pivot A's position, which has no rate (before it drifted to -2.4e-14 m by t = 0.2 s); no released engine reduces a model's index, and each refuses the file by name (requires: [\"algebraicStates\"])",
+            "examples": [
+                "sliderCrank.kjt"
             ]
         }
     ],
@@ -131,7 +136,7 @@
         "pumpSuctionHydraulics.kjt": "6eff01074064eb2a5f2929c09f4a7f62575bf7ef0bce8c52fcd797230011862a",
         "pumpSuctionIncompressible.kjt": "2cd1151880fba2b2aca5126350af7b932daa8970d42fc29fa4b38956366e56fb",
         "singleJointActuator.kjt": "4f0b17ae6f8907ecf23411ca01e1ebb41aeac22d71a13f93581c982b53107e06",
-        "sliderCrank.kjt": "5377c19dac377e0ac12b0884a217a181e899dffd49174fd21cba5a5ca96678ce",
+        "sliderCrank.kjt": "0e9a2b0e496b30928d7d75d8410836cd5bf116360a730fb4616909ba74fd13d0",
         "springMassDamper.kjt": "6ae5cb777b72d450706be8581c2063a51080ae272a9f5e623c746c357826e64d",
         "tankCalibration.kjt": "8bfc20bd8f189dadf686cfcc00595b32654fafb8b965d0cb36cb05a69aa093e0",
         "thermalEquilibrium.kjt": "c5751bd336831d26a27e1a724a0436a77a9c77131c8cefb6d277ee126fac28b5",

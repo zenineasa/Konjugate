@@ -84,6 +84,25 @@ struct Sample { double time; Values states; Values parts; };
 // Each entry pairs a computational-node-provider-owning node's id with that provider instance's
 // opaque checkpoint() payload. Empty for a plan with no computational-node providers.
 using ProviderCheckpointStates = std::vector<std::pair<EntityId, std::vector<std::byte>>>;
+// The entries of a stiff method's stage matrix with this pattern (makeStiffSystem's: each integrated state's row, the states it reads that
+// are integrated, and its diagonal).
+std::size_t stagePatternEntries(const std::vector<std::vector<std::size_t>>& reads, const std::vector<unsigned char>& integrated) {
+    std::size_t entries = 0;
+    for (std::size_t state = 0; state < integrated.size(); ++state) {
+        if (!integrated[state]) continue;
+        bool diagonal = false;
+        if (state < reads.size()) {
+            for (const auto read : reads[state]) {
+                if (read >= integrated.size() || !integrated[read]) continue;
+                ++entries;
+                if (read == state) diagonal = true;
+            }
+        }
+        if (!diagonal) ++entries;
+    }
+    return entries;
+}
+
 // A plan whose stage values form a ring keeps what its solves start from in its instant system (InstantSystem::kept): each run gets one
 // of its own, so two runs sharing a compiled plan never share it. Every other plan is used as it is.
 std::shared_ptr<const ExecutionPlan> withOwnInstantSystem(std::shared_ptr<const ExecutionPlan> plan) {
@@ -1665,6 +1684,22 @@ private:
     }
     // The instant system's settings, from the run's method, tolerances and `constraints`.
     void configureInstantSystem(const boost::property_tree::ptree& document, const boost::property_tree::ptree& configuration);
+    // The mass-matrix form under Rodas4, Rodas5P and BDF (docs/proposals/algebraicConstraints.md, stage 8): the algebraic states are states
+    // of the method's, M y' = F(y, t) with M zero on their rows, each evaluation giving their residuals instead of solving them
+    // (constraintFormAsked says when). `massMatrixScratch` holds an evaluation's values (explicit instant values worked out, algebraic
+    // states as given) and `massMatrixResiduals` its residuals by plan state.
+    bool massMatrixForm = false;
+    Values massMatrixScratch;
+    Values massMatrixResiduals;
+    enum class ConstraintForm { automatic, stateSpace, massMatrix };
+    static ConstraintForm constraintFormAsked(const boost::property_tree::ptree& configuration);
+    const Values& withResidualValues(const Values& values, double time) {
+        massMatrixScratch = values;
+        massMatrixResiduals.assign(values.size(), 0.0);
+        evaluateInstantResiduals(executionPlan, massMatrixScratch, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(),
+            instantLatches(), massMatrixResiduals);
+        return massMatrixScratch;
+    }
     // The same for the switching conditions, in a copy of their own: a condition reading such an output is evaluated where the event
     // location asks, inside a step, never at the output's value at the step's start.
     Values switchingStageScratch;
@@ -2491,8 +2526,41 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         // Rodas4's structure, from the graph: which states each state's derivative reads, so the Jacobian's pattern, its colours
         // and the sparse LU's ordering are worked out once, here.
         if (isRosenbrock(integration.method) || integration.method == IntegrationMethod::bdf) {
-            stiffSystem = integrators::makeStiffSystem(wholeModel.integrated, stageReads(executionPlan, wholeModel, providerRuntime.get()), wholeModel.errorGroups);
+            // The form a model with algebraic states is taken in (constraintFormAsked): asked for, or, automatically, the one whose stage
+            // matrix has fewer entries.
+            const auto asked = constraintFormAsked(configuration);
+            std::vector<std::vector<std::size_t>> spaceReads;
+            bool haveSpaceReads = false;
+            if (asked != ConstraintForm::stateSpace && executionPlan.instantSystem && massMatrixEligible(*executionPlan.instantSystem)) {
+                // The algebraic states integrated beside the Rate states, their error measured as every integrated state's (Hairer and
+                // Wanner's RODAS measures every component, as DASSL and IDA do), in one group after the nodes', in state order.
+                auto integrated = wholeModel.integrated;
+                std::vector<unsigned char> algebraic(integrated.size(), 0);
+                auto groups = wholeModel.errorGroups;
+                groups.emplace_back();
+                for (const auto state : executionPlan.constraintStates) {
+                    integrated[state] = 1;
+                    algebraic[state] = 1;
+                    groups.back().push_back(state);
+                }
+                std::sort(groups.back().begin(), groups.back().end());
+                auto reads = massMatrixReads(executionPlan, wholeModel, providerRuntime.get());
+                if (asked == ConstraintForm::massMatrix) {
+                    massMatrixForm = true;
+                } else {
+                    spaceReads = stageReads(executionPlan, wholeModel, providerRuntime.get());
+                    haveSpaceReads = true;
+                    massMatrixForm = stagePatternEntries(reads, integrated) < stagePatternEntries(spaceReads, wholeModel.integrated);
+                }
+                if (massMatrixForm) stiffSystem = integrators::makeStiffSystem(integrated, reads, groups, algebraic);
+            }
+            if (!massMatrixForm) {
+                stiffSystem = integrators::makeStiffSystem(wholeModel.integrated,
+                    haveSpaceReads ? std::move(spaceReads) : stageReads(executionPlan, wholeModel, providerRuntime.get()), wholeModel.errorGroups);
+            }
             stagesReadTimeAlways = stagesReadTime(executionPlan, wholeModel);
+        } else {
+            constraintFormAsked(configuration);
         }
         // A node's work a global step is its work an evaluation times the method's evaluations a step, not its substeps.
         // Adaptive's and Stiff's steps a global step are not known before the run: one is assumed (Stiff's with its Jacobian's).
@@ -3664,7 +3732,8 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
         json << ",\"constraints\":{\"states\":" << executionPlan.constraintStates.size() << ",\"blocks\":" << blocks << ",\"largest\":" << system.largestBlock
              << ",\"solves\":" << system.statistics.solves + atSubsteps.solves << ",\"iterations\":" << system.statistics.iterations + atSubsteps.iterations
              << ",\"refreshed\":" << system.statistics.refreshed + atSubsteps.refreshed
-             << ",\"atGlobalSteps\":" << (integration.method == IntegrationMethod::nodeByNode ? "true" : "false");
+             << ",\"atGlobalSteps\":" << (integration.method == IntegrationMethod::nodeByNode ? "true" : "false")
+             << ",\"form\":\"" << (massMatrixForm ? "massMatrix" : "stateSpace") << '"';
         // Euler, node by node: the solves of blocks within one node at its substeps (docs/proposals/algebraicConstraints.md, Per method).
         if (atSubsteps.solves) json << ",\"atSubsteps\":" << atSubsteps.solves;
         json << ",\"list\":[";
@@ -4728,6 +4797,26 @@ void Simulation::configureInstantSystem(const boost::property_tree::ptree& docum
     }
 }
 
+// The form a model with algebraic states is taken in under Rodas4, Rodas5P and BDF (docs/proposals/algebraicConstraints.md, State-space form
+// or mass matrix; stage 8): a run configuration's `constraints.form`, "stateSpace", "massMatrix" or "automatic" (the default). Automatically
+// the mass-matrix form, M y' = F(y, t) with M zero on the algebraic states' rows, where the instant system allows it (every Newton block one
+// of algebraic states alone: a ring through FMUs' outputs is solved inside each evaluation, as under every other method) and its stage
+// matrix has fewer entries than the state-space form's (stagePatternEntries): where a block joins many Rate states, the reduced Jacobian
+// f_x - f_z g_z^-1 g_x is dense among them while the mass-matrix form keeps the model's own sparsity; a small block (a diode clamp, a
+// linkage) keeps the state-space form, its matrix the smaller. "massMatrix" takes the mass-matrix form wherever the instant system allows
+// it. Explicit methods always take the state-space form.
+Simulation::ConstraintForm Simulation::constraintFormAsked(const boost::property_tree::ptree& configuration) {
+    if (const auto constraints = configuration.get_child_optional("constraints")) {
+        if (const auto given = constraints->get_optional<std::string>("form")) {
+            if (*given == "automatic") return ConstraintForm::automatic;
+            if (*given == "stateSpace") return ConstraintForm::stateSpace;
+            if (*given == "massMatrix") return ConstraintForm::massMatrix;
+            throw std::runtime_error("constraints.form must be \"automatic\", \"stateSpace\" or \"massMatrix\".");
+        }
+    }
+    return ConstraintForm::automatic;
+}
+
 // The stiff methods' Jacobian: each column whose every term is an equation (or a program supplying its derivatives) from the equations'
 // derivatives; the rest by finite differences. Compiled once the stage terms read their conditions latched, and again when a node's own
 // derivatives are found to disagree with its finite differences at the run's start (checkFmuDerivatives).
@@ -4745,7 +4834,7 @@ void Simulation::compileStiffJacobian() {
             stiffSystem->exact = [this](double time, const Values& states, std::vector<double>& jacobian, std::vector<double>* dT) {
                 // With nodes with events' outputs worked out at the stages, those outputs as of this point first (the evaluation just
                 // made at it is not asked of the FMU again: it keeps its last evaluation).
-                evaluateExactJacobian(executionPlan, wholeModel, jacobianPlan, time, withStageValues(states, time), runControl.parameterValues,
+                evaluateExactJacobian(executionPlan, wholeModel, jacobianPlan, time, massMatrixForm ? withResidualValues(states, time) : withStageValues(states, time), runControl.parameterValues,
                     runControl.activeSchedules, switching ? &switching->latches : nullptr, jacobian, dT, providerRuntime.get());
             };
         }
@@ -5704,9 +5793,14 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             throw ProgramOutOfDomain(fittedRangeExcursionText(executionPlan, excursion, time), "fittedInputOutOfRange", std::move(arguments));
         }
     };
+    // The mass-matrix form: an algebraic state's slot holds its residual at the stage's values (written last, below).
+    const auto residualsInto = [&](Values& derivatives) {
+        for (const auto state : executionPlan.constraintStates) derivatives[state] = massMatrixResiduals[state];
+    };
     const auto evaluateAt = [&](bool atStart, double time, const Values& givenStates, Values& derivatives) {
-        // The nodes with events' outputs worked out at this stage first, from its states, so the nodes reading them read them as of now.
-        const Values& stageStates = withStageValues(givenStates, time);
+        // The nodes with events' outputs worked out at this stage first, from its states, so the nodes reading them read them as of now. In
+        // the mass-matrix form the algebraic states are read as given, their residuals kept for their slots.
+        const Values& stageStates = massMatrixForm ? withResidualValues(givenStates, time) : withStageValues(givenStates, time);
         request.stageTime = time;
         refuseOutside(time, stageStates);
         request.evaluateHeld = atStart;
@@ -5727,7 +5821,10 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         } else {
             request.sharedTermValues = nullptr;
         }
-        if (request.summedNodes && wholeModel.everyNodeSummed) return;
+        if (request.summedNodes && wholeModel.everyNodeSummed) {
+            if (massMatrixForm) residualsInto(derivatives);
+            return;
+        }
         const auto& results = stepExecutor->evaluateStage(stageStates, runControl, request, providerRuntime.get());
         const auto* summed = request.summedNodes ? request.summedNodes->data() : nullptr;
         for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) {
@@ -5741,6 +5838,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             if (timesNodes) metrics.computeNanoseconds += results[index].computeNanoseconds;
             else stepTermWeights[index] += results[index].evaluatedContributions;
         }
+        if (massMatrixForm) residualsInto(derivatives);
     };
     // The steps taken inside this global step, for each node's substep count.
     std::size_t takenSteps = steps;
@@ -5816,6 +5914,20 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         findAlgebraicStatesAtEvent(time, values);
         return applyWholeResets(time, values, true);
     };
+    // In the mass-matrix form the method carries the algebraic states as states of its own: at an event a step landed on (or one found at a
+    // step's start) they are found again from the Rate states there, on the conditions' new branches, before the resets read them, and the
+    // method then starts from the values found (a change of any is said, as a reset's is), so every step starts consistent.
+    const auto massMatrixHook = [this](double time, Values& values) {
+        switching->landed(time, values);
+        const Values before = values;
+        findAlgebraicStatesAtEvent(time, values);
+        bool changed = false;
+        for (const auto state : executionPlan.constraintStates) {
+            if (std::bit_cast<std::uint64_t>(values[state]) != std::bit_cast<std::uint64_t>(before[state])) changed = true;
+        }
+        if (hasAnyWholeResets() && applyWholeResets(time, values, true)) changed = true;
+        return changed;
+    };
     // The switching conditions as the method is given them: with the resets applied at the events located when the model has any, and as
     // they are otherwise, so a model without resets steps exactly as it did.
     // With FMUs integrated by Konjugate: their own events put at their instants, every event's instant their updates and the resets together.
@@ -5834,6 +5946,17 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 ExchangeEvents<Inner, decltype(fmuTimed), decltype(fmuInstant)> exchange{*switching, fmuTimed, fmuInstant, locatedPoint, locatedTime,
                     switching->chattering, fmuChatterFlips, planFunctions};
                 body(exchange);
+            }
+            return;
+        }
+        if (massMatrixForm) {
+            if (eventPlan.shared) {
+                FlatOrderEvents<Inner> flat{*switching, firedSegments};
+                ResettingEvents<FlatOrderEvents<Inner>, decltype(massMatrixHook)> resetting{flat, massMatrixHook};
+                body(resetting);
+            } else {
+                ResettingEvents<Inner, decltype(massMatrixHook)> resetting{*switching, massMatrixHook};
+                body(resetting);
             }
             return;
         }

@@ -231,6 +231,18 @@ void acceptInstantSystem(const ExecutionPlan& plan, StateValues& states, const E
                          const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator,
                          InstantSolve kind, bool solve = true, const std::vector<double>* latches = nullptr);
 
+// The mass-matrix form under Rodas4, Rodas5P and BDF (docs/proposals/algebraicConstraints.md, State-space form or mass matrix; stage 8):
+// whether a plan's instant system can be taken so -- it holds algebraic states and every Newton block is one of algebraic states alone (a
+// ring through an FMU's outputs keeps the state-space form) -- and, for an evaluation in that form, every explicit value (an FMU's output
+// worked out at the stages) evaluated at `time` from `states` as applyInstantSystem evaluates it, every algebraic state read as `states`
+// holds it, no solve, and each implicit block's residual rows written into `residuals` (indexed by plan state) at the state each row is
+// matched to, so the stage matrix's diagonal is structurally non-zero. A part giving no number throws ProgramOutOfDomain (the step is
+// rejected).
+bool massMatrixEligible(const InstantSystem& system);
+void evaluateInstantResiduals(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
+                              const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator,
+                              const std::vector<double>* latches, std::vector<double>& residuals);
+
 // Euler, node by node: the blocks lying within node `planNode` (InstantSystem::nodeLocalBlocks) solved at the end of one of its substeps,
 // from its states `localStates` and the others' at the global step's start (`snapshot`), the unknowns written into `localStates`. Nothing
 // for a node without such a block. Safe to call for different nodes at once.

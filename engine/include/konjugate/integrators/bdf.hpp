@@ -254,6 +254,21 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         groups.emplace_back();
         for (const auto index : group) if (position[index] != std::numeric_limits<std::size_t>::max()) groups.back().push_back(position[index]);
     }
+    // Newton's corrections are measured over every integrated state; in the mass-matrix form the error groups may leave the algebraic states
+    // out, and the error is then measured over the states they hold.
+    const std::size_t measured = system.algebraic.empty() ? n : std::max<std::size_t>(1, system.measuredCount);
+    auto newtonGroups = groups;
+    if (!system.algebraic.empty() && system.measuredCount < n) {
+        std::vector<unsigned char> grouped(n, 0);
+        for (const auto& group : groups) for (const auto row : group) grouped[row] = 1;
+        newtonGroups.emplace_back();
+        for (std::size_t row = 0; row < n; ++row) if (!grouped[row]) newtonGroups.back().push_back(row);
+    }
+    std::vector<std::vector<std::size_t>> differentialGroups;
+    for (const auto& group : system.differentialGroups) {
+        differentialGroups.emplace_back();
+        for (const auto index : group) if (position[index] != std::numeric_limits<std::size_t>::max()) differentialGroups.back().push_back(position[index]);
+    }
 
     StepScratch scratch;
     auto& f0 = scratch.zeros(count);
@@ -286,8 +301,53 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
 
     // Whether the table still describes where the run is: the integrated states where it left them, every other state unchanged.
     const bool fresh = history.order == 0;
-    if (!fresh && !restart) restart = history.reached != states;
+    const bool dae = !system.algebraic.empty();
+    if (!fresh && !restart) {
+        if (!dae) {
+            restart = history.reached != states;
+        } else {
+            // In the mass-matrix form the algebraic states the method left are found again at the global step's end (the run solves them
+            // where it reads them), which moves them by the solve's tolerance: no jump, so not compared. Nothing else sets them.
+            restart = history.reached.size() != states.size();
+            std::vector<unsigned char> skip(count, 0);
+            for (std::size_t row = 0; row < n; ++row) if (system.algebraic[row]) skip[integratedStates[row]] = 1;
+            for (std::size_t index = 0; index < count && !restart; ++index) {
+                if (!skip[index] && history.reached[index] != states[index]) restart = true;
+            }
+        }
+    }
     const double newtonTolerance = std::max(10.0 * epsilon / tolerance.relative, std::min(0.03, std::sqrt(tolerance.relative)));
+    // In the mass-matrix form, an algebraic state's first difference is the step times its rate, z' = -g_z^-1 (g_x x' + g_t), not its
+    // residual: worked out with the order-one step's own matrix M / c - J (c = step / alpha[1]), solving it for (f / c, g_t) -- the Rate
+    // states' rows give u_x = f + O(c), the algebraic states' u_z = z' + O(c), which the table needs only to O(step) -- and kept factorised
+    // for that step. g_t by a forward difference of one evaluation.
+    std::vector<double> slope;
+    const auto algebraicSlope = [&](double step) {
+        const double c = step / coefficients.alpha[1];
+        factoredShift = 1.0 / c;
+        ++statistics.factorisations;
+        factored = factorisation.factor(system, jacobian, factoredShift, statistics.denseFallbacks);
+        if (!factored) return;
+        const double root = std::sqrt(epsilon);
+        const double later = time + std::min(root * std::max(std::abs(time), step), 0.5 * step);
+        // An evaluation refused there (a program's OutOfDomain) leaves g_t out.
+        bool timed = true;
+        try {
+            call(later, states, derivative);
+        } catch (const StageRejected&) {
+            timed = false;
+        }
+        const double perturbation = later - time;
+        slope.assign(n, 0.0);
+        for (std::size_t row = 0; row < n; ++row) {
+            const auto index = integratedStates[row];
+            slope[row] = system.algebraic[row] ? (timed ? (derivative[index] - f0[index]) / perturbation : 0.0) : f0[index] / c;
+        }
+        factorisation.solve(system, slope);
+        for (std::size_t row = 0; row < n; ++row) {
+            if (system.algebraic[row] && std::isfinite(slope[row])) history.differences[1][row] = step * slope[row];
+        }
+    };
     const auto startTable = [&](double step) {
         history.differences.assign(maximumOrder + 3, std::vector<double>(n, 0.0));
         for (std::size_t row = 0; row < n; ++row) {
@@ -298,20 +358,29 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         history.step = step;
         history.equalSteps = 0;
         factored = false;
+        if (dae) {
+            for (std::size_t row = 0; row < n; ++row) if (system.algebraic[row]) history.differences[1][row] = 0.0;
+            algebraicSlope(step);
+        }
         bdfTableStarted(events, time, states, step);
     };
     const double firstTarget = breakpoints.empty() ? endTime : breakpoints.front();
     if (fresh) {
         // Hairer's initial step for order one: from the size of y and f, then one more evaluation to estimate the second derivative.
+        // In the mass-matrix form, from the Rate states alone: an algebraic state's slot holds its residual, not a derivative.
+        const auto& startGroups = dae ? differentialGroups : groups;
+        const std::size_t startCount = dae ? system.differentialCount : n;
         const auto weight = [&](std::size_t row) { return tolerance.absolute[integratedStates[row]] + tolerance.relative * std::abs(states[integratedStates[row]]); };
-        const double derivativeSize = norm(groups, n, [&](std::size_t row) { return f0[integratedStates[row]] / weight(row); });
-        const double stateSize = norm(groups, n, [&](std::size_t row) { return states[integratedStates[row]] / weight(row); });
+        const double derivativeSize = norm(startGroups, startCount, [&](std::size_t row) { return f0[integratedStates[row]] / weight(row); });
+        const double stateSize = norm(startGroups, startCount, [&](std::size_t row) { return states[integratedStates[row]] / weight(row); });
         double guess = derivativeSize < 1.0e-5 || stateSize < 1.0e-5 ? 1.0e-6 : 0.01 * stateSize / derivativeSize;
         guess = std::min(guess, firstTarget - startTime);
-        for (std::size_t row = 0; row < n; ++row) stage[integratedStates[row]] = states[integratedStates[row]] + guess * f0[integratedStates[row]];
+        for (std::size_t row = 0; row < n; ++row) {
+            if (!dae || !system.algebraic[row]) stage[integratedStates[row]] = states[integratedStates[row]] + guess * f0[integratedStates[row]];
+        }
         call(time + guess, stage, derivative);
         for (std::size_t row = 0; row < n; ++row) stage[integratedStates[row]] = states[integratedStates[row]];
-        const double secondDerivative = norm(groups, n, [&](std::size_t row) {
+        const double secondDerivative = norm(startGroups, startCount, [&](std::size_t row) {
             return (derivative[integratedStates[row]] - f0[integratedStates[row]]) / weight(row); }) / guess;
         const double fromSecond = derivativeSize <= 1.0e-15 && secondDerivative <= 1.0e-15 ? std::max(1.0e-6, guess * 1.0e-3)
             : std::sqrt(0.01 / std::max(derivativeSize, secondDerivative));
@@ -477,8 +546,10 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
                         delta[row] = value - (psi[row] + correction[row]) / c;
                     }
                     if (!finite) break;
+                    // In the mass-matrix form an algebraic state's row is its residual alone: M (psi + d) / c is zero there.
+                    if (dae) for (std::size_t row = 0; row < n; ++row) if (system.algebraic[row]) delta[row] = derivative[integratedStates[row]];
                     factorisation.solve(system, delta);
-                    const double deltaNorm = norm(groups, n, [&](std::size_t row) { return delta[row] / scale[row]; });
+                    const double deltaNorm = norm(newtonGroups, n, [&](std::size_t row) { return delta[row] / scale[row]; });
                     const double rate = previousNorm >= 0.0 ? deltaNorm / previousNorm : -1.0;
                     if (rate >= 0.0 && (rate >= 1.0 || std::pow(rate, static_cast<double>(newtonIterations - iterations)) / (1.0 - rate) * deltaNorm > newtonTolerance)) {
                         break;
@@ -536,7 +607,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
 
         const double safety = 0.9 * static_cast<double>(2 * newtonIterations + 1) / static_cast<double>(2 * newtonIterations + iterations);
         for (std::size_t row = 0; row < n; ++row) scale[row] = tolerance.absolute[integratedStates[row]] + tolerance.relative * std::abs(corrected[row]);
-        const double error = norm(groups, n, [&](std::size_t row) { return coefficients.errorConstant[order] * correction[row] / scale[row]; });
+        const double error = norm(groups, measured, [&](std::size_t row) { return coefficients.errorConstant[order] * correction[row] / scale[row]; });
         if (!(error <= 1.0)) {
             const double factor = std::isfinite(error) ? std::max(shrinkLimit, safety * std::pow(error, -1.0 / static_cast<double>(order + 1))) : shrinkLimit;
             rescaleTable(order, factor);
@@ -623,10 +694,10 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         // the longest step.
         if (history.equalSteps >= order + 1) {
             const double lower = order > 1
-                ? norm(groups, n, [&](std::size_t row) { return coefficients.errorConstant[order - 1] * D[order][row] / scale[row]; })
+                ? norm(groups, measured, [&](std::size_t row) { return coefficients.errorConstant[order - 1] * D[order][row] / scale[row]; })
                 : std::numeric_limits<double>::infinity();
             const double higher = order < maximumOrder
-                ? norm(groups, n, [&](std::size_t row) { return coefficients.errorConstant[order + 1] * D[order + 2][row] / scale[row]; })
+                ? norm(groups, measured, [&](std::size_t row) { return coefficients.errorConstant[order + 1] * D[order + 2][row] / scale[row]; })
                 : std::numeric_limits<double>::infinity();
             const double errors[3] = {lower, error, higher};
             double best = -1.0;

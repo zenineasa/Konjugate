@@ -812,16 +812,25 @@ std::size_t boundState(const NodeExecutionPlan& node, const CompiledBinding& bin
 
 }
 
-std::vector<std::vector<std::size_t>> stageReads(const ExecutionPlan& plan, const WholeModelPlan& whole, const ProviderEvaluator* providers) {
+namespace {
+
+// A version 2 program's declared dependencies: only the bindings to those inputs can change the output.
+void narrowToDeclared(const ProviderEvaluator* providers, EntityId owner, const std::string& outputKey, const std::vector<CompiledBinding>& bindings,
+                      std::vector<unsigned char>& used) {
+    if (!providers) return;
+    const auto declared = providers->programOutputDependencies(owner, outputKey);
+    if (!declared) return;
+    for (std::size_t binding = 0; binding < bindings.size(); ++binding) {
+        if (std::find(declared->begin(), declared->end(), bindings[binding].symbol) == declared->end()) used[binding] = 0;
+    }
+}
+
+// Per state, the states its stage terms and pure programs read at once (stageReads' first part, before anything is expanded through
+// the instant values).
+std::vector<std::vector<std::size_t>> directStageReads(const ExecutionPlan& plan, const WholeModelPlan& whole, const ProviderEvaluator* providers) {
     std::vector<std::vector<std::size_t>> reads(plan.initialStates.size());
-    // A version 2 program's declared dependencies: only the bindings to those inputs can change the output.
     const auto narrow = [&](EntityId owner, const std::string& outputKey, const std::vector<CompiledBinding>& bindings, std::vector<unsigned char>& used) {
-        if (!providers) return;
-        const auto declared = providers->programOutputDependencies(owner, outputKey);
-        if (!declared) return;
-        for (std::size_t binding = 0; binding < bindings.size(); ++binding) {
-            if (std::find(declared->begin(), declared->end(), bindings[binding].symbol) == declared->end()) used[binding] = 0;
-        }
+        narrowToDeclared(providers, owner, outputKey, bindings, used);
     };
     for (std::size_t index = 0; index < plan.nodes.size(); ++index) {
         const auto& wholeNode = whole.nodes[index];
@@ -850,6 +859,16 @@ std::vector<std::vector<std::size_t>> stageReads(const ExecutionPlan& plan, cons
             }
         }
     }
+    return reads;
+}
+
+}
+
+std::vector<std::vector<std::size_t>> stageReads(const ExecutionPlan& plan, const WholeModelPlan& whole, const ProviderEvaluator* providers) {
+    std::vector<std::vector<std::size_t>> reads = directStageReads(plan, whole, providers);
+    const auto narrow = [&](EntityId owner, const std::string& outputKey, const std::vector<CompiledBinding>& bindings, std::vector<unsigned char>& used) {
+        narrowToDeclared(providers, owner, outputKey, bindings, used);
+    };
     // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2) are no states of the method's either: each, and each output of a
     // node with events in its instant system, reads every state its block's rows read outside it, through the blocks before it.
     if (plan.instantSystem && plan.instantSystem->implicit) {
@@ -957,6 +976,69 @@ std::vector<std::vector<std::size_t>> stageReads(const ExecutionPlan& plan, cons
             reads[state] = std::move(result);
         };
         for (std::size_t state = 0; state < reads.size(); ++state) expand(expand, state);
+    }
+    for (auto& list : reads) {
+        std::sort(list.begin(), list.end());
+        list.erase(std::unique(list.begin(), list.end()), list.end());
+    }
+    return reads;
+}
+
+std::vector<std::vector<std::size_t>> massMatrixReads(const ExecutionPlan& plan, const WholeModelPlan& whole, const ProviderEvaluator* providers) {
+    constexpr auto none = std::numeric_limits<std::size_t>::max();
+    std::vector<std::vector<std::size_t>> reads = directStageReads(plan, whole, providers);
+    const auto& system = *plan.instantSystem;
+    // An explicit instant value (an FMU's output worked out at the stages) is no state of the method's: what reads it reads, through it,
+    // what it reads (an algebraic state among them, which is a state of the method's here).
+    std::vector<unsigned char> explicitValue(reads.size(), 0);
+    std::vector<std::vector<std::size_t>> through(reads.size());
+    const auto add = [&](std::vector<std::size_t>& into, std::size_t state) {
+        if (state == none || state >= reads.size()) return;
+        if (!explicitValue[state]) into.push_back(state);
+        else into.insert(into.end(), through[state].begin(), through[state].end());
+    };
+    for (const auto& block : system.blocks) {
+        if (!block.newton) {
+            for (const auto entry : block.entries) {
+                const auto& at = system.entries[entry];
+                const auto& node = plan.nodes[at.node];
+                const auto& provider = *node.nodeProvider;
+                std::vector<unsigned char> used(provider.bindings.size(), 1);
+                narrowToDeclared(providers, node.nodeId, provider.outputs[at.output].key, provider.bindings, used);
+                std::vector<std::size_t> found;
+                for (std::size_t binding = 0; binding < provider.bindings.size(); ++binding) if (used[binding]) add(found, boundState(node, provider.bindings[binding]));
+                through[at.state] = std::move(found);
+                explicitValue[at.state] = 1;
+            }
+            continue;
+        }
+        // An algebraic state's row: what its residual's parts read (each part onto the equation its row is matched to; a node program's
+        // parts, every state the program binds, onto each of the block's rows).
+        std::vector<std::size_t> rowOfState(reads.size(), none);
+        for (std::size_t row = 0; row < block.rows.size(); ++row) rowOfState[system.entries[block.rows[row]].state] = row;
+        std::vector<std::vector<std::size_t>> rowReads(block.rows.size());
+        for (const auto& derivative : block.derivatives) add(rowReads[derivative.row], derivative.state);
+        for (const auto& [residualNode, task] : block.programParts) {
+            const auto& node = (*system.residualNodes)[residualNode];
+            const auto& part = node.contributions[task];
+            const auto row = rowOfState[node.stateIndexes.at(part.outputStateIndex)];
+            if (row == none) continue;
+            for (const auto& binding : part.bindings) add(rowReads[row], boundState(node, binding));
+        }
+        for (const auto planNode : block.programNodes) {
+            const auto& node = plan.nodes[planNode];
+            for (auto& into : rowReads) for (const auto& binding : node.nodeProvider->bindings) add(into, boundState(node, binding));
+        }
+        for (std::size_t row = 0; row < block.rows.size(); ++row) reads[system.entries[block.tears[row]].state] = std::move(rowReads[row]);
+    }
+    for (std::size_t state = 0; state < reads.size(); ++state) {
+        if (explicitValue[state]) {
+            reads[state].clear();
+            continue;
+        }
+        std::vector<std::size_t> result;
+        for (const auto read : reads[state]) add(result, read);
+        reads[state] = std::move(result);
     }
     for (auto& list : reads) {
         std::sort(list.begin(), list.end());

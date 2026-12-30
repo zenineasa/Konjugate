@@ -289,12 +289,30 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
     // sharing the columns its members read outside it, exact when every member's node gives its derivatives and every chain it reads
     // outside it is exact; a Newton block's chains then solved together (StageValueBlockSolve).
     bool implicitTimeInexact = false;
+    // The mass-matrix form: algebraic states are positions of their own, their rows their residuals' derivatives (below), no chain.
+    const bool massMatrix = !system.algebraic.empty();
+    std::vector<std::size_t> inexactAlgebraicBlocks;
     if (plan.instantSystem) {
         result.chainOfState.assign(plan.initialStates.size(), none);
         const auto& system = *plan.instantSystem;
         for (std::size_t blockIndex = 0; blockIndex < system.blocks.size(); ++blockIndex) {
             const auto& block = system.blocks[blockIndex];
             const auto firstChain = result.chains.size();
+            if (massMatrix && block.implicit) {
+                bool exact = block.programParts.empty() && block.programNodes.empty();
+                for (const auto& derivative : block.derivatives) {
+                    if (derivative.state != none && position[derivative.state] == none) exact = false;
+                }
+                if (!block.exactTime || !exact) implicitTimeInexact = true;
+                if (!exact) {
+                    inexactAlgebraicBlocks.push_back(blockIndex);
+                    continue;
+                }
+                JacobianPlan::AlgebraicRows rows;
+                rows.block = blockIndex;
+                result.algebraicRows.push_back(std::move(rows));
+                continue;
+            }
             const auto memberOf = [&](std::size_t state) {
                 if (state == none || state >= system.entryOfState.size() || system.entryOfState[state] == none) return none;
                 const auto found = std::find(block.entries.begin(), block.entries.end(), system.entryOfState[state]);
@@ -548,6 +566,15 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
             }
         }
     }
+    // The mass-matrix form: a block of algebraic states whose rows are not exact leaves every column they read to differences.
+    for (const auto blockIndex : inexactAlgebraicBlocks) {
+        const auto& block = plan.instantSystem->blocks[blockIndex];
+        for (const auto tear : block.tears) {
+            const auto row = position[plan.instantSystem->entries[tear].state];
+            if (row == none) continue;
+            for (const auto column : system.rows[row]) result.exactColumn[column] = 0;
+        }
+    }
     // The entries of the exact columns, by (row, column); none for one outside the pattern.
     const auto findEntry = [&](std::size_t row, std::size_t column) {
         const auto& columns = system.rows[row];
@@ -675,6 +702,27 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
                 }
             }
         }
+    }
+    // The mass-matrix form: each exact block's rows' derivatives, each into its entry (its row the position of the state the row is matched
+    // to), or into df/dt for the time.
+    for (auto& rows : result.algebraicRows) {
+        const auto& system = *plan.instantSystem;
+        const auto& block = system.blocks[rows.block];
+        const auto targetsOf = [&](const std::vector<ImplicitDerivative>& derivatives, std::vector<std::size_t>& targets, std::vector<std::size_t>& timeRows) {
+            for (const auto& derivative : derivatives) {
+                const auto row = position[system.entries[block.tears[derivative.row]].state];
+                if (derivative.state == none) {
+                    targets.push_back(none);
+                    timeRows.push_back(row);
+                    continue;
+                }
+                const auto column = position[derivative.state];
+                targets.push_back(result.exactColumn[column] ? entryOf(row, column) : none);
+                timeRows.push_back(none);
+            }
+        };
+        targetsOf(block.derivatives, rows.targets, rows.timeRows);
+        targetsOf(block.latchedDerivatives, rows.latchedTargets, rows.latchedTimeRows);
     }
     result.exactTime = !opaque && !scheduled && !implicitTimeInexact;
     return result;
@@ -881,6 +929,24 @@ void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whol
         if (dT && !chainTime.empty() && chainTime[term.chain] != 0.0) (*dT)[term.row] += value * chainTime[term.chain];
     }
     if (dT) for (const auto& term : jacobianPlan.timeTerms) (*dT)[term.target] += valueOf(term);
+    // The mass-matrix form: the algebraic states' rows, the derivatives of their residuals (with the latches under event location, as the
+    // residuals read them).
+    if (!jacobianPlan.algebraicRows.empty()) {
+        const auto& system = *plan.instantSystem;
+        const bool latched = latches && system.latchedResidualNodes;
+        std::vector<RowDerivative> derivatives;
+        for (const auto& rows : jacobianPlan.algebraicRows) {
+            derivatives.clear();
+            constraintRowDerivatives(plan, system, system.blocks[rows.block], states, time, liveParameterValues, activeSchedules, providers, derivatives, latches);
+            const auto& targets = latched ? rows.latchedTargets : rows.targets;
+            const auto& timeRows = latched ? rows.latchedTimeRows : rows.timeRows;
+            if (derivatives.size() != targets.size()) throw std::runtime_error("An algebraic state's derivatives changed in number between the plan and the step.");
+            for (std::size_t index = 0; index < derivatives.size(); ++index) {
+                if (targets[index] != none) jacobian[targets[index]] += derivatives[index].value;
+                else if (dT && timeRows[index] != none) (*dT)[timeRows[index]] += derivatives[index].value;
+            }
+        }
+    }
 }
 
 void nodeDerivativesAt(const NodeExecutionPlan& node, const std::vector<double>& inputs, double time, ProviderEvaluator& providers,

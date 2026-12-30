@@ -180,6 +180,8 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
     const auto& integratedStates = system.integratedStates;
     const double globalStep = endTime - startTime;
     const double stateCount = static_cast<double>(std::max<std::size_t>(1, n));
+    // The states the error is measured over: every integrated state, or in the mass-matrix form those the error groups hold.
+    const double errorCount = system.algebraic.empty() ? stateCount : static_cast<double>(std::max<std::size_t>(1, system.measuredCount));
     StepScratch scratch;
     auto& f0 = scratch.zeros(count);
     auto& derivative = scratch.zeros(count);
@@ -212,17 +214,23 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
     // Hairer's initial step, for order four: from the size of y and f, then one more evaluation to estimate the second derivative.
     const double firstTarget = breakpoints.empty() ? endTime : breakpoints.front();
     if (!fixedSteps && !(controller.proposedStep > 0.0)) {
+        // In the mass-matrix form, from the Rate states alone: an algebraic state's slot holds its residual, not a derivative.
+        const auto& groups = system.algebraic.empty() ? system.errorGroups : system.differentialGroups;
+        const double startCount = system.algebraic.empty() ? stateCount : static_cast<double>(std::max<std::size_t>(1, system.differentialCount));
         const auto scale = [&](std::size_t index) { return tolerance.absolute[index] + tolerance.relative * std::abs(states[index]); };
-        const double derivativeSize = rodas4Detail::groupedSumOfSquares(system.errorGroups, [&](std::size_t index) { return f0[index] / scale(index); });
-        const double stateSize = rodas4Detail::groupedSumOfSquares(system.errorGroups, [&](std::size_t index) { return states[index] / scale(index); });
+        const double derivativeSize = rodas4Detail::groupedSumOfSquares(groups, [&](std::size_t index) { return f0[index] / scale(index); });
+        const double stateSize = rodas4Detail::groupedSumOfSquares(groups, [&](std::size_t index) { return states[index] / scale(index); });
         double guess = derivativeSize <= 1.0e-10 || stateSize <= 1.0e-10 ? 1.0e-6 : std::sqrt(stateSize / derivativeSize) * 0.01;
         guess = std::min(guess, firstTarget - startTime);
-        for (const auto index : integratedStates) stage[index] = states[index] + guess * f0[index];
+        for (std::size_t row = 0; row < n; ++row) {
+            const auto index = integratedStates[row];
+            if (system.algebraic.empty() || !system.algebraic[row]) stage[index] = states[index] + guess * f0[index];
+        }
         call(time + guess, stage, derivative);
         for (const auto index : integratedStates) stage[index] = states[index];
-        const double secondDerivative = std::sqrt(rodas4Detail::groupedSumOfSquares(system.errorGroups,
-            [&](std::size_t index) { return (derivative[index] - f0[index]) / scale(index); }) / stateCount) / guess;
-        const double largest = std::max(std::abs(secondDerivative), std::sqrt(derivativeSize / stateCount));
+        const double secondDerivative = std::sqrt(rodas4Detail::groupedSumOfSquares(groups,
+            [&](std::size_t index) { return (derivative[index] - f0[index]) / scale(index); }) / startCount) / guess;
+        const double largest = std::max(std::abs(secondDerivative), std::sqrt(derivativeSize / startCount));
         const double fromSecond = largest <= 1.0e-15 ? std::max(1.0e-6, guess * 1.0e-3) : std::pow(0.01 / largest, 1.0 / 4.0);
         controller.proposedStep = std::min({100.0 * guess, fromSecond, globalStep});
     }
@@ -302,6 +310,15 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
         const double c61 = T::C[5][0] * inverse, c62 = T::C[5][1] * inverse, c63 = T::C[5][2] * inverse, c64 = T::C[5][3] * inverse,
                      c65 = T::C[5][4] * inverse;
         const double d1 = step * T::d[0], d2 = step * T::d[1], d3 = step * T::d[2], d4 = step * T::d[3];
+        // In the mass-matrix form an algebraic state's row has no coupling to the earlier stages (M is zero there): its right-hand side is
+        // its residual at the stage and the time's term alone, M sum_j (C[i][j] / h) k_j being zero (Hairer and Wanner, VI.4).
+        const auto algebraicRows = [&](double dStage) {
+            if (system.algebraic.empty()) return;
+            for (std::size_t row = 0; row < n; ++row) {
+                if (!system.algebraic[row]) continue;
+                rhs[row] = dStage == 0.0 ? derivative[integratedStates[row]] : derivative[integratedStates[row]] + dStage * dT[row];
+            }
+        };
 
         try {
         for (std::size_t row = 0; row < n; ++row) rhs[row] = f0[integratedStates[row]] + d1 * dT[row];
@@ -310,6 +327,7 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
         for (std::size_t row = 0; row < n; ++row) stage[integratedStates[row]] = states[integratedStates[row]] + T::a[1][0] * k1[row];
         call(time + T::c[1] * step, stage, derivative);
         for (std::size_t row = 0; row < n; ++row) rhs[row] = derivative[integratedStates[row]] + d2 * dT[row] + c21 * k1[row];
+        algebraicRows(d2);
         solve(rhs);
         k2 = rhs;
         for (std::size_t row = 0; row < n; ++row) {
@@ -318,6 +336,7 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
         }
         call(time + T::c[2] * step, stage, derivative);
         for (std::size_t row = 0; row < n; ++row) rhs[row] = derivative[integratedStates[row]] + d3 * dT[row] + (c31 * k1[row] + c32 * k2[row]);
+        algebraicRows(d3);
         solve(rhs);
         k3 = rhs;
         for (std::size_t row = 0; row < n; ++row) {
@@ -328,6 +347,7 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
         for (std::size_t row = 0; row < n; ++row) {
             rhs[row] = derivative[integratedStates[row]] + d4 * dT[row] + (c41 * k1[row] + c42 * k2[row] + c43 * k3[row]);
         }
+        algebraicRows(d4);
         solve(rhs);
         k4 = rhs;
         for (std::size_t row = 0; row < n; ++row) {
@@ -338,6 +358,7 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
         for (std::size_t row = 0; row < n; ++row) {
             rhs[row] = derivative[integratedStates[row]] + (c51 * k1[row] + c52 * k2[row] + c53 * k3[row] + c54 * k4[row]);
         }
+        algebraicRows(0.0);
         solve(rhs);
         k5 = rhs;
         for (std::size_t row = 0; row < n; ++row) stage[integratedStates[row]] += k5[row];
@@ -345,6 +366,7 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
         for (std::size_t row = 0; row < n; ++row) {
             rhs[row] = derivative[integratedStates[row]] + (c61 * k1[row] + c62 * k2[row] + c63 * k3[row] + c64 * k4[row] + c65 * k5[row]);
         }
+        algebraicRows(0.0);
         solve(rhs);
         k6 = rhs;
         for (std::size_t row = 0; row < n; ++row) next[integratedStates[row]] = stage[integratedStates[row]] + k6[row];
@@ -365,7 +387,7 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
             for (std::size_t row = 0; row < n; ++row) estimate[integratedStates[row]] = k6[row];
             error = std::sqrt(rodas4Detail::groupedSumOfSquares(system.errorGroups, [&](std::size_t index) {
                 return estimate[index] / (tolerance.absolute[index] + tolerance.relative * std::max(std::abs(states[index]), std::abs(next[index])));
-            }) / stateCount);
+            }) / errorCount);
         }
         if (!(error <= 1.0)) {
             // Rejected (a non-finite error too): a smaller step from the same start, with the same Jacobian.

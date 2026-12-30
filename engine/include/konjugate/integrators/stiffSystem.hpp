@@ -56,6 +56,16 @@ struct StiffSystem {
     // handed to check(time, states, exact, differences), which changes neither.
     std::vector<std::vector<std::size_t>> allColourColumns;
     std::function<void(double, const std::vector<double>&, const std::vector<double>&, const std::vector<double>&)> check;
+    // The mass-matrix form (docs/proposals/algebraicConstraints.md, State-space form or mass matrix): per position, whether it is an
+    // algebraic state, whose row of M y' = F(y, t) is 0 = g(y, t), M's diagonal zero there, its derivative's slot holding the residual g.
+    // Empty when every position is a Rate state (M = I), as for every model without algebraic states: the methods then step exactly as
+    // they always did. `differentialGroups` are the error groups without the algebraic states, for the initial step's estimate, which
+    // measures the Rate states' derivatives.
+    std::vector<unsigned char> algebraic;
+    std::vector<std::vector<std::size_t>> differentialGroups;
+    std::size_t differentialCount = 0;
+    // In the mass-matrix form, how many states the error groups hold (the error's root mean square is over them).
+    std::size_t measuredCount = 0;
 };
 
 // `integrated` marks the states the method integrates; `reads[i]`, for each integrated state i (the plan's index), lists the states
@@ -99,6 +109,34 @@ inline StiffSystem makeStiffSystem(const std::vector<unsigned char>& integrated,
     for (std::size_t column = 0; column < count; ++column) system.colourColumns[system.colour[column]].push_back(column);
     system.sparse = count > stiffDenseLimit;
     if (system.sparse) system.sparseLu.analyse(system.rows);
+    return system;
+}
+
+// The same in the mass-matrix form: `algebraicStates` marks, by the plan's index, the states integrated as algebraic (each integrated too,
+// its row of the Jacobian the derivatives of its residual, `reads` listing what that residual reads). None marked: makeStiffSystem's.
+inline StiffSystem makeStiffSystem(const std::vector<unsigned char>& integrated, const std::vector<std::vector<std::size_t>>& reads,
+                                   const std::vector<std::vector<std::size_t>>& errorGroups, const std::vector<unsigned char>& algebraicStates) {
+    StiffSystem system = makeStiffSystem(integrated, reads, errorGroups);
+    const std::size_t count = system.integratedStates.size();
+    std::vector<unsigned char> algebraic(count, 0);
+    bool any = false;
+    for (std::size_t position = 0; position < count; ++position) {
+        const auto index = system.integratedStates[position];
+        if (index < algebraicStates.size() && algebraicStates[index]) algebraic[position] = any = 1;
+    }
+    if (!any) return system;
+    system.algebraic = std::move(algebraic);
+    std::vector<unsigned char> isAlgebraic(integrated.size(), 0);
+    for (std::size_t position = 0; position < count; ++position) if (system.algebraic[position]) isAlgebraic[system.integratedStates[position]] = 1;
+    for (const auto& group : system.errorGroups) {
+        system.differentialGroups.emplace_back();
+        for (const auto index : group) {
+            ++system.measuredCount;
+            if (index < isAlgebraic.size() && isAlgebraic[index]) continue;
+            system.differentialGroups.back().push_back(index);
+            ++system.differentialCount;
+        }
+    }
     return system;
 }
 
@@ -195,7 +233,7 @@ void assembleJacobian(const StiffSystem& system, double time, const std::vector<
     }
 }
 
-// shift I - J, factorised with the sparse LU when the system is sparse (falling back to the dense one where it cannot pivot on its
+// shift M - J (M = I, or zero on the algebraic states' rows in the mass-matrix form), factorised with the sparse LU when the system is sparse (falling back to the dense one where it cannot pivot on its
 // diagonal) and with the dense LU otherwise, and solved with whichever factorised it.
 struct ShiftedFactorisation {
     DenseLu dense;
@@ -207,7 +245,12 @@ struct ShiftedFactorisation {
         const std::size_t n = system.integratedStates.size();
         entries.resize(jacobian.size());
         for (std::size_t entry = 0; entry < entries.size(); ++entry) entries[entry] = -jacobian[entry];
-        for (std::size_t row = 0; row < n; ++row) entries[system.diagonalEntry[row]] += shift;
+        if (system.algebraic.empty()) {
+            for (std::size_t row = 0; row < n; ++row) entries[system.diagonalEntry[row]] += shift;
+        } else {
+            // M / (h gamma) - J: an algebraic state's row is -J alone.
+            for (std::size_t row = 0; row < n; ++row) if (!system.algebraic[row]) entries[system.diagonalEntry[row]] += shift;
+        }
         bool factored = false;
         useDense = !system.sparse;
         if (system.sparse) {

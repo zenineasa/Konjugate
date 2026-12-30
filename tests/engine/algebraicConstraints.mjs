@@ -29,6 +29,10 @@
 //     4), refused restores changing nothing, the damped search after a jump beside a part with a condition, a later block's part at an
 //     earlier block's guess, a reset at an event reading the algebraic state there, a program term onto an algebraic state, the start value
 //     choosing a hysteresis's branch and restoreState running on as the first pass, a start guess backtracked out of ln's domain.
+//   - The mass-matrix form under Stiff (stage 8): the 500-junction diode ladder taken in it by Rodas4, Rodas5P and BDF, its stage matrix
+//     sparse with no dense fallback, against benchmarks/comparisons/references/diodeLadder500.json; constraints.form choosing either form,
+//     both agreeing, an unknown form refused, an explicit method reporting the state-space form; the diode clamp forced into it; a ladder
+//     rerun, continued from a checkpoint, under the thread pool and partitioned, back at a checkpoint and given back (restoreState) to the bit.
 //   - With OpenModelica and Julia installed (npm run benchmark:setup): the diode clamp at 1e-10 under OpenModelica's IDA and DASSL and
 //     Julia's Rodas5P and FBDF with a singular mass matrix, each against the same independent reference as Konjugate's.
 //   - Models without algebraic states are covered by exampleDigests.mjs (bit-identical) and the performance gate.
@@ -818,6 +822,163 @@ class Diode(Node):
 
 // ---- Third review (2026-12-30): the cases in fixtures/constraintReviewCases.mjs -----------------------------------------------------
 for (const [, check] of constraintReviewCases) lines.push(await check());
+
+// ---- The mass-matrix form under Stiff (stage 8) ---------------------------------------------------------------------------------------
+{
+    const { buildLadder } = await import('../../benchmarks/electrical/algebraicCircuits/ladder.mjs');
+    const { comparisonProblems } = await import('../../benchmarks/comparisons/problems.mjs');
+    const { errorMetrics } = await import('../../benchmarks/lib/metrics.mjs');
+    const STIFF = ['rodas4', 'rodas5p', 'bdf'];
+    // Each state's absolute tolerance at the tolerance times its scale, as the comparisons give every tool (charges ~1e-6 C, junctions ~1 V).
+    const scaled = (document, stateIds, scales, tolerance) => {
+        const copy = structuredClone(document);
+        const scaleOf = new Map(stateIds.map((id, index) => [id, scales[index]]));
+        for (const node of copy.nodes) for (const item of node.states) if (scaleOf.has(item.id)) item.numerics = { absoluteTolerance: tolerance * scaleOf.get(item.id) };
+        return copy;
+    };
+    const ladderOf = (size) => {
+        const { document, charges, voltages } = buildLadder(size);
+        const stateIds = [...charges, ...voltages];
+        return { stateIds, document: (tolerance) => scaled(document, stateIds, [...charges.map(() => 1e-6), ...voltages.map(() => 1)], tolerance) };
+    };
+    const ladderRun = (method, tolerance, extra = {}) => ({ targetTime: 0.04, globalTimeStep: 0.001, outputInterval: 0.001, method, tolerance: { relative: tolerance, absolute: tolerance }, ...extra });
+
+    // The 500-junction ladder: Rodas4, Rodas5P and BDF take it as M y' = F(y, t), M zero on the junctions' rows, so the stage matrix holds the
+    // charges and the junctions together, 1,000 unknowns as sparse as the circuit (no dense fallback), and the junctions are solved only
+    // where the run reads them (accepted points, global steps' ends), not at every evaluation; each method within its bound of Julia's
+    // Radau IIA reference at relative tolerance 1e-6.
+    const problem = comparisonProblems().find(({ id }) => id === 'diodeLadder500');
+    const bounds = { rodas4: 1e-4, rodas5p: 1e-4, bdf: 1e-3 };
+    const found = [];
+    for (const method of STIFF) {
+        const document = scaled(problem.document, problem.stateIds, problem.absoluteScale, 1e-6);
+        const result = await samplesOf(document, ladderRun(method, 1e-6));
+        assert.equal(result.constraints.form, 'massMatrix', `The ladder under ${method} is taken in the mass-matrix form: ${JSON.stringify(result.constraints.form)}.`);
+        assert.equal(result.integration.linearSystemSize, 1000, `The ladder under ${method}: the stage matrix holds charges and junctions (${result.integration.linearSystemSize}).`);
+        assert.equal(result.integration.sparse, true);
+        assert.equal(result.integration.denseFallbacks ?? 0, 0, `The ladder under ${method}: no dense fallback (${result.integration.denseFallbacks}).`);
+        // One solve at the start, one at each accepted step, two at each of the 40 global steps' ends (before and after the Updates): none at
+        // the evaluations, which give the residuals.
+        assert.ok(result.constraints.solves <= 1 + result.integration.steps + 2 * 40,
+            `The ladder under ${method}: ${result.constraints.solves} solves of the junctions for ${result.integration.steps} steps and ${result.integration.evaluations} evaluations.`);
+        const error = errorMetrics(result.samples.map((sample) => problem.stateIds.map((id) => valueAt(sample, id))), problem.reference.samples).relativeError;
+        assert.ok(error <= bounds[method], `The ladder under ${method} at 1e-6: ${error} from the reference.`);
+        found.push(`${method} ${exp(error)}`);
+    }
+    lines.push(`The 500-junction diode ladder under Rodas4, Rodas5P and BDF in the mass-matrix form: one sparse stage matrix of 1,000 unknowns, no dense fallback, the junctions solved only where the run reads them; against Julia's Radau IIA reference at 1e-6: ${found.join(', ')}.`);
+
+    // The form asked for: constraints.form "stateSpace" keeps the reduced Jacobian (the matrix the charges alone), "massMatrix" asks for the
+    // mass-matrix form, anything else is refused; both forms agree on a small ladder within the tolerance.
+    {
+        const small = ladderOf(30);
+        const document = small.document(1e-9);
+        const forms = {};
+        for (const form of ['stateSpace', 'massMatrix']) {
+            const result = await samplesOf(document, ladderRun('rodas5p', 1e-9, { constraints: { form } }));
+            assert.equal(result.constraints.form, form, `constraints.form ${form}: ${result.constraints.form}.`);
+            assert.equal(result.integration.linearSystemSize, form === 'massMatrix' ? 60 : 30, `${form}: the stage matrix of ${result.integration.linearSystemSize}.`);
+            forms[form] = result.samples.map((sample) => small.stateIds.map((id) => valueAt(sample, id)));
+        }
+        const apart = errorMetrics(forms.massMatrix, forms.stateSpace).relativeError;
+        assert.ok(apart <= 1e-6, `A 30-junction ladder in either form: ${apart} apart at 1e-9.`);
+        const refused = await run(document, ladderRun('rodas5p', 1e-6, { constraints: { form: 'sideways' } }));
+        assert.match(refused.error ?? '', /constraints\.form must be/, `An unknown form is refused: ${refused.error}.`);
+        const explicit = await samplesOf(document, ladderRun('tsit5', 1e-6, { targetTime: 0.002 }));
+        assert.equal(explicit.constraints.form, 'stateSpace', 'An explicit method keeps the state-space form.');
+        lines.push(`constraints.form chooses the form (stateSpace: the charges alone, massMatrix: charges and junctions) and refuses another; both agree on a 30-junction ladder within ${exp(apart)} at 1e-9; explicit methods keep the state-space form.`);
+    }
+
+    // The diode clamp in the mass-matrix form, asked for, under every stiff method: against the independent reference, its junction's
+    // equation holding at every sample, as in the state-space form. The junction's error is measured too in this form (as Rodas and DASSL
+    // measure every component), so its absolute tolerance is its own, 1e-10 V, beside the charge's 1e-16 C.
+    {
+        const clamp = diodeClamp();
+        const document = structuredClone(clamp.document);
+        for (const node of document.nodes) for (const item of node.states) if (item.id === clamp.voltage) item.numerics = { absoluteTolerance: 1e-10 };
+        const times = [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1];
+        const reference = diodeReference(times);
+        for (const method of STIFF) {
+            const result = await samplesOf(document, { ...configurationFor(method, { step: 1e-5, stop: 0.1, interval: 0.01, absolute: 1e-16 }), constraints: { form: 'massMatrix' } });
+            assert.equal(result.constraints.form, 'massMatrix');
+            let worst = 0;
+            let residual = 0;
+            for (const sample of result.samples) {
+                const voltage = valueAt(sample, clamp.voltage);
+                const charge = valueAt(sample, clamp.charge);
+                residual = Math.max(residual, Math.abs(diodeResidual(sample.time, voltage, charge)));
+                const expected = reference.find((entry) => Math.abs(entry.time - sample.time) < 1e-12);
+                if (expected) worst = Math.max(worst, Math.abs(charge - expected.charge) / 1e-5);
+            }
+            assert.ok(worst <= 1e-8, `The diode clamp in the mass-matrix form under ${method}: ${worst} off the reference.`);
+            assert.ok(residual <= 1e-9, `The diode clamp in the mass-matrix form under ${method}: the junction's equation ${residual} A off at a sample.`);
+        }
+        lines.push('The diode clamp in the mass-matrix form under Rodas4, Rodas5P and BDF: within 1e-8 of the independent reference, the junction\'s equation holding at every sample.');
+    }
+
+    // Determinism in the mass-matrix form, on a ladder large enough for the sparse LU (210 junctions, 420 unknowns): the same run twice, a
+    // run continued from its checkpoint, the serial, thread-pool and partitioned backends, all to the bit.
+    {
+        const medium = ladderOf(210);
+        const document = medium.document(1e-6);
+        const compared = [];
+        for (const method of STIFF) {
+            const configuration = { ...ladderRun(method, 1e-6, { targetTime: 0.01 }), checkpointInterval: 0.002 };
+            const whole = await samplesOf(document, configuration);
+            assert.equal(whole.constraints.form, 'massMatrix');
+            assert.equal(whole.integration.sparse, true);
+            const again = await samplesOf(document, configuration);
+            let values = sameBits(`The 210-junction ladder under ${method}, run again`, whole, again);
+            const first = await samplesOf(document, { ...configuration, targetTime: 0.006 });
+            const continued = await samplesOf(document, { ...configuration, startCheckpoint: first.checkpoints.at(-1) });
+            values += sameBits(`The 210-junction ladder under ${method}, continued from t = ${first.checkpoints.at(-1).time}`, whole, continued);
+            for (const execution of [{ backend: 'threadPool', workerThreads: 2 }, { backend: 'partitioned', workerThreads: 2, partitionCount: 2 }]) {
+                const other = await samplesOf(document, { ...configuration, execution });
+                values += sameBits(`The 210-junction ladder under ${method}, ${JSON.stringify(execution)}`, whole, other);
+            }
+            compared.push(`${method} ${values}`);
+        }
+        lines.push(`The mass-matrix form to the bit: a 210-junction ladder run again, continued from a checkpoint, and on the thread-pool and partitioned backends (values compared: ${compared.join(', ')}).`);
+    }
+
+    // A session in the mass-matrix form: back at a checkpoint with a charge replaced, the junction found again there; the state read and
+    // given back runs on to the bit.
+    {
+        const clamp = diodeClamp();
+        const document = structuredClone(clamp.document);
+        for (const node of document.nodes) for (const item of node.states) if (item.id === clamp.voltage) item.numerics = { absoluteTolerance: 1e-10 };
+        for (const method of STIFF) {
+            const configuration = { globalTimeStep: 1e-4, outputInterval: 0.005, checkpointInterval: 0.01, method, tolerance: { relative: 1e-10, absolute: 1e-16 }, constraints: { form: 'massMatrix' } };
+            const session = await EngineSession.start(JSON.stringify(document), configuration, options);
+            try {
+                await session.advanceTo(0.03, { takeCheckpoints: true });
+                const order = session.stateIds;
+                const restored = await session.restoreCheckpoint(0.01, [{ stateId: clamp.charge, value: 2e-5 }]);
+                assert.ok(Math.abs(diodeResidual(0.01, restored.values[order.indexOf(clamp.voltage)], 2e-5)) <= 1e-12, `${method}: back at t = 0.01 with the charge replaced, the junction is found again.`);
+                const after = await session.advanceTo(0.02);
+                for (const sample of after.samples) {
+                    const residual = diodeResidual(sample.time, sample.values[order.indexOf(clamp.voltage)], sample.values[order.indexOf(clamp.charge)]);
+                    assert.ok(Math.abs(residual) <= 1e-9, `${method}: after the replaced charge, the junction at t = ${sample.time} is ${residual} A off.`);
+                }
+                // Back at the same checkpoint twice, the same run to the bit; the state read and given back (restoreState), the same run to
+                // the bit under Rodas5P. (restoreState gives back no method's memory, Rodas4's controller or BDF's table, so under those two
+                // it starts them afresh, in either form, as it did before this form existed.)
+                const at = await session.restoreCheckpoint(0.02, []);
+                const onward = await session.advanceTo(0.03);
+                await session.restoreCheckpoint(0.02, []);
+                const twice = await session.advanceTo(0.03);
+                twice.samples.forEach((sample, index) => assert.deepEqual(sample.values, onward.samples[index].values, `${method}: back at the checkpoint again, the run at t = ${sample.time} is the same to the bit.`));
+                if (method === 'rodas5p') {
+                    await session.restoreState(at.time, at.values, at.providerStates);
+                    const again = await session.advanceTo(0.03);
+                    again.samples.forEach((sample, index) => assert.deepEqual(sample.values, onward.samples[index].values, `${method}: restored, the run at t = ${sample.time} is the same to the bit.`));
+                }
+            } finally {
+                await session.close();
+            }
+        }
+        lines.push('A session in the mass-matrix form (Rodas4, Rodas5P, BDF): back at a checkpoint with the charge replaced, the junction is found again and holds at every sample after; back at a checkpoint twice, the same bits; the state given back runs on to the bit (Rodas5P).');
+    }
+}
 
 // ---- Against OpenModelica and Julia (env-gated) ----------------------------------------------------------------------------------------
 {

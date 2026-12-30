@@ -4,7 +4,7 @@
 // built with Emscripten, so the diode clamp and the rigid four-bar run there as on the desktop. Each is run under every method by both
 // engines, and every sample of every state compared: the same sample times, the same step counts and the same values within a few units in
 // the last place, since WebAssembly's libm and the desktop's may round a sine or an exponential differently; the constraint's summary (blocks,
-// solves) the same.
+// solves) the same. A 30-junction diode ladder under the stiff methods runs in the mass-matrix form (stage 8) on both.
 //
 //   node tests/engine/webAlgebraicConstraints.mjs [desktop engine] [web engine]
 
@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { runWithEngine } from '../../src/engineAdapter.mjs';
 import { runWithWebEngine } from '../../src/webEngineAdapter.mjs';
 import { diodeClamp, fourBar } from './fixtures/algebraicModels.mjs';
+import { buildLadder } from '../../benchmarks/electrical/algebraicCircuits/ladder.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
 const executable = process.argv[2] ?? join(root, 'out', 'engine', process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine');
@@ -58,12 +59,13 @@ function compare(label, desktop, web) {
 const lines = [];
 const models = [
     { name: 'the diode clamp', model: diodeClamp(), settings: (method) => ({ step: method === 'euler' ? 1e-6 : 1e-5, stop: 0.1, interval: 0.01, absolute: 1e-16 }) },
-    { name: 'the rigid four-bar', model: fourBar(), settings: () => ({ step: 0.01, stop: 1, interval: 0.05, absolute: 1e-10 }) }
+    { name: 'the rigid four-bar', model: fourBar(), settings: () => ({ step: 0.01, stop: 1, interval: 0.05, absolute: 1e-10 }) },
+    { name: 'a 30-junction diode ladder', model: buildLadder(30), methods: ['rodas4', 'rodas5p', 'bdf'], form: 'massMatrix', settings: () => ({ step: 0.001, stop: 0.01, interval: 0.001, absolute: 1e-10 }) }
 ];
-for (const { name, model, settings } of models) {
+for (const { name, model, settings, methods = METHODS, form } of models) {
     const content = JSON.stringify(model.document);
     const found = [];
-    for (const method of METHODS) {
+    for (const method of methods) {
         const configuration = { pacing: { mode: 'fastest' }, ...configurationFor(method, settings(method)) };
         const desktop = await runWithEngine(content, configuration, options);
         assert.ok(desktop.result && !desktop.error, `${name} under ${method} on the desktop: ${desktop.error ?? desktop.diagnostics}`);
@@ -74,6 +76,10 @@ for (const { name, model, settings } of models) {
         assert.ok(worst <= 1e-9, `${name} under ${method}: the web run is ${worst} (relative) from the desktop's.`);
         if (desktop.result.constraints && web.result.constraints) {
             assert.deepEqual(web.result.constraints.list, desktop.result.constraints.list, `${name} under ${method}: the same blocks on the web.`);
+        }
+        if (form) {
+            assert.equal(desktop.result.constraints?.form, form, `${name} under ${method} runs in the ${form} form on the desktop.`);
+            assert.equal(web.result.constraints?.form, form, `${name} under ${method} runs in the ${form} form on the web.`);
         }
         found.push(`${method} ${worst === 0 ? 'identical' : `${worst.toExponential(1)} (${differing}/${values} differ)`}`);
     }

@@ -98,11 +98,13 @@ function documentFor(problem, method, relative) {
     for (const node of document.nodes) {
         for (const state of node.states) state.numerics = { ...(state.numerics ?? {}), absoluteTolerance: relative * (scales.get(state.id) ?? 1) };
     }
+    // An id no entity has: above every id in the model (a large generated model passes 9000).
+    const id = Math.max(9000, ...JSON.stringify(document).matchAll(/"id":(\d+)/g).map((match) => Number(match[1]) + 1));
     document.runConfigurations = [{
-        id: 9000, name: 'Comparison', globalTimeStep: problem.run.outputInterval, targetTime: problem.run.targetTime, outputInterval: problem.run.outputInterval,
+        id, name: 'Comparison', globalTimeStep: problem.run.outputInterval, targetTime: problem.run.targetTime, outputInterval: problem.run.outputInterval,
         method, tolerance: { relative, absolute: relative }
     }];
-    document.activeRunConfigurationId = 9000;
+    document.activeRunConfigurationId = id;
     return document;
 }
 

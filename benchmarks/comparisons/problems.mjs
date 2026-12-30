@@ -224,8 +224,10 @@ function cauer() {
 }
 
 // The large stiff circuit: a ladder of `size` junctions (electrical/algebraicCircuits/ladder.mjs); its reference, made once by Julia
-// (references/diodeLadder<size>.json, diodeLadderReference.mjs).
-export const diodeLadderReferencePath = (size) => join(import.meta.dirname, 'references', `diodeLadder${size}.json`);
+// (references/diodeLadder<size>.json, diodeLadderReference.mjs). Larger ladders, for measuring how a run grows with the size, are added on
+// demand by KONJUGATE_LADDER_SIZES (sizes separated by commas), their references made and read in KONJUGATE_LADDER_REFERENCES (a folder)
+// instead of committed.
+export const diodeLadderReferencePath = (size) => join(process.env.KONJUGATE_LADDER_REFERENCES || join(import.meta.dirname, 'references'), `diodeLadder${size}.json`);
 function diodeLadder(size) {
     const { document, charges, voltages } = buildLadder(size);
     const run = { targetTime: 0.04, outputInterval: 0.001 };
@@ -243,7 +245,8 @@ function diodeLadder(size) {
 }
 
 export function comparisonProblems() {
-    return [robertson(), vanDerPol(), lorenz(), rcNetwork(), grid(256), grid(1024), buck(), diodeClamp(), fourBar(), cauer(), diodeLadder(500)];
+    const larger = (process.env.KONJUGATE_LADDER_SIZES ?? '').split(',').filter(Boolean).map(Number).filter((size) => size !== 500);
+    return [robertson(), vanDerPol(), lorenz(), rcNetwork(), grid(256), grid(1024), buck(), diodeClamp(), fourBar(), cauer(), diodeLadder(500), ...larger.map(diodeLadder)];
 }
 
 // What the other tools are given: everything but Konjugate's model.

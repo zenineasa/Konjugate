@@ -348,6 +348,34 @@ public:
         }
     }
 
+    // The mass-matrix form (evaluateInstantResiduals): every explicit value worked out in order, every algebraic state read as `states_`
+    // holds it, and each implicit block's rows written into `out` at the state each row is matched to. A part giving no number rejects the
+    // step. Counted as no iteration: no solve is made.
+    void residualsAll(std::vector<double>& out) {
+        struct Restoring {
+            bool& rejecting;
+            bool& counting;
+            bool rejectingBefore, countingBefore;
+            ~Restoring() { rejecting = rejectingBefore; counting = countingBefore; }
+        } restoring{rejectNonFinite_, counting_, rejectNonFinite_, counting_};
+        rejectNonFinite_ = true;
+        counting_ = false;
+        std::vector<double> y, r;
+        for (const auto& block : system_.blocks) {
+            if (!block.newton) {
+                for (const auto entry : block.entries) evaluateEntry(entry);
+                continue;
+            }
+            if (!block.implicit) throw std::runtime_error("A loop of FMU outputs cannot be taken in the mass-matrix form.");
+            const auto n = block.tears.size();
+            y.resize(n);
+            r.resize(n);
+            for (std::size_t tear = 0; tear < n; ++tear) y[tear] = states_.at(system_.entries[block.tears[tear]].state);
+            residual(block, y, r);
+            for (std::size_t row = 0; row < n; ++row) out.at(system_.entries[block.tears[row]].state) = r[row];
+        }
+    }
+
     // Each Newton block's values and factorised Jacobian kept at the point `states_` holds.
     void keepAll() {
         finalResidual_.resize(system_.blocks.size());
@@ -384,6 +412,8 @@ private:
     InstantStatistics& statistics_;
     // During a stage's solve: a part giving no number rejects the step rather than stopping the run.
     bool rejectNonFinite_ = false;
+    // Whether an evaluation of a residual counts as an iteration (not in the mass-matrix form's evaluations, residualsAll).
+    bool counting_ = true;
     // Per block, the residual its solve here ended with, for keepAll.
     std::vector<std::vector<double>> finalResidual_;
     // Per residual node (InstantSystem::residualNodes): its parameters resolved at this point once, its parts' values and sums, and scratch.
@@ -529,7 +559,7 @@ private:
                 const auto& equation = system_.entries[block.rows[row]];
                 r[row] = equation.implicit ? residualOf_[equation.state] : states_.at(equation.state) - valueOf(block.rows[row]);
             }
-            ++statistics_.iterations;
+            if (counting_) ++statistics_.iterations;
             return;
         }
         for (const auto entry : block.inner) evaluateEntry(entry);
@@ -1689,6 +1719,22 @@ void applyInstantSystem(const ExecutionPlan& plan, StateValues& states, const En
         return;
     }
     InstantSolver(plan, *plan.instantSystem, states, liveParameterValues, activeSchedules, time, providerEvaluator, latches).solveAll(kind);
+}
+
+bool massMatrixEligible(const InstantSystem& system) {
+    if (!system.implicit) return false;
+    for (const auto& block : system.blocks) {
+        if (!block.newton) continue;
+        if (!block.implicit) return false;
+        for (const auto entry : block.entries) if (!system.entries[entry].implicit) return false;
+    }
+    return true;
+}
+
+void evaluateInstantResiduals(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
+                              const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator,
+                              const std::vector<double>* latches, std::vector<double>& residuals) {
+    InstantSolver(plan, *plan.instantSystem, states, liveParameterValues, activeSchedules, time, providerEvaluator, latches).residualsAll(residuals);
 }
 
 void solveNodeBlocks(const ExecutionPlan& plan, std::size_t planNode, StateValues& localStates, const StateValues& snapshot,

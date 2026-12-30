@@ -112,6 +112,17 @@ struct JacobianPlan {
     // Per plan state, its position among the integrated states, or none.
     std::vector<std::size_t> positionOf;
     std::size_t nodeSuppliedTerms = 0;
+    // The mass-matrix form (docs/proposals/algebraicConstraints.md, stage 8; the stiff system's `algebraic` set): each block of algebraic
+    // states whose rows are exact (every part an equation, reading no FMU's output), its rows' derivatives (constraintRowDerivatives, in
+    // the order it gives them: the block's derivatives, or its latched ones under event location) each added into one entry of the
+    // Jacobian, or for the time into df/dt at its row's position; `none` for one into a column worked out by differences. A block whose
+    // rows are not exact leaves every column its rows read to differences.
+    struct AlgebraicRows {
+        std::size_t block = 0;
+        std::vector<std::size_t> targets, latchedTargets;
+        std::vector<std::size_t> timeRows, latchedTimeRows;
+    };
+    std::vector<AlgebraicRows> algebraicRows;
 };
 
 // `providers`, as for stageReads: a version 2 program's declared dependencies narrow the columns it makes finite differences, and a

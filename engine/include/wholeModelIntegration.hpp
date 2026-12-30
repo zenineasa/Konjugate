@@ -186,6 +186,11 @@ void compileStageKernels(const ExecutionPlan& plan, WholeModelPlan& whole);
 // inputs it depends on (docs/proposals/programSdkV2.md, Jacobians for Rodas4) reads only the states bound to those, when `providers` is
 // given.
 std::vector<std::vector<std::size_t>> stageReads(const ExecutionPlan& plan, const WholeModelPlan& whole, const ProviderEvaluator* providers = nullptr);
+// The same for the mass-matrix form under Rodas4, Rodas5P and BDF (docs/proposals/algebraicConstraints.md, stage 8): the algebraic states
+// are states of the method's, each row of an algebraic state reading what its residual's parts read (the equation matched to it, not
+// expanded through the block), a Rate state reading the algebraic states it reads as they are; only explicit instant values (FMUs' outputs
+// worked out at the stages) are expanded through. The plan must have an instant system that massMatrixEligible accepts.
+std::vector<std::vector<std::size_t>> massMatrixReads(const ExecutionPlan& plan, const WholeModelPlan& whole, const ProviderEvaluator* providers = nullptr);
 // Whether anything evaluated at stages may depend on the time within a step: an equation using the time or a parameter that follows a
 // stored schedule, or a pure program (which is given the time). Rodas4 then works out df/dt; a recorded intervention active in a step
 // is added by the caller.

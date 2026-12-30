@@ -19,7 +19,7 @@ import { openResult } from './resultFile.mjs';
 import { addonCacheDirectory, createAddonCache, maximumAgeDaysLimit } from './addonCache.mjs';
 import { addonFilesDirectory, createFileStore } from './addonFileStore.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
-import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, composeBranchSamples, ensureBaseline, extractSeries, nearestCheckpoint, resolveInterventions, resultsToCsv, runManifest } from './launcherRuns.mjs';
+import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, composeBranchSamples, ensureBaseline, extractSeries, resolveInterventions, resultsToCsv, runManifest } from './launcherRuns.mjs';
 import { binaryChoice, maximumBinaryInputBytes, maximumBinaryTotalBytes, storedFileKinds } from './launcherFiles.mjs';
 import { attachAddonData, buildSessionEntry, sessionInputs as sessionInputsWith } from './launcherSession.mjs';
 import { formatList, LocalizedError, localizedMessage, t } from './i18n.mjs';
@@ -198,9 +198,10 @@ async function runToCompletion(content, config, engineOptions, prepare) {
 
 // The baseline's checkpoint nearest the fork, read from its result file alone (src/indexedResultReader.mjs, the same nearest as
 // nearestCheckpoint) rather than from every checkpoint decoded, which is most of a result's memory (docs/proposals/largerProjects.md,
-// recommendation 14); from the decoded result when there is no file.
+// recommendation 14). A baseline without its file is refused: a decoded result keeps only its last checkpoint (decodeResultFile's
+// default), so a fork from it would quietly start at the run's end instead of the time asked for.
 async function baselineCheckpoint(baseline, forkAt) {
-    if (!baseline.resultPath) return nearestCheckpoint(baseline.result.checkpoints, forkAt);
+    if (!baseline.resultPath) throw new Error('A scenario fork needs its baseline\'s result file: pass resultPath (the run\'s execution.resultPath) with the baseline.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     const reader = await openResult(baseline.resultPath);
     try {
         return await reader.readCheckpoint(forkAt);

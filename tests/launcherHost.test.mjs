@@ -322,6 +322,12 @@ test('a scenario forks the baseline at its time and changes a live shared parame
     await child.cleanup?.();
 });
 
+// A decoded result keeps only its last checkpoint, so a fork without the result file would start at the run's end: refused instead.
+test('a scenario fork refuses a baseline without its result file', async () => {
+    const baseline = { result: { samples: [], checkpoints: [{ time: 10, states: [] }] } };
+    await assert.rejects(runScenarioBranches({ content: '{}', config: {}, scenario: { forkAt: 5, runTime: 10 }, interventions: [], baseline, engineOptions: {} }), /needs its baseline's result file: pass resultPath/);
+});
+
 test('text is decoded as UTF-8, UTF-16 or, failing that, Windows-1252, and the encoding is reported', () => {
     assert.deepEqual(decodeText(Buffer.from('Crédit,1\n', 'utf8')), { text: 'Crédit,1\n', encoding: 'utf-8' });
     assert.deepEqual(decodeText(Buffer.from([0xEF, 0xBB, 0xBF, 0x41])).encoding, 'utf-8');

@@ -64,13 +64,13 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 
 | 問題 | Konjugate | Julia | OpenModelica |
 | :--- | :---: | :---: | :---: |
-| **Robertson の反応速度論**<br><sub>速度定数が 0.04 から 3·10⁷ にわたる三つの化学種、硬い系の古典的なテスト</sub> | ★&nbsp;**0.62&nbsp;ms**<br><sub>Rodas4</sub> | 1.18&nbsp;ms<br><sub>Rodas5P</sub> | 1.23&nbsp;ms<br><sub>Radau IIA</sub> |
-| **降圧コンバーター**<br><sub>156 スイッチング周期にわたるスイッチング電源</sub> | ★&nbsp;**5.45&nbsp;ms**<br><sub>Rodas4</sub> | 47.3&nbsp;ms<br><sub>Rodas4</sub> | 6.30&nbsp;ms<br><sub>ESDIRK</sub> |
-| **Van der Pol、μ = 1000**<br><sub>弛張発振器、硬い系</sub> | 1.80&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.42&nbsp;ms**<br><sub>Rodas5P</sub> | 4.53&nbsp;ms<br><sub>Radau IIA</sub> |
-| **Lorenz 系**<br><sub>カオス、最初の 10 秒、適応的な陽解法で</sub> | ★&nbsp;**0.49&nbsp;ms**<br><sub>Tsit5</sub> | 0.56&nbsp;ms<br><sub>Tsit5</sub> | 1.80&nbsp;ms<br><sub>Tsit5</sub> |
-| **熱グリッド、1,024 ノード**<br><sub>32 × 32 の熱容量の格子上の熱伝導、硬い系</sub> | ★&nbsp;**11.8&nbsp;ms**<br><sub>Rodas5P</sub> | 15.1&nbsp;ms<br><sub>Rodas5P</sub> | 13.9&nbsp;ms<br><sub>ESDIRK</sub> |
+| **Robertson の反応速度論**<br><sub>速度定数が 0.04 から 3·10⁷ にわたる三つの化学種、硬い系の古典的なテスト</sub> | ★&nbsp;**0.63&nbsp;ms**<br><sub>Rodas4</sub> | 1.15&nbsp;ms<br><sub>Rodas5P</sub> | 1.19&nbsp;ms<br><sub>Radau IIA</sub> |
+| **降圧コンバーター**<br><sub>156 スイッチング周期にわたるスイッチング電源</sub> | ★&nbsp;**5.43&nbsp;ms**<br><sub>Rodas4</sub> | 46.2&nbsp;ms<br><sub>Rodas4</sub> | 6.31&nbsp;ms<br><sub>ESDIRK</sub> |
+| **Van der Pol、μ = 1000**<br><sub>弛張発振器、硬い系</sub> | 1.80&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.41&nbsp;ms**<br><sub>Rodas5P</sub> | 4.52&nbsp;ms<br><sub>Radau IIA</sub> |
+| **Lorenz 系**<br><sub>カオス、最初の 10 秒、適応的な陽解法で</sub> | ★&nbsp;**0.49&nbsp;ms**<br><sub>Tsit5</sub> | 0.56&nbsp;ms<br><sub>Tsit5</sub> | 1.77&nbsp;ms<br><sub>Tsit5</sub> |
+| **熱グリッド、1,024 ノード**<br><sub>32 × 32 の熱容量の格子上の熱伝導、硬い系</sub> | ★&nbsp;**12.0&nbsp;ms**<br><sub>Rodas5P</sub> | 15.2&nbsp;ms<br><sub>Rodas5P</sub> | 13.9&nbsp;ms<br><sub>ESDIRK</sub> |
 
-<sub>MacBook Air（M1）1 台で、2026 年 12 月 31 日にビルドした Konjugate（3.1.3 以降）を Julia の DifferentialEquations.jl および OpenModelica 1.28（ベータ版）と比較。レポートのうち 5 行です。完全な比較は Konjugate のエクスポートした C++ も含めて 11 問題 × 8 許容誤差からなり、Konjugate が最も遅れをとる箇所も示しています（ノードの変化率が代数的な Modelica Standard Library の Cauer ローパスフィルター、Julia の 1.12 ms に対して Rodas5P で 31.8 ms）。降圧コンバーターでは、どのツールにも方程式だけを与え、Konjugate と OpenModelica はそこから切り替えを見つけます。正確な切り替え時刻を与えると、Julia は 1.8 ms です。各セルはそのツールで最速の硬い系向け手法で（Lorenz 系では適応型の陽的手法）、Konjugate と Julia はどちらも Rodas4 と Rodas5P、OpenModelica は Radau IIA と ESDIRK を備えています。手法どうしで比べると、Konjugate の Rodas4 は Robertson の反応速度論を Julia の 2.18 ms に対して 0.62 ms で解き、Rodas5P どうしでは Julia の 1.18 ms に対して 0.76 ms です。</sub>
+<sub>MacBook Air（M1）1 台で、2026 年 12 月 31 日にビルドした Konjugate（3.1.3 以降）を Julia の DifferentialEquations.jl および OpenModelica 1.28と比較。レポートのうち 5 行です。完全な比較は Konjugate のエクスポートした C++ も含めて 11 問題 × 8 許容誤差からなり、Konjugate が最も遅れをとる箇所も示しています（ノードの変化率が代数的な Modelica Standard Library の Cauer ローパスフィルター、Julia の 1.12 ms に対して Rodas5P で 31.7 ms）。降圧コンバーターでは、どのツールにも方程式だけを与え、Konjugate と OpenModelica はそこから切り替えを見つけます。正確な切り替え時刻を与えると、Julia は 1.7 ms です。各セルはそのツールで最速の硬い系向け手法で（Lorenz 系では適応型の陽的手法）、Konjugate と Julia はどちらも Rodas4 と Rodas5P、OpenModelica は Radau IIA と ESDIRK を備えています。手法どうしで比べると、Konjugate の Rodas4 は Robertson の反応速度論を Julia の 2.22 ms に対して 0.63 ms で解き、Rodas5P どうしでは Julia の 1.15 ms に対して 0.76 ms です。</sub>
 
 すべての数値、プロット、生データは[ベンチマークレポート](https://web.konjugate.com/benchmarks/)にあります。どう測ったか、そしてどこまで言えるかは [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html) にあります。テスト一式そのものは [benchmarks/](benchmarks/README.md) にあります。
 

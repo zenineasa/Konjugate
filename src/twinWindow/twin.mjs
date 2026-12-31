@@ -1150,7 +1150,7 @@ function buildRun(setup) {
         // At least four times the readings' own noise, so a thermometer's scatter is not taken for drift; else a twentieth of the
         // range they moved over.
         const noise = readingNoise(readings.map((reading) => reading.value)) ?? 0;
-        return [row.name, readings.length > 1 ? Number(Math.max(defaultTolerance(readings), 4 * noise).toPrecision(2)) : 1];
+        return [row.name, readings.length > 1 ? Number(Math.max(defaultTolerance(readings), 4 * noise).toPrecision(2)) : 1]; // number-display: a tolerance kept, not shown
     }));
     const first = mapping.find((entry) => entry.role === 'output');
     const saved = { ...liveDefaults, ...setup.live };

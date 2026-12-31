@@ -3554,3 +3554,16 @@ td > .valueSourceLine { font-size: 10px; }
 .conditionsPanelRow:hover { background: rgb(255 255 255 / 5%); }
 .conditionsPanelFinds, .conditionsPanelHint { margin: 2px 4px; color: #7d939c; font-size: 9px; }
 .conditionOwnerList { display: grid; max-height: 50vh; overflow: auto; }
+
+/* A number shown rounded (docs/proposals/numberDisplay.md): every digit in its tooltip, and in the popover a click, a tap or Enter opens. */
+.shownNumber { cursor: help; border-radius: 2px; }
+.shownNumber:focus-visible { outline: 1px solid var(--accent, #42c9bc); outline-offset: 1px; }
+.shownNumberPopover {
+    position: fixed; z-index: 300; display: grid; grid-template-columns: auto auto; gap: 4px 8px; align-items: center; max-width: min(420px, 92vw);
+    padding: 7px 9px; color: #d8e5ea; background: #15232c; border: 1px solid #354954; border-radius: 4px; box-shadow: 0 7px 18px rgb(0 0 0 / 38%);
+    font-size: 11px;
+}
+.shownNumberPopover small { grid-column: 1 / -1; color: #8fa3ad; font-size: 9px; }
+.shownNumberPopover output { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: text; }
+.shownNumberPopover button { padding: 2px 8px; color: inherit; background: #20333e; border: 1px solid #3e5562; border-radius: 3px; font: inherit; cursor: pointer; }
+.shownNumberPopover button:hover, .shownNumberPopover button:focus-visible { border-color: var(--accent, #42c9bc); }

@@ -200,6 +200,8 @@
     "settings.general.aFirstModelStep": "Um primeiro modelo, passo a passo",
     "settings.general.about": "Sobre",
     "settings.general.appearance": "Aparência",
+    "settings.general.digitsShown": "Dígitos exibidos",
+    "settings.general.digitsShownHint": "Algarismos significativos de um número que é apenas exibido; aponte ou toque em um número para ver todos os dígitos. Campos, equações e arquivos mantêm todos",
     "settings.general.exampleLinks": "Links “Abrir este exemplo”",
     "settings.general.examplesTutorialsAndWhat": "Exemplos, tutoriais e novidades",
     "settings.general.fileTypes": "Arquivos que o Konjugate abre",

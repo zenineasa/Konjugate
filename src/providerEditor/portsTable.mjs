@@ -13,6 +13,7 @@
 
 import { inputPortConversion, outputPortConversion } from '../programPortUnits.mjs';
 import { t } from '../i18n.mjs';
+import { formatStateNumber } from '../renderer/valueFormat.mjs';
 
 const tags = { input: 'IN', parameter: 'PAR', constant: 'CONST' };
 
@@ -71,7 +72,7 @@ export function portsTable(description, context = {}) {
     }
     if (description.clock) {
         const period = description.clock.period;
-        rows.push({ group: 'clock', tag: 'CLOCK', key: period === null || period === undefined ? t('codeEditor.clock') : t('codeEditor.every', { period: String(Number(period.toPrecision(6))) }),
+        rows.push({ group: 'clock', tag: 'CLOCK', key: period === null || period === undefined ? t('codeEditor.clock') : t('codeEditor.every', { period: formatStateNumber(period) }),
             unit: '', bound: null, value: null, line: description.clock.line ?? null, note: description.clock.constant ? t('codeEditor.periodIs', { constant: description.clock.constant }) : '', state: 'ok' });
     }
     // A binding to a key the program no longer declares stays in sight, so nothing disappears without being noticed.
@@ -90,11 +91,11 @@ export function portsTable(description, context = {}) {
     return { rows, described: true };
 }
 
-// A value as the panel shows it: six significant figures, a list as its first values.
+// A value as the panel shows it: as every shown number is written (docs/proposals/numberDisplay.md), a list as its first values.
 export function formatPortValue(value) {
     if (value === null || value === undefined) return '';
     if (Array.isArray(value)) return value.slice(0, 3).map(formatPortValue).join(', ') + (value.length > 3 ? ', …' : ''); // i18n-ignore: a value as code writes it
     if (typeof value === 'boolean') return value ? 'true' : 'false';
     const number = Number(value);
-    return Number.isFinite(number) ? String(Number(number.toPrecision(6))) : String(value);
+    return Number.isFinite(number) ? formatStateNumber(number) : String(value);
 }

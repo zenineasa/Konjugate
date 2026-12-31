@@ -49,6 +49,7 @@ import {
 import { convertProgramToVersion2, olderFormatNotice } from '../programConversion.mjs';
 import { programSourceVersion } from '../providerTemplate.mjs';
 import { formatPortValue, portsTable } from './portsTable.mjs';
+import { exactNumberText, onDigitsShownChange } from '../renderer/valueFormat.mjs';
 import { portBindingChoices } from '../programBinding.mjs';
 import { sourceMemory, sourcePorts } from './sourcePorts.mjs';
 import { programCompletions, programHover } from './completions.mjs';
@@ -66,6 +67,9 @@ import { joinList, localizedMessage, t, translateTree } from '../i18n.mjs';
 import {
     confirmLeave, createEditorSession, formatLabel, leaveQuestion, portDeclarationLine, problemCountText, programEditorTitle, sameTarget
 } from './editorSession.mjs';
+
+// A shown number's tooltip: every digit, when the text shown has fewer (docs/proposals/numberDisplay.md); none otherwise.
+const exactTitle = (value, shown) => (typeof value === 'number' && Number.isFinite(value) && exactNumberText(value) !== shown ? exactNumberText(value) : '');
 
 // The language is set before this module loads (startLanguage.mjs), so these are in it.
 const themeLabels = Object.fromEntries(['background', 'foreground', 'gutterBackground', 'gutterForeground', 'caret', 'comment', 'keyword', 'string', 'number', 'function', 'typeName']
@@ -377,7 +381,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
                         textContent: row.bound ?? t('codeEditor.notBound'), title: t('codeEditor.chooseReads', { key: row.key }) })
                     : Object.assign(document.createElement('span'), { className: 'portBound', textContent: boundText });
                 if (bindable) { bound.dataset.bindPort = row.key; bound.setAttribute('aria-expanded', String(pickerPort === row.key)); }
-                detail.append(bound, Object.assign(document.createElement('span'), { className: 'portValue', textContent: value }));
+                detail.append(bound, Object.assign(document.createElement('span'), { className: 'portValue', textContent: value, title: exactTitle(row.value, value) }));
                 item.append(detail);
             }
             if (row.note) item.append(Object.assign(document.createElement('div'), { className: 'portNote', textContent: row.note }));
@@ -950,7 +954,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         element.tHead.append(head);
         element.tBodies[0].append(...table.rows.map((row) => {
             const line = document.createElement('tr');
-            line.append(...row.map((value, index) => Object.assign(document.createElement('td'), { textContent: formatCell(value), className: table.columns[index].kind })));
+            line.append(...row.map((value, index) => Object.assign(document.createElement('td'), { textContent: formatCell(value), title: exactTitle(value, formatCell(value)), className: table.columns[index].kind })));
             return line;
         }));
         element.dataset.text = tableText(table);
@@ -963,6 +967,8 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
         $('#programEditorTestPlot path').setAttribute('d', index >= 0 ? plotPath(table.rows.map((row) => row[index])) : '');
     }
     $('#programEditorTestPlotColumn').addEventListener('change', () => renderTestTable());
+    // The Digits shown setting changed, here or in another window: the ports and the test table written again with its digits.
+    onDigitsShownChange(() => { renderPorts(); renderTestTable(); });
     // Copying the table, by the button or from the table itself, copies every digit.
     $('#programEditorTestCopy').addEventListener('click', async () => {
         const text = $('#programEditorTestTable').dataset.text ?? '';
@@ -1310,7 +1316,7 @@ export function createProgramEditor({ root, host, storage = globalThis.localStor
             line.textContent = t('codeEditor.writeInCpp.identical', { count });
         } else if (compared.agreement === 'close') {
             line.className = 'testSummary passed';
-            line.textContent = t('codeEditor.writeInCpp.close', { count, difference: compared.largest.toPrecision(2) });
+            line.textContent = t('codeEditor.writeInCpp.close', { count, difference: compared.largest.toPrecision(2) }); // number-display: a difference, written to two figures
         } else {
             const first = compared.first ?? {};
             line.className = 'testSummary failed';

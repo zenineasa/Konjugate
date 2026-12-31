@@ -5,6 +5,8 @@
     "common.clear": "Clear",
     "common.close": "Close",
     "common.copy": "Copy",
+    "common.copied": "Copied",
+    "common.exactValue": "Exact value",
     "common.delete": "Delete",
     "common.done": "Done",
     "common.edit": "Edit",

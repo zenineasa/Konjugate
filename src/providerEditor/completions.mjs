@@ -7,6 +7,7 @@
 
 import { programSdkNames } from '../programSdkNames.mjs';
 import { t } from '../i18n.mjs';
+import { formatStateNumber } from '../renderer/valueFormat.mjs';
 
 // An SDK name's description in the reader's language (the catalog's English is the generated file's, held so by
 // tests/i18nSharedText.test.mjs), or as generated for one the catalog does not have yet.
@@ -41,7 +42,7 @@ export function portDetail(port, binding) {
     const parts = [];
     if (port.unit) parts.push(port.unit);
     if (port.group !== 'memory' && port.group !== 'output') parts.push(binding?.label ? binding.label : t('codeEditor.notBound'));
-    if (binding?.value !== null && binding?.value !== undefined && Number.isFinite(Number(binding.value))) parts.push(`= ${Number(Number(binding.value).toPrecision(6))}`);
+    if (binding?.value !== null && binding?.value !== undefined && Number.isFinite(Number(binding.value))) parts.push(`= ${formatStateNumber(binding.value)}`);
     return parts.join(' · ');
 }
 

@@ -5,6 +5,9 @@
 
 import { plotColorProperties, plotColors } from '../plotColors.mjs';
 import { currentLanguage, formatTime, localizedMessage, t } from '../i18n.mjs';
+import { exactNumberText, formatStateNumber, plotSeparators } from '../renderer/valueFormat.mjs';
+
+export { exactNumberText };
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -19,15 +22,16 @@ export const reasonInSentence = (text, language = currentLanguage()) => {
 export const labelInSentence = (label, language = currentLanguage()) => (language.split('-')[0] === 'en' ? label.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase()) : label);
 export const cleanError = (error) => localizedMessage(error).replace(/^(ReplayError|ENGINE_FAILURE): /, '');
 // A value read across a room: four figures.
-export const readable = (value) => (Number.isFinite(value) ? Number(value.toPrecision(4)).toString() : '—');
-export const shown = (value) => (Number.isFinite(value) ? Number(value.toPrecision(5)).toString() : '—');
+// A reading or a value, as every shown number is written (docs/proposals/numberDisplay.md): the Digits shown setting's digits.
+export const readable = (value) => (Number.isFinite(value) ? formatStateNumber(value) : '—');
+export const shown = readable;
 export const clock = (date) => formatTime(date, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 // A time in the data, in the unit that reads at its size: seconds for a motor's, minutes, hours for a tank's or a house's.
 export const dataClock = (seconds) => (Math.abs(seconds) < 60 ? `${Number(seconds.toFixed(1))} s`
     : Math.abs(seconds) < 3600 ? `${Number((seconds / 60).toFixed(1))} min` : `${Number((seconds / 3600).toFixed(2))} h`);
 // A span as the timing message gives it: milliseconds under a second, then seconds, minutes, hours.
-export const formatSpan = (seconds) => (seconds < 1 ? `${Number((seconds * 1000).toPrecision(3))} ms` : seconds < 60 ? `${Number(seconds.toPrecision(3))} s`
-    : seconds < 3600 ? `${Number((seconds / 60).toPrecision(3))} min` : `${Number((seconds / 3600).toPrecision(3))} h`);
+export const formatSpan = (seconds) => (seconds < 1 ? `${Number((seconds * 1000).toPrecision(3))} ms` : seconds < 60 ? `${Number(seconds.toPrecision(3))} s` // number-display: a duration
+    : seconds < 3600 ? `${Number((seconds / 60).toPrecision(3))} min` : `${Number((seconds / 3600).toPrecision(3))} h`); // number-display: a duration
 export const timingText = ({ window, stride }) => t('twin.common.timing', { window: formatSpan(window), stride: formatSpan(stride) });
 // How fast the model drifts is said per the unit of time that suits the span it is judged over (src/windowSession.mjs, trendSpan): an
 // hour for a tank's or a vessel's, a minute, a second for a motor's half minute. `seconds` is that unit, `word` how it reads after a
@@ -68,7 +72,7 @@ export function sparkline(values, color = '#42c9bc', { minSpan = 0 } = {}) {
 }
 
 export const plotLayout = (extra = {}) => ({
-    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground, font: { color: plotColors.label, size: 11 }, showlegend: false,
+    separators: plotSeparators(), paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground, font: { color: plotColors.label, size: 11 }, showlegend: false,
     xaxis: { gridcolor: plotColors.grid, zeroline: false }, yaxis: { gridcolor: plotColors.grid, zeroline: false }, ...extra
 });
 

@@ -7,6 +7,7 @@
 // the part's `fitted` object to the card, which writes it as one undoable change. What it works out is src/fittedVersion.mjs's.
 
 import { formatNumber, t } from '../i18n.mjs';
+import { digitsShown } from './valueFormat.mjs';
 import { topUpPoints } from '../fittedSampling.mjs';
 import {
     candidateRows, choiceProblems, defaultDegree, defaultSettle, estimatedSeconds, fittedObject, initialInputChoices, initialOutputChoices,
@@ -28,6 +29,15 @@ export function fitNumberText(value, { percent = false } = {}) {
     return formatNumber(value, { ...(percent ? { style: 'percent' } : {}), maximumSignificantDigits: 3, ...(scientific ? { notation: 'scientific' } : {}) });
 }
 const shown = (value) => fitNumberText(value);
+// A MathJSON expression with each number rounded to `digits` significant digits, for showing it; the equation kept is not touched.
+export function roundedCoefficients(mathJson, digits) {
+    if (typeof mathJson === 'number') return Number.isFinite(mathJson) && mathJson !== 0 ? Number(mathJson.toPrecision(digits)) : mathJson; // number-display: the setting's digits, for an equation shown
+    if (Array.isArray(mathJson)) return mathJson.map((part) => roundedCoefficients(part, digits));
+    if (mathJson && typeof mathJson === 'object' && typeof mathJson.num === 'string' && Number.isFinite(Number(mathJson.num))) {
+        return { ...mathJson, num: String(Number(Number(mathJson.num).toPrecision(digits))) }; // number-display: the setting's digits, for an equation shown
+    }
+    return mathJson;
+}
 const percent = (value) => fitNumberText(value, { percent: true });
 // A field's value as it is typed into it: the dot, every digit.
 const fieldText = (value) => (finite(value) ? String(value) : '');
@@ -554,7 +564,10 @@ export class FittedVersionDialog {
             field.className = 'fittedVersionEquationField';
             field.setAttribute('aria-label', t('cards.fitted.dialog.equationOf', { output: output.key }));
             equation.append(`${output.key} = `, field);
-            field.value = this.latexOf(chosen.mathJson);
+            // Its coefficients as every shown number is written, the setting's digits; every digit, as the node keeps and exports the
+            // equation, in its tooltip (docs/proposals/numberDisplay.md, decision 4).
+            field.value = this.latexOf(roundedCoefficients(chosen.mathJson, digitsShown()));
+            field.title = `${output.key} = ${this.latexOf(chosen.mathJson)}`;
         }
         this.renderResiduals();
     }

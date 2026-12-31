@@ -200,6 +200,8 @@
     "settings.general.aFirstModelStep": "最初のモデルを順番に",
     "settings.general.about": "情報",
     "settings.general.appearance": "外観",
+    "settings.general.digitsShown": "表示する桁数",
+    "settings.general.digitsShownHint": "表示するだけの数値の有効桁数です。数値にポインターを合わせるかタップすると、すべての桁が表示されます。フィールド、式、ファイルはすべての桁を保持します",
     "settings.general.exampleLinks": "「この例題を開く」リンク",
     "settings.general.examplesTutorialsAndWhat": "例題、チュートリアル、新機能",
     "settings.general.fileTypes": "Konjugate で開くファイル",

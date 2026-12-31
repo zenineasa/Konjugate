@@ -1,17 +1,17 @@
 ---
 type: Proposal
 title: "Numbers on screen: one way to show them, every digit on demand, and a setting for how many"
-description: "Proposed, design only. The app shows numbers through about ten formatters with four rules (six significant digits, twelve, every digit, the language's default) and two decimal separators, so the same value reads 295.35 on the canvas, 295.34999999999997 on its card and 295.35 with a dot in German on a plot. One display formatter takes over every read-only number: six significant digits by default, the language's decimal separator, and the exact value on hover, on tap and for copying. Fields, equations, code, files and exports keep every digit. Then a Digits shown setting, 3 to 15, in Settings › General › Appearance. A standing check opens every example and fails on a displayed number with more digits than the setting, and another flags floating-point noise stored in example files."
+description: "Built 1 January 2027, both stages, with the four open questions decided as recommended. The app shows numbers through about ten formatters with four rules (six significant digits, twelve, every digit, the language's default) and two decimal separators, so the same value reads 295.35 on the canvas, 295.34999999999997 on its card and 295.35 with a dot in German on a plot. One display formatter takes over every read-only number: six significant digits by default, the language's decimal separator, and the exact value on hover, on tap and for copying. Fields, equations, code, files and exports keep every digit. Then a Digits shown setting, 3 to 15, in Settings › General › Appearance. A standing check opens every example and fails on a displayed number with more digits than the setting, and another flags floating-point noise stored in example files."
 tags: [proposals, editors, canvas, results, settings, i18n, accessibility]
-status: draft
-implementation: none
+status: stable
+implementation: complete
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
 
 # Numbers on screen: one way to show them, every digit on demand, and a setting for how many
 
-**Status: proposed 1 January 2027, design only.** Nothing here is built. The state below was read from master at `8b85648d`.
+**Status: proposed and built 1 January 2027.** Both stages are built. The user took every recommendation: six digits by default, no ≈ mark, the language's decimal separator on the canvas and plots, and scientific notation as today. Where the build differs from the text below, [As built](#as-built) says so. The state under [Today](#today) was read from master at `8b85648d`.
 
 ## In short
 
@@ -100,7 +100,18 @@ Digits shown: a number from 3 to 15, default 6, in Settings › General › Appe
 1. **Stage 1, one formatter and every digit on demand:** `displayNumber`, the tooltip, the popover with Copy and the screen-reader description; every call site in the table moved onto it; the plots' tooltips and separators; the display scan, the standing check and the example-noise test; the noisy example values fixed at their sources. New text (the popover's title and Copy) in English and drafted in the eight other languages.
 2. **Stage 2, the setting:** Digits shown in Settings › General › Appearance, live in every window; the display scan at 3 and 6; the settings page of the user docs; the strings in nine languages.
 
-## Open questions for the user
+## As built
+
+- **Engine messages keep the engine's six digits.** Decision 1 put them on the formatter, but the English of a message must match the engine's word for word, so they stay an exception under decision 6, said in `src/engineMessages.mjs`.
+- **The source check is a unit test.** The standing checks are a fixed set, so the check that every `toPrecision` and `toExponential` in a window folder is the formatter or carries a `number-display:` note is `tests/numberDisplaySources.test.mjs`. It does not look at `toFixed`, which the app uses for fixed-place shares, sizes and durations.
+- **Decision 8 covers values a field shows.** `tests/exampleStoredNoise.test.mjs` reads value, initial value, start value, start, minimum and maximum; appearance, fitted coefficients, MathJSON, meshes and generated models are not shown in a field and are left out. The one example it found, Ventilated Room Heating, was fixed in the generator that writes it, and its digest re-recorded.
+- **Rows of a list or a button and numbers inside a sentence get the exact value as a tooltip, not a popover**, because a click there already selects or acts. Numbers standing on their own (the summary line's start value, a relationship array's parameters, a node's time step) get the full popover.
+- **Two places keep fewer digits on purpose:** the digital twin's small tiles show two significant figures (the exact value as a tooltip), and the control history's axis numbers four.
+- **The display scan** is the interaction scenario "every number an example shows is written with the Digits shown setting's digits, at 6 and at 3". It reads every number with a decimal separator in the page's text, so whole counts (1,002 nodes) are not numbers it judges; it leaves out fields, equations whether in a field or drawn, code, plots (their tooltips follow the setting, their axes are scales) and text that carries `data-own-digits`.
+
+## Decisions taken 1 January 2027
+
+Each question was decided as recommended.
 
 1. **The default.** Six significant digits, as the canvas shows now (recommended), or four, which reads faster but hides differences an engineer often cares about (30.08 °C against 30.0849).
 2. **A mark on rounded values.** Write ≈ before a number whose shown text is not its exact value? Recommended not: nearly every measured value is rounded, so the mark would be on almost everything and say little; the exact value is a hover or a tap away.

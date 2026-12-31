@@ -12,7 +12,8 @@
 //   the total over time    \int_{0}^{T}x\,dt        (T is the end of the run)
 
 import { latexForBinding, validateEquationLatex } from './equationModel.mjs';
-import { formatNumber, t } from './i18n.mjs';
+import { t } from './i18n.mjs';
+import { formatStateNumber } from './renderer/valueFormat.mjs';
 
 // i18n-ignore-start: a summary's label is what it writes in the objective; its title and the integral's label are shown through
 // t('tuning.summary.<id>') and t('tuning.summaryLabel.integral')
@@ -71,7 +72,7 @@ function write(expression, names) {
 // dative), "by" after "divided by" (German's accusative), and "other" anywhere else. A piece that starts with what it is given (x at the
 // end of the run, x divided by y) hands its own place on to it.
 const superscripts = { 2: '²', 3: '³' };
-const numberWords = (value) => formatNumber(value, { maximumSignificantDigits: 6, useGrouping: false });
+const numberWords = (value) => formatStateNumber(value);
 const isNegative = (expression) => (typeof expression === 'number' && expression < 0) || (Array.isArray(expression) && expression[0] === 'Negate');
 const positive = (expression) => (typeof expression === 'number' ? -expression : expression[1]);
 const isSimple = (expression) => typeof expression === 'number' || typeof expression === 'string';

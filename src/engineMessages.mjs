@@ -88,7 +88,8 @@ function fits(parts, values) {
     return true;
 }
 
-// A number as the engine writes it (six significant digits, no grouping), in the person's way of writing numbers.
+// A number as the engine writes it (six significant digits, no grouping), in the person's way of writing numbers. Not the Digits shown
+// setting: the English catalog says every message word for word as the engine does (docs/proposals/numberDisplay.md, decision 6).
 const numberText = (value, digits = 6) => formatNumber(value, { maximumSignificantDigits: digits, useGrouping: false });
 
 const sameId = (id) => (candidate) => String(candidate?.id) === id;

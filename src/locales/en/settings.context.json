@@ -1,4 +1,5 @@
 {
+    "settings.general.digitsShownHint": "Under the Digits shown setting, a number from 3 to 15. \"Significant digits\" is the usual term in your language (German: signifikante Stellen).",
     "settings.assistant.signInNote": "<0> is a link to the page for running a model on this computer.",
     "settings.assistant.keyNote": "<0> is a link to the sign-in page.",
     "settings.inUse": "A badge on the configuration the assistant uses now.",

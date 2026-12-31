@@ -113,8 +113,13 @@ export function paddedRange(values, paddingRatio = 0.08) {
 
 
 import { t } from '../i18n.mjs';
+import { digitsShown, plotSeparators } from './valueFormat.mjs';
 import { plotColors } from '../plotColors.mjs';
 import { isPhoneLayout } from './phoneLayout.mjs';
+
+// A value in a plot's tooltip as every shown number is written (docs/proposals/numberDisplay.md): the Digits shown setting's digits,
+// and the language's decimal separator, for the tooltips and the axes alike.
+const hoverFormat = () => `.${digitsShown()}g`;
 
 // Whether a plot is a phone's: on a phone a legend of a node's nine states, laid out as it is for a desktop, fills the whole plot, and the
 // toolbar's buttons are bigger than the curves they sit on. Asked of the layout, not of the plot's width: a desktop's node card is
@@ -241,10 +246,10 @@ export class ResultPlot {
             y: item.samples.map((sample) => sample.value),
             yaxis: axes.ids.get(unitOf(item)),
             line: { width: 2, ...(colorByBranch ? { color: colorByBranch.get(item.branchLabel) } : {}) },
-            hovertemplate: `${item.name}${colorByBranch ? ` (${item.branchLabel})` : ''}<br>%{y:.6g} ${item.unit}<br>t = %{x:.6g} s<extra></extra>`
+            hovertemplate: `${item.name}${colorByBranch ? ` (${item.branchLabel})` : ''}<br>%{y:${hoverFormat()}} ${item.unit}<br>t = %{x:${hoverFormat()}} s<extra></extra>`
         }));
         const layout = {
-            autosize: true,
+            autosize: true, separators: plotSeparators(),
             margin: { l: 48, r: unitAxesRightMargin(units.length), t: 42, b: 38 },
             paper_bgcolor: 'rgba(0,0,0,0)',
             plot_bgcolor: plotColors.plotBackground,
@@ -388,26 +393,26 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
                 type: 'scatter', mode: 'lines', name: labelFor(entry, simulatedLabel), legendrank: 2,
                 x: entry.times, y: entry.simulated, yaxis: plotAxis,
                 line: { width: 2, color: simulatedColor },
-                hovertemplate: `${entry.name}: ${simulatedLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
+                hovertemplate: `${entry.name}: ${simulatedLabel}<br>%{y:${hoverFormat()}}${unitSuffix}<br>t = %{x:${hoverFormat()}} s<extra></extra>`
             },
             {
                 type: 'scatter', mode: 'lines', name: labelFor(entry, measuredLabel), legendrank: 1,
                 x: entry.times, y: entry.measured, yaxis: plotAxis,
                 line: { width: 2, dash: 'dot', color: measuredColor },
-                hovertemplate: `${entry.name}: ${measuredLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
+                hovertemplate: `${entry.name}: ${measuredLabel}<br>%{y:${hoverFormat()}}${unitSuffix}<br>t = %{x:${hoverFormat()}} s<extra></extra>`
             },
             {
                 type: 'scatter', mode: 'lines', name: `${entry.name}: ${residualLabel}`, showlegend: false,
                 x: entry.times, y: entry.times.map((_, sampleIndex) => entry.simulated[sampleIndex] - entry.measured[sampleIndex]),
                 xaxis: 'x2', yaxis: residualAxis,
                 line: { width: 2, color: simulatedColor },
-                hovertemplate: `${entry.name}: ${residualLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
+                hovertemplate: `${entry.name}: ${residualLabel}<br>%{y:${hoverFormat()}}${unitSuffix}<br>t = %{x:${hoverFormat()}} s<extra></extra>`
             }
         ];
     });
     const allTimes = entries.flatMap((entry) => entry.times);
     const layout = {
-        autosize: true,
+        autosize: true, separators: plotSeparators(),
         margin: { l: 48, r: unitAxesRightMargin(units.length), t: 34, b: 34 },
         paper_bgcolor: 'rgba(0,0,0,0)',
         plot_bgcolor: plotColors.plotBackground,
@@ -457,7 +462,7 @@ export async function renderComparisonPanels(element, entries, { simulatedLabel,
     const slot = 1 / count;
     const title = titleRoom / inner;
     const layout = {
-        autosize: true, margin: { l: 56, r: 14, t: legendRoom, b: bottomRoom }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        autosize: true, separators: plotSeparators(), margin: { l: 56, r: 14, t: legendRoom, b: bottomRoom }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
         font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, hovermode: 'x unified', showlegend: true,
         legend: { orientation: 'h', x: 0, y: 1, yanchor: 'bottom' }, annotations: []
     };
@@ -483,12 +488,12 @@ export async function renderComparisonPanels(element, entries, { simulatedLabel,
         const yPlot = `y${name(plot)}`;
         traces.push(
             { type: 'scatter', mode: 'lines', name: simulatedLabel, legendgroup: 'simulated', showlegend: index === 0, legendrank: 2, x: entry.times, y: entry.simulated, xaxis: xPlot, yaxis: yPlot,
-                line: { width: 2, color: simulatedColor }, hovertemplate: `${entry.name}: ${simulatedLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` },
+                line: { width: 2, color: simulatedColor }, hovertemplate: `${entry.name}: ${simulatedLabel}<br>%{y:${hoverFormat()}}${unitSuffix}<br>t = %{x:${hoverFormat()}} s<extra></extra>` },
             { type: 'scatter', mode: 'lines', name: measuredLabel, legendgroup: 'measured', showlegend: index === 0, legendrank: 1, x: entry.times, y: entry.measured, xaxis: xPlot, yaxis: yPlot,
-                line: { width: 2, dash: 'dot', color: measuredColor }, hovertemplate: `${entry.name}: ${measuredLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` },
+                line: { width: 2, dash: 'dot', color: measuredColor }, hovertemplate: `${entry.name}: ${measuredLabel}<br>%{y:${hoverFormat()}}${unitSuffix}<br>t = %{x:${hoverFormat()}} s<extra></extra>` },
             { type: 'scatter', mode: 'lines', name: `${entry.name}: ${residualLabel}`, showlegend: false, x: entry.times,
                 y: entry.times.map((_, sample) => entry.simulated[sample] - entry.measured[sample]), xaxis: `x${name(difference)}`, yaxis: `y${name(difference)}`,
-                line: { width: 1.5, color: simulatedColor }, hovertemplate: `${entry.name}: ${residualLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` }
+                line: { width: 1.5, color: simulatedColor }, hovertemplate: `${entry.name}: ${residualLabel}<br>%{y:${hoverFormat()}}${unitSuffix}<br>t = %{x:${hoverFormat()}} s<extra></extra>` }
         );
     });
     await globalThis.Plotly.newPlot(element, traces, layout, { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
@@ -505,20 +510,20 @@ export async function renderFitChart(element, chart, { inputLabel, outputLabel, 
     const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true, exponentformat: 'e' };
     const fit = line
         ? { type: 'scatter', mode: 'lines', name: fitLabel, x: line.x, y: line.y, line: { width: 2, color: simulatedColor },
-            hovertemplate: `${fitLabel}<br>${inputLabel} = %{x:.6g}<br>${outputLabel} = %{y:.6g}${unitSuffix}<extra></extra>` }
+            hovertemplate: `${fitLabel}<br>${inputLabel} = %{x:${hoverFormat()}}<br>${outputLabel} = %{y:${hoverFormat()}}${unitSuffix}<extra></extra>` }
         : { type: 'scatter', mode: 'markers', name: fitAtRunsLabel, x: runs.map((run) => run.x), y: runs.map((run) => run.fitted),
             marker: { size: 9, symbol: 'circle-open', line: { width: 2 }, color: simulatedColor },
-            hovertemplate: `${fitAtRunsLabel}<br>${inputLabel} = %{x:.6g}<br>${outputLabel} = %{y:.6g}${unitSuffix}<extra></extra>` };
+            hovertemplate: `${fitAtRunsLabel}<br>${inputLabel} = %{x:${hoverFormat()}}<br>${outputLabel} = %{y:${hoverFormat()}}${unitSuffix}<extra></extra>` };
     const points = {
         type: 'scatter', mode: 'markers', name: runsLabel, x: runs.map((run) => run.x), y: runs.map((run) => run.value),
         marker: { size: 6, color: measuredColor },
         ...(weighted ? { error_y: { type: 'data', array: runs.map((run) => run.deviation ?? 0), visible: true, thickness: 1.2, width: 3, color: measuredColor },
             customdata: runs.map((run) => run.deviation) } : {}),
-        hovertemplate: `${runsLabel}<br>${inputLabel} = %{x:.6g}<br>${outputLabel} = %{y:.6g}${weighted ? ' ± %{customdata:.3g}' : ''}${unitSuffix}<extra></extra>`
+        hovertemplate: `${runsLabel}<br>${inputLabel} = %{x:${hoverFormat()}}<br>${outputLabel} = %{y:${hoverFormat()}}${weighted ? ' ± %{customdata:.3g}' : ''}${unitSuffix}<extra></extra>`
     };
     const xs = [...runs.map((run) => run.x), ...(line?.x ?? [])];
     await globalThis.Plotly.newPlot(element, [fit, points], {
-        autosize: true, margin: { l: 56, r: 12, t: 28, b: 38 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        autosize: true, separators: plotSeparators(), margin: { l: 56, r: 12, t: 28, b: 38 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
         font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, showlegend: true, hovermode: 'closest',
         legend: { orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom' },
         xaxis: { ...axis, title: { text: inputLabel, standoff: 4 }, range: paddedRange(xs, 0.04) },
@@ -538,12 +543,12 @@ export async function renderBeforeAfterComparison(element, entries) {
         const unitSuffix = entry.unit ? ` ${entry.unit}` : '';
         const yaxis = axes.ids.get(entry.unit ?? '');
         return [
-            { type: 'scatter', mode: 'lines', name: labelFor(entry, t('results.compare.beforeTuning')), legendrank: 1, x: entry.times, y: entry.before, yaxis, line: { width: 2, dash: 'dot', color: measuredColor }, hovertemplate: `${entry.name}: ${t('results.compare.beforeTuning')}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` },
-            { type: 'scatter', mode: 'lines', name: labelFor(entry, t('results.compare.afterTuning')), legendrank: 2, x: entry.times, y: entry.after, yaxis, line: { width: 2, color: simulatedColor }, hovertemplate: `${entry.name}: ${t('results.compare.afterTuning')}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` }
+            { type: 'scatter', mode: 'lines', name: labelFor(entry, t('results.compare.beforeTuning')), legendrank: 1, x: entry.times, y: entry.before, yaxis, line: { width: 2, dash: 'dot', color: measuredColor }, hovertemplate: `${entry.name}: ${t('results.compare.beforeTuning')}<br>%{y:${hoverFormat()}}${unitSuffix}<br>t = %{x:${hoverFormat()}} s<extra></extra>` },
+            { type: 'scatter', mode: 'lines', name: labelFor(entry, t('results.compare.afterTuning')), legendrank: 2, x: entry.times, y: entry.after, yaxis, line: { width: 2, color: simulatedColor }, hovertemplate: `${entry.name}: ${t('results.compare.afterTuning')}<br>%{y:${hoverFormat()}}${unitSuffix}<br>t = %{x:${hoverFormat()}} s<extra></extra>` }
         ];
     });
     await globalThis.Plotly.newPlot(element, traces, {
-        autosize: true, margin: { l: 48, r: unitAxesRightMargin(units.length), t: 34, b: 34 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        autosize: true, separators: plotSeparators(), margin: { l: 48, r: unitAxesRightMargin(units.length), t: 34, b: 34 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
         font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, hovermode: 'x unified', showlegend: true,
         legend: { orientation: 'h', x: 0, y: 1.14, yanchor: 'bottom' }, xaxis: { ...axis, title: { text: t('results.plot.time'), standoff: 4 } }, ...axes.layout
     }, { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
@@ -558,9 +563,9 @@ export async function renderResidualChart(element, points, { inputLabel, residua
     const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true };
     await globalThis.Plotly.newPlot(element, [
         { type: 'scatter', mode: 'markers', name: residualLabel, x: xs, y: points.map((point) => point.residual), marker: { size: 6, color: simulatedColor },
-            hovertemplate: `${inputLabel} = %{x:.6g}<br>${residualLabel}: %{y:.6g}${unitSuffix}<extra></extra>` }
+            hovertemplate: `${inputLabel} = %{x:${hoverFormat()}}<br>${residualLabel}: %{y:${hoverFormat()}}${unitSuffix}<extra></extra>` }
     ], {
-        autosize: true, margin: { l: 52, r: 12, t: 12, b: 38 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        autosize: true, separators: plotSeparators(), margin: { l: 52, r: 12, t: 12, b: 38 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
         font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, showlegend: false,
         xaxis: { ...axis, title: { text: inputLabel, standoff: 4 }, range: paddedRange(xs, 0.04), exponentformat: 'e' },
         yaxis: { ...axis, title: { text: `${residualLabel}${unitSuffix}`, standoff: 4 }, zeroline: true, exponentformat: 'e' }

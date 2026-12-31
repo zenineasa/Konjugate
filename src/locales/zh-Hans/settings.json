@@ -200,6 +200,8 @@
     "settings.general.aFirstModelStep": "第一个模型，逐步来",
     "settings.general.about": "关于",
     "settings.general.appearance": "外观",
+    "settings.general.digitsShown": "显示位数",
+    "settings.general.digitsShownHint": "仅显示的数字的有效数字位数；指向或轻点数字可查看全部位数。字段、方程和文件保留全部位数",
     "settings.general.exampleLinks": "“打开此示例”链接",
     "settings.general.examplesTutorialsAndWhat": "示例、教程和新功能",
     "settings.general.fileTypes": "Konjugate 打开的文件",

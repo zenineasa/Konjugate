@@ -15480,7 +15480,8 @@ class Heater(Node):
         assert.equal(await evaluate(window, `document.querySelector('#runFittedParts').value`), 'asSaid');
         await evaluate(window, `document.querySelector('#startRun').click()`);
         await waitFor(window, `window.__debugResults.completedTo() > 0`, 'The fitted run did not finish.', 60000);
-        assert.ok((await evaluate(window, `document.querySelector('#statusText').textContent`)).includes(tr('cards.fitted.afterRun')), 'The status suggests Compare live and fitted.');
+        const afterFittedRun = await evaluate(window, `document.querySelector('#statusText').textContent`);
+        assert.ok(afterFittedRun.includes(tr('cards.fitted.afterRun')), `The status suggests Compare live and fitted: ${afterFittedRun}`);
         await evaluate(window, `(() => {
             document.querySelector('#closeResults').click();
             document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
@@ -22659,6 +22660,105 @@ class Heater(Node):
         await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '0' && document.querySelector('#restoredNotice').hidden && document.querySelector('#emptyCanvasState').hidden`, 'Start fresh did not leave an empty project.');
         await waitFor(window, `${keptRecord}.then((kept) => kept === null)`, 'Start fresh left the old project kept in the browser.');
     }, { skip: driver.capabilities.multiWindow && 'the desktop keeps projects in files, and asks before a window with unsaved changes closes' });
+
+    // docs/proposals/numberDisplay.md: every number the app only shows is written with the Digits shown setting's significant digits. Every
+    // example is opened and its canvas, the cards of its first nodes and of its first relationships on every tab are read, at 6 digits and
+    // at 3; a few are run and their results read too. Any number written with the page's decimal separator and more significant digits than
+    // the setting, outside fields, equations, code and plots, is named with where it was. What writes its own digits on purpose is marked
+    // data-own-digits where it is shown, and left out. Last in the suite: its runs use fitted versions, and the suggestion to compare live
+    // and fitted is made once a session, which the fitted-parts scenario looks for.
+    await run('every number an example shows is written with the Digits shown setting\'s digits, at 6 and at 3', async () => {
+        const manifest = JSON.parse(await readFile(join(process.cwd(), 'examples', 'manifest.json'), 'utf8'));
+        const scan = (digits) => evaluate(window, `(() => {
+            // Never rounded or with digits of their own: fields, equations (in a field or drawn), code, plots (their axes are scales; their
+            // tooltips follow the setting through hoverformat), text marked as keeping its own digits, the popover and the assistant.
+            const skip = 'input, textarea, select, math-field, [class*="ML__"], code, pre, script, style, .js-plotly-plot, [data-own-digits], .shownNumberPopover, #assistantPanel, .assistantMessages';
+            // The page's decimal separator: a number has one; the other mark groups thousands, as in "1,002 nodes", a count.
+            const separator = new Intl.NumberFormat(document.documentElement.lang || 'en').format(1.5).replace(/\\d/g, '');
+            const decimal = new RegExp('(?<![\\\\w.,\\\\d])\\\\d+' + (separator === '.' ? '\\\\.' : separator) + '\\\\d+(?![.,]?\\\\d)(?:e[-+]?\\\\d+)?', 'g');
+            const found = [];
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                const element = node.parentElement;
+                if (!element || element.closest(skip) || !element.getClientRects().length || getComputedStyle(element).visibility === 'hidden') continue;
+                for (const match of node.textContent.matchAll(decimal)) {
+                    const significant = match[0].replace(/e.*$/, '').replace(/[.,]/, '').replace(/^0+/, '').length;
+                    if (significant <= ${digits}) continue;
+                    const where = element.closest('[id]');
+                    found.push(match[0] + ' in "' + node.textContent.trim().slice(0, 80) + '" (#' + (where?.id ?? '?') + ' .' + String(element.className).split(' ')[0] + ')');
+                }
+            }
+            return found;
+        })()`);
+        const loadExample = async (id) => {
+            await putAwayLeftovers();
+            const content = await decodeProjectFile(await readFile(join(process.cwd(), 'examples', `${id}.kjt`)));
+            await evaluate(window, `(async () => {
+                if (window.__debugTour?.active()) window.__debugTour.stop();
+                document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+                await window.__debugProject.load(${content}, ${pageLiteral(`${id.split('/').at(-1)}.kjt`)});
+            })()`);
+            await settle(window, 'validation', `Validation of ${id}`);
+        };
+        const cardTabs = (card) => evaluate(window, `[...document.querySelectorAll('#${card} [data-editor-tab]')].filter((tab) => !tab.hidden && tab.getClientRects().length).map((tab) => tab.dataset.editorTab)`);
+        const readCard = async (card, label, problems) => {
+            await waitFor(window, `!document.querySelector('#${card}').classList.contains('hidden')`, `The card of ${label} did not open.`);
+            for (const tab of await cardTabs(card)) {
+                await evaluate(window, `document.querySelector('#${card} [data-editor-tab="${tab}"]').click()`);
+                await waitFor(window, `!document.querySelector('#${card} [data-editor-panel="${tab}"]')?.hidden`, `The ${tab} tab of ${label} did not show.`);
+                await evaluate(window, `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+                problems.push(...(await scan(await evaluate(window, `Number(document.querySelector('#settingsDigitsShown').value)`))).map((problem) => `${label}, ${tab}: ${problem}`));
+            }
+            await evaluate(window, `document.querySelector('#${card}').classList.add('hidden')`);
+        };
+        const readExample = async (id, problems) => {
+            const digits = await evaluate(window, `Number(document.querySelector('#settingsDigitsShown').value)`);
+            problems.push(...(await scan(digits)).map((problem) => `${id}, canvas: ${problem}`));
+            const nodes = await evaluate(window, `[...document.querySelectorAll('.node-label-container .objectLabel, .node-label-container')].length`);
+            for (let index = 0; index < Math.min(nodes, 4); index += 1) {
+                const opened = await evaluate(window, `(() => { const label = document.querySelectorAll('.node-label-container')[${index}]; const target = label?.querySelector('.objectLabel') ?? label; if (!target) return false; target.click(); return true; })()`);
+                if (opened && await evaluate(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`)) await readCard('nodeEditor', `${id}, node ${index + 1}`, problems);
+            }
+            const relationships = await evaluate(window, `document.querySelectorAll('.bundleLabel').length`);
+            for (let index = 0; index < Math.min(relationships, 2); index += 1) {
+                await evaluate(window, `document.querySelectorAll('.bundleLabel')[${index}]?.click()`);
+                if (await evaluate(window, `!document.querySelector('#edgeEditor').classList.contains('hidden')`)) await readCard('edgeEditor', `${id}, relationship ${index + 1}`, problems);
+            }
+        };
+        const setDigits = (digits) => evaluate(window, `(() => { const field = document.querySelector('#settingsDigitsShown'); field.value = '${digits}'; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const problems = [];
+        const largest = 'papers/spikingNeuronNetwork';
+        assert.ok(manifest.examples.some((example) => example.id === largest), `${largest} is still an example.`);
+        try {
+            for (const digits of [6, 3]) {
+                await setDigits(digits);
+                // The 3 MB spiking network is read once, last, at 3 digits: the window keeps much of what it took (about 2 GB at its
+                // largest) for a while after another project is loaded, so read twice amid the others it took the window past the
+                // interaction suite's memory limit.
+                for (const { id } of manifest.examples.filter((example) => example.id !== largest)) {
+                    // With the memory log on (runInteractionTests.mjs), where the scan is, to read the log against.
+                    if (process.env.KONJUGATE_INTERACTION_MEMORY_LOG) console.error(`  [scan] ${digits} digits · ${id}`);
+                    await loadExample(id);
+                    await readExample(id, problems);
+                }
+                // A few run, for their results, their plots and the fitted-version dialog.
+                for (const id of ['thermalManagement', 'papers/ventilatedRoomHeating', 'papers/krustyFreeRun']) {
+                    await loadExample(id);
+                    await openRunDialog(window);
+                    await evaluate(window, `document.querySelector('#startRun').click()`);
+                    await waitFor(window, `window.__debugResults.completedTo() !== null && !window.__debugTour.blockers().simulationRunning`, `${id} did not finish its run.`, 300000);
+                    problems.push(...(await scan(digits)).map((problem) => `${id} after its run: ${problem}`));
+                    await readExample(id, problems);
+                }
+            }
+            await loadExample(largest);
+            await readExample(largest, problems);
+        } finally {
+            await setDigits(6);
+        }
+        assert.deepEqual(problems, [], 'A number shown with more digits than the setting.');
+    });
 
     await new Promise((resolve) => setTimeout(resolve, 1000));
     for (const asked of driver.takeNativeDialogs?.() ?? []) console.log(`  (after the last test, a native ${asked.kind} dialog, "${asked.title}", was answered as cancelled)`);

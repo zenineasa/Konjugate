@@ -200,6 +200,8 @@
     "settings.general.aFirstModelStep": "Ein erstes Modell, Schritt für Schritt",
     "settings.general.about": "Über",
     "settings.general.appearance": "Darstellung",
+    "settings.general.digitsShown": "Angezeigte Stellen",
+    "settings.general.digitsShownHint": "Signifikante Stellen einer Zahl, die nur angezeigt wird; zeigen oder tippen Sie auf eine Zahl, um alle Stellen zu sehen. Felder, Gleichungen und Dateien behalten alle",
     "settings.general.exampleLinks": "Links „Dieses Beispiel öffnen“",
     "settings.general.examplesTutorialsAndWhat": "Beispiele, Tutorials und Neuigkeiten",
     "settings.general.fileTypes": "Dateien, die Konjugate öffnet",

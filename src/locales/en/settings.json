@@ -171,6 +171,8 @@
     "settings.general.examplesTutorialsAndWhat": "Examples, tutorials and what is new",
     "settings.general.guidedTour": "Guided tour",
     "settings.general.inThisWindowAs": "In this window, as A− and A+ in the titlebar set it",
+    "settings.general.digitsShown": "Digits shown",
+    "settings.general.digitsShownHint": "Significant digits of a number that is only shown; point at or tap a number for every digit. Fields, equations and files keep them all",
     "settings.general.interfaceSize": "Interface size",
     "settings.general.openTheModelAssistant": "Open the model assistant at start",
     "settings.general.openWelcome": "Open",

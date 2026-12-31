@@ -39,7 +39,7 @@ export function initEngineer(given) {
         const to = Number($('#timingUnit').value);
         for (const field of [...timingFields.map((selector) => $(selector)), ...$$('.forecastSpan')]) {
             const value = Number(field.value);
-            if (field.value !== '' && Number.isFinite(value)) field.value = String(Number((value * from / to).toPrecision(12)));
+            if (field.value !== '' && Number.isFinite(value)) field.value = String(Number((value * from / to).toPrecision(12))); // number-display: a field's value
         }
         showTimingUnit(to);
     });
@@ -88,7 +88,7 @@ export function engineerOpened(twin) {
     showAlert(twin, unit);
     showTiming(twin);
     $('#lateMode').value = live.late?.mode ?? 'automatic';
-    $('#lateAmount').value = String(live.late?.seconds > 0 ? Number((live.late.seconds / 60).toPrecision(6)) : 60);
+    $('#lateAmount').value = String(live.late?.seconds > 0 ? Number((live.late.seconds / 60).toPrecision(6)) : 60); // number-display: a field's value
     $('#lateAmountField').hidden = $('#lateMode').value !== 'within';
     $('#members').value = String(live.members);
     $('#inputUncertainty').checked = live.inputUncertainty !== false;
@@ -184,7 +184,7 @@ function renderInputForecasts(twin) {
         choice.append(...forecastChoices.map((value) => new Option(forecastLabels[value], value)));
         choice.value = setting.forecast;
         const fields = Object.keys(spanFields).map((key) => {
-            const field = element('input', { type: 'number', min: '0', step: 'any', className: 'forecastSpan', placeholder: spanPlaceholders()[key], value: setting[key] ? String(Number((setting[key] / factor).toPrecision(12))) : '' });
+            const field = element('input', { type: 'number', min: '0', step: 'any', className: 'forecastSpan', placeholder: spanPlaceholders()[key], value: setting[key] ? String(Number((setting[key] / factor).toPrecision(12))) : '' }); // number-display: a field's value
             field.dataset.input = name;
             field.dataset.key = key;
             field.title = t(`twin.engineer.forecast.${key}Title`);
@@ -300,7 +300,7 @@ function showInputScores(twin, cycle) {
         const projection = cycle?.projections?.[score.dataset.input];
         const parts = [];
         if (projection && projection.choice !== 'hold') parts.push(projection.reason ? t('twin.engineer.forecast.nowBecause', { assumed: labelInSentence(forecastLabels[projection.using]), reason: projection.reason }) : t('twin.engineer.forecast.now', { assumed: labelInSentence(forecastLabels[projection.using]) }));
-        if (scored?.projections) parts.push(scoreSentence(scored, (value) => `${shown(Number(value.toPrecision(3)))}${unit}`));
+        if (scored?.projections) parts.push(scoreSentence(scored, (value) => `${shown(Number(value.toPrecision(3)))}${unit}`)); // number-display: an error measure, to three figures
         else parts.push(t('twin.engineer.forecast.notScored'));
         score.textContent = parts.join(' ');
     }
@@ -315,7 +315,7 @@ function inputsFromForm(twin, factor) {
         const of = (selector) => $(`#inputForecastRows ${selector}[data-input="${CSS.escape(name)}"]`);
         const setting = { forecast: choice.value };
         for (const field of $$('#inputForecastRows .forecastSpan').filter((entry) => entry.dataset.input === name && !entry.hidden && Number(entry.value) > 0)) {
-            setting[field.dataset.key] = Number((Number(field.value) * factor).toPrecision(12));
+            setting[field.dataset.key] = Number((Number(field.value) * factor).toPrecision(12)); // number-display: a setting kept, not shown
         }
         const input = twin.inputs.find((candidate) => twin.run.nameOf(candidate.signal) === name);
         const label = input?.target?.label.replace(/^Shared · /, '') ?? name;
@@ -376,7 +376,7 @@ export function showTiming(twin) {
     const live = twin.run.live;
     const factor = timingUnitOf(live.stride);
     showTimingUnit(factor);
-    for (const [field, key] of [['#timingWindow', 'window'], ['#timingStride', 'stride'], ['#timingHorizon', 'horizon'], ['#timingTrend', 'trendSpan']]) $(field).value = String(Number((live[key] / factor).toPrecision(12)));
+    for (const [field, key] of [['#timingWindow', 'window'], ['#timingStride', 'stride'], ['#timingHorizon', 'horizon'], ['#timingTrend', 'trendSpan']]) $(field).value = String(Number((live[key] / factor).toPrecision(12))); // number-display: a field's value
     $('#timingStep').value = String(live.timeStep);
     timingNote(twin, live);
 }
@@ -424,10 +424,10 @@ function renderTunable(twin) {
         }
         const step = (parameter.maximum - parameter.minimum) / 200;
         const range = element('input', { type: 'range', min: String(parameter.minimum), max: String(parameter.maximum), step: String(step), value: String(parameter.value) });
-        const number = element('input', { type: 'number', min: String(parameter.minimum), max: String(parameter.maximum), step: 'any', value: String(Number(parameter.value.toPrecision(6))) });
+        const number = element('input', { type: 'number', min: String(parameter.minimum), max: String(parameter.maximum), step: 'any', value: String(Number(parameter.value.toPrecision(6))) }); // number-display: a field's value
         range.setAttribute('aria-label', t('twin.engineer.rangeLabel', { name: parameter.name, minimum: parameter.minimum, maximum: parameter.maximum }));
         number.setAttribute('aria-label', t('twin.engineer.valueLabel', { name: parameter.name }));
-        range.addEventListener('input', () => { number.value = String(Number(Number(range.value).toPrecision(6))); });
+        range.addEventListener('input', () => { number.value = String(Number(Number(range.value).toPrecision(6))); }); // number-display: a field's value
         const set = (value) => setParameter(parameter, value, [range, number]);
         range.addEventListener('change', () => set(Number(range.value)));
         number.addEventListener('change', () => set(Number(number.value)));
@@ -457,7 +457,7 @@ async function setParameter(parameter, value, fields) {
         return;
     }
     parameter.value = value;
-    for (const field of fields) field.value = String(field.type === 'number' ? Number(value.toPrecision(6)) : value);
+    for (const field of fields) field.value = String(field.type === 'number' ? Number(value.toPrecision(6)) : value); // number-display: a field's value
     const kept = await keepInModel(twin, [{ parameterId: parameter.parameterId, value }]);
     // Said at the one time the strips mark it: where the twin's record starts with it.
     const takesEffect = Number.isFinite(applied?.takesEffect) ? applied.takesEffect : at.now;
@@ -560,7 +560,7 @@ function showAlert(twin, unit) {
         : t('twin.engineer.alertLabelOne', { rate: `${unit ? `${unit} ` : ''}${per.word}` });
     $('#alertHint').textContent = t('twin.engineer.alertHint', { span: spanText(twin.run.live.trendSpan ?? 3600) });
     const rate = twin.run.live.alertRate;
-    $('#alertAmount').value = rate > 0 ? String(Number((rate * per.seconds / 3600).toPrecision(2))) : '';
+    $('#alertAmount').value = rate > 0 ? String(Number((rate * per.seconds / 3600).toPrecision(2))) : ''; // number-display: a field's value
 }
 
 async function setAlert() {
@@ -673,7 +673,7 @@ function liveFromForm(twin) {
     // In seconds, rounded off the unit's conversion (0.1 min is 6 s, not 6.000000000000001).
     const span = (selector, fallback) => {
         const value = Number($(selector).value);
-        return value > 0 ? Number((value * factor).toPrecision(12)) : fallback;
+        return value > 0 ? Number((value * factor).toPrecision(12)) : fallback; // number-display: a setting kept, not shown
     };
     return {
         ...twin.run.live,

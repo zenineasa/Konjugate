@@ -5,6 +5,7 @@
 // these, and a unit test reads them.
 
 import { t } from '../i18n.mjs';
+import { formatStateNumber } from '../renderer/valueFormat.mjs';
 
 // The language is set before this module loads (startLanguage.mjs), so these are in it.
 const checkLabels = Object.fromEntries(['ports', 'outputs', 'purity', 'memory', 'jacobian'].map((name) => [name, t(`codeEditor.check.${name}`)]));
@@ -76,7 +77,7 @@ export function formatCell(value) {
     if (typeof value === 'boolean') return value ? 'true' : 'false';
     const number = Number(value);
     if (!Number.isFinite(number)) return String(value);
-    return String(Number(number.toPrecision(6)));
+    return formatStateNumber(number);
 }
 
 // The table as tab-separated text, every number at full precision.

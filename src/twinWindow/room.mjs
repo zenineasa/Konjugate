@@ -6,7 +6,8 @@
 // the twin has made. "Try something" opens a sandbox from now, which never changes the twin, and keeps what was tried as a draft
 // scenario. A change to the model in the project window is offered to the engineer to apply.
 
-import { $, $$, ago, cleanError, clock, dataClock, dataTime, element, formatSpan, labelInSentence, plotLayout, rateUnit, readable, shown, spanText, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
+import { $, $$, ago, cleanError, clock, dataClock, dataTime, element, exactNumberText, formatSpan, labelInSentence, plotLayout, rateUnit, readable, shown, spanText, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
+import { formatStateNumber } from '../renderer/valueFormat.mjs';
 import { engineerCycle, engineerOpened, engineerTabChanged, engineerWaits, showEngineer, showTiming, engineerOn } from './engineer.mjs';
 import { liveRange } from '../inputBindings.mjs';
 import { forecastLabels } from '../inputForecast.mjs';
@@ -25,8 +26,9 @@ const keptReadings = 4000;
 const olderPoints = 2000; // drawn of what is read from the record, for a signal
 // How much of a forecast an input handed to the model may be held at its limits before the room stops calling the twin in step.
 const heldShare = 0.25;
-// A jump or a tolerance to two figures: a difference read at a glance.
-const brief = (value) => (Number.isFinite(value) ? Number(value.toPrecision(2)).toString() : '—');
+// A jump or a tolerance to two figures, whatever the Digits shown setting: a difference read at a glance, as an uncertainty is written
+// (docs/proposals/numberDisplay.md, decision 6).
+const brief = (value) => (Number.isFinite(value) ? formatStateNumber(value, 2) : '—');
 let host = null;
 let twin = null;
 // The controls a person steers the sandbox with (docs/proposals/humanInputBinding.md): this window reads its own devices, since a
@@ -1087,7 +1089,7 @@ function drawInferred(cycle) {
             ? { word: t(step.change < 0 ? 'twin.room.dropped' : 'twin.room.rose', { ago: ago(raw.at(-1)[0] - step.time, span) }), kind: step.change < 0 ? 'falling' : 'rising', said: t('twin.room.stepFromTo', { from: `${readable(shownAs.at(step.from))}${stepUnit}`, to: `${readable(shownAs.at(step.to))}${stepUnit}` }) }
             : trendOf(shownHistory, 3 * span);
         const units = shownAs.unit ? ` ${shownAs.unit}` : '';
-        const number = element('div', { className: 'number', textContent: `${readable(latest)}${units}` });
+        const number = element('div', { className: 'number', textContent: `${readable(latest)}${units}`, title: Number.isFinite(latest) ? `${exactNumberText(latest)}${units}` : '' });
         if (Number.isFinite(spread) && spread > 0) number.append(element('small', { textContent: ` ±${brief(spread)}` }));
         made.replaceChildren(
             element('div', {}, element('strong', {}, swatch(target), name, key.startsWith('s') ? showInModelButton({ stateId: Number(key.slice(1)) }) : null, key.startsWith('s') ? stripButton(Number(key.slice(1))) : null), element('small', { textContent: kind })),
@@ -1620,10 +1622,10 @@ function cycleEvents(cycle, stats) {
         const tile = twin.tiles.find((candidate) => candidate.signal === runaway.signal);
         const shownAs = displayOf(tile?.target?.unit);
         const unit = shownAs.unit ? ` ${shownAs.unit}` : '';
-        const value = Number.isFinite(runaway.value) ? `${Number(shownAs.at(runaway.value).toPrecision(3))}${unit}` : t('twin.room.notANumber');
+        const value = Number.isFinite(runaway.value) ? `${readable(shownAs.at(runaway.value))}${unit}` : t('twin.room.notANumber');
         const own = twin.outline.timeStep;
         const step = Number(twin.settings.timeStep);
-        addEvent('bad', t('twin.room.event.ranAway', { name: tile?.target?.label ?? tile?.name ?? runaway.signal, value, reading: `${Number(shownAs.at(runaway.reading).toPrecision(3))}${unit}` }),
+        addEvent('bad', t('twin.room.event.ranAway', { name: tile?.target?.label ?? tile?.name ?? runaway.signal, value, reading: `${readable(shownAs.at(runaway.reading))}${unit}` }),
             own && step > own * (1 + 1e-9)
                 ? t('twin.room.event.stepLonger', { step: formatSpan(step), own: formatSpan(own) })
                 : t('twin.room.event.stepTooLong', { step: formatSpan(step) }), cycle.now);
@@ -1785,7 +1787,7 @@ export function handleEvent(update) {
             : held.length ? t('twin.room.drift.held', { name: heldName(held[0]), others: String(held.length > 1) }) : narrow.length ? t('twin.room.drift.narrow') : t('twin.room.drift.inStep');
         const worst = twin.tiles.find((tile) => tile.signal === cycle.trend?.signal);
         $('#healthDrift').title = alarm || leaningNow ? t('twin.room.drift.who', { name: worst?.target?.label ?? cycle.trend?.signal, others: String(twin.tiles.filter((tile) => driftOf(trendOfSignal(cycle, tile.signal)) !== 'good').length > 1) })
-            : held.length ? held.map((entry) => t('twin.room.drift.heldTitle', { name: heldName(entry), furthest: Number(entry.held.furthest.toPrecision(4)), minimum: entry.held.limits.minimum, maximum: entry.held.limits.maximum, share: Math.round(100 * entry.held.share) / 100 })).join(' ')
+            : held.length ? held.map((entry) => t('twin.room.drift.heldTitle', { name: heldName(entry), furthest: readable(entry.held.furthest), minimum: readable(entry.held.limits.minimum), maximum: readable(entry.held.limits.maximum), share: Math.round(100 * entry.held.share) / 100 })).join(' ')
             : narrow.length ? t('twin.room.drift.narrowTitle', { names: narrow.map((tile) => tile.target?.label ?? tile.signal).join(listSeparator()) })
             : t('twin.room.drift.allInStep');
         cycleEvents(cycle, stats);
@@ -1971,7 +1973,7 @@ async function runSandbox() {
         const result = await host.api.liveTwin.sandboxRunFor(seconds);
         takeSandboxResult(sandbox, result);
         $('#sandboxStatus').className = 'status good';
-        $('#sandboxStatus').textContent = result.tried.length ? t('twin.room.sandbox.ranWith', { time: dataClock(result.time), tried: result.tried.map((step) => `${inputName(step.signal)} ${Number(Number(step.value).toPrecision(4))}${inputUnit(step.signal)}`).join(listSeparator()) }) : t('twin.room.sandbox.ranUnchanged', { time: dataClock(result.time) });
+        $('#sandboxStatus').textContent = result.tried.length ? t('twin.room.sandbox.ranWith', { time: dataClock(result.time), tried: result.tried.map((step) => `${inputName(step.signal)} ${readable(Number(step.value))}${inputUnit(step.signal)}`).join(listSeparator()) }) : t('twin.room.sandbox.ranUnchanged', { time: dataClock(result.time) });
         renderView();
     } catch (error) {
         $('#sandboxStatus').className = 'status warning';

@@ -328,10 +328,15 @@ export function formatNumber(value, options = {}) {
 }
 
 // A number with every digit it has, as JavaScript writes it ("1.5e-7", "-273.15"), with the language's decimal separator ("-273,15"
-// in German): for a value a person set, which rounding would change.
+// in German): for a field, where a person edits the value and rounding would change it. A value only shown goes through
+// displayNumber (src/renderer/valueFormat.mjs, docs/proposals/numberDisplay.md).
 export function formatExactNumber(value) {
-    const decimal = new Intl.NumberFormat(intlLocale()).formatToParts(1.5).find((part) => part.type === 'decimal')?.value ?? '.';
-    return String(value).replace('.', decimal);
+    return String(value).replace('.', decimalSeparator());
+}
+
+// The current language's decimal separator: "." in English, "," in German.
+export function decimalSeparator() {
+    return new Intl.NumberFormat(intlLocale()).formatToParts(1.5).find((part) => part.type === 'decimal')?.value ?? '.';
 }
 
 // A date and time, a date, or a time shown to the person, in the current language's way. With no options, as

@@ -200,6 +200,8 @@
     "settings.general.aFirstModelStep": "단계별로 만드는 첫 모델",
     "settings.general.about": "정보",
     "settings.general.appearance": "모양",
+    "settings.general.digitsShown": "표시 자릿수",
+    "settings.general.digitsShownHint": "표시만 하는 숫자의 유효 자릿수입니다. 숫자를 가리키거나 탭하면 모든 자릿수가 보입니다. 필드, 방정식, 파일은 모든 자릿수를 유지합니다",
     "settings.general.exampleLinks": "\"이 예제 열기\" 링크",
     "settings.general.examplesTutorialsAndWhat": "예제, 튜토리얼, 새로운 기능",
     "settings.general.fileTypes": "Konjugate가 여는 파일",

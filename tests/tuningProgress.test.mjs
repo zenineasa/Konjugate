@@ -28,7 +28,8 @@ test('durations read at the size they are', () => {
     assert.equal(formatDuration(160), '2 min 40 s');
     assert.equal(formatDuration(3900), '1 h 05 min');
     assert.equal(formatDuration(NaN), '—');
-    assert.equal(formatLoss(0.123456), '0.1235');
+    // A loss is written as every shown number is (docs/proposals/numberDisplay.md): the Digits shown setting's digits, 6 by default.
+    assert.equal(formatLoss(0.123456789), '0.123457');
     assert.equal(formatLoss(NaN), '—');
 });
 

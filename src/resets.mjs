@@ -12,7 +12,8 @@
 // This module reads what is typed into a reset's two fields, says its line in words, and keeps `requires`; it has no DOM.
 
 import { bindingsRead, reconcileEquationBindings, timeBinding, validateEquationLatex } from './equationModel.mjs';
-import { formatNumber, t } from './i18n.mjs';
+import { t } from './i18n.mjs';
+import { formatStateNumber } from './renderer/valueFormat.mjs';
 
 export const resetsRequirement = 'resets';
 // A file whose reset conditions hold a crossing (x ↗ 1, h ↘ 0, θ ↕ 0) lists it too (docs/proposals/resetAtEvent.md, Addendum: crossing
@@ -222,7 +223,7 @@ function numberText(value) {
     const number = Number(value);
     // π and its simple multiples as π, as they were typed.
     for (const [multiple, text] of [[1, 'π'], [2, '2π'], [0.5, 'π/2']]) if (Math.abs(number - multiple * Math.PI) <= 1e-12 * Math.PI) return text;
-    return formatNumber(number, { maximumSignificantDigits: 6 });
+    return formatStateNumber(number);
 }
 
 // An expression written out in plain text with `name(symbol)` for each name: −e·Velocity, Height < 0 ∧ Velocity > 1.
@@ -254,7 +255,7 @@ export function formulaText(expression, name) {
         else if (relation[operator]) text = operands.map((operand) => write(operand, 5)).join(` ${relation[operator]} `);
         // An = or ≠ with a tolerance of its own (docs/proposals/equalityTolerance.md): a = b (±10⁻⁹).
         else if (operator === 'EqualWithin' || operator === 'NotEqualWithin') {
-            text = `${write(operands[0], 5)} ${operator === 'EqualWithin' ? '=' : '≠'} ${write(operands[1], 5)} (±${formatNumber(Number(operands[2]), { maximumSignificantDigits: 6 })})`;
+            text = `${write(operands[0], 5)} ${operator === 'EqualWithin' ? '=' : '≠'} ${write(operands[1], 5)} (±${formatStateNumber(Number(operands[2]))})`;
         }
         else if (operator === 'And') text = operands.map((operand) => write(operand, 2)).join(' ∧ ');
         else if (operator === 'Or') text = operands.map((operand) => write(operand, 1)).join(' ∨ ');

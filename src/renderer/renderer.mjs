@@ -113,7 +113,7 @@ import { programCheckInputs } from '../programConversion.mjs';
 import { describeAssistantProgress } from '../assistantProgress.mjs';
 import { targetTimeIsReachable, validateRunConfigurationValues } from './runConfigurationValidation.mjs';
 import { describeOutdated, heldBackSentence, heldBackText, incompatibleText, installedTypeLabels, outdatedCountsByType, outdatedEntries, summarizeUpdateAll, updatePlan } from './extensionUpdates.mjs';
-import { shownUnit, stateValueText } from './valueFormat.mjs';
+import { digitsShown, displayNumber, formatStateNumber, installShownNumbers, plotSeparators, onDigitsShownChange, sentenceWithNumbersHtml, setDigitsShown, shownNumberElement, shownNumberHtml, shownUnit, stateValueText } from './valueFormat.mjs';
 import { fitNumberText, FittedVersionDialog } from './fittedVersionDialog.mjs';
 import { documentHasFittedVersions, fittedChanged, fittedFingerprint, fittedOutOfDate, modelUsesFittedParts, withFittedUse, withFittedWhereCannotRun } from '../fittedParts.mjs';
 import { fittedForExport } from '../fittedLowering.mjs';
@@ -4294,11 +4294,12 @@ function ownParts(definition, state, equations) {
 }
 
 // The line a state reads as, closed: its name, symbol, start value and unit.
-function stateSummaryText(state) {
+// As markup: its start is a shown number, every digit on demand (docs/proposals/numberDisplay.md).
+function stateSummaryHtml(state) {
     // A Rate state marked starts near reads so (stage 7): its start is where the run begins looking, moved onto the conditions when needed. In a
     // model with nothing found at every instant the mark is not offered, and saving drops it (markAlgebraicStates), so it is not said.
-    return t(state.kind === 'algebraic' ? 'cards.node.state.summaryAlgebraic' : state.kind === 'found' ? 'cards.node.state.summaryFound'
-        : state.initialValueFixed === false && (state.kind ?? 'rate') === 'rate' && modelHasAlgebraicStates() ? 'cards.node.state.summaryNear' : 'cards.node.state.summary', { symbol: state.symbol, start: `${formatNumber(state.initialValue ?? 0)}${shownUnit(state.unit) ? ` ${shownUnit(state.unit)}` : ''}` });
+    return sentenceWithNumbersHtml(state.kind === 'algebraic' ? 'cards.node.state.summaryAlgebraic' : state.kind === 'found' ? 'cards.node.state.summaryFound'
+        : state.initialValueFixed === false && (state.kind ?? 'rate') === 'rate' && modelHasAlgebraicStates() ? 'cards.node.state.summaryNear' : 'cards.node.state.summary', { symbol: state.symbol }, { start: { value: state.initialValue ?? 0, unit: state.unit } });
 }
 const formatNumber = (value) => (Number.isFinite(Number(value)) ? formatExactNumber(Number(value)) : String(value));
 
@@ -4681,7 +4682,7 @@ function renderStateLine(node, state, index, equations, names) {
     summary.className = 'stateSummary';
     summary.dataset.navigation = '';
     summary.setAttribute('aria-expanded', String(openStateFields.has(key)));
-    summary.innerHTML = `<span class="stateChevron" aria-hidden="true">▸</span> <strong>${escapeHtml(state.label || state.symbol)}</strong> <span>· ${escapeHtml(stateSummaryText(state))}</span>`;
+    summary.innerHTML = `<span class="stateChevron" aria-hidden="true">▸</span> <strong>${escapeHtml(state.label || state.symbol)}</strong> <span>· ${stateSummaryHtml(state)}</span>`;
     const behind = equations.late?.behind.get(Number(state.id));
     if (behind) {
         const mark = document.createElement('span');
@@ -6048,7 +6049,7 @@ function renderFoldedLine(node, states, startIndex, equations, names) {
     line.dataset.navigation = '';
     line.setAttribute('aria-expanded', String(isOpen()));
     const first = states[0];
-    line.innerHTML = `<span class="stateChevron" aria-hidden="true">▸</span> <strong>${escapeHtml(foldedName(states.map((state) => state.label || state.symbol)))}</strong> <span>${escapeHtml(t('cards.node.foldedStay', { count: states.length, value: `${formatNumber(first.initialValue ?? 0)}${first.unit ? ` ${first.unit}` : ''}` }))}</span>`;
+    line.innerHTML = `<span class="stateChevron" aria-hidden="true">▸</span> <strong>${escapeHtml(foldedName(states.map((state) => state.label || state.symbol)))}</strong> <span>${sentenceWithNumbersHtml('cards.node.foldedStay', { count: states.length }, { value: { value: first.initialValue ?? 0, unit: first.unit } })}</span>`;
     const inner = document.createElement('div');
     inner.className = 'stateFoldStates';
     inner.hidden = !isOpen();
@@ -6364,7 +6365,7 @@ function renderNodeEditorModel(node) {
     $('#nodeVerletCouplingNote').hidden = definition.integration !== 'verlet';
     $('#nodeSemiImplicitHint').hidden = definition.integration === 'verlet';
     const configuration = model.runConfigurations.find((item) => item.id === model.activeRunConfigurationId);
-    $('#nodeEffectiveTimeStep').textContent = `${(configuration.globalTimeStep / definition.substepsPerGlobalStep).toPrecision(6)} s`;
+    $('#nodeEffectiveTimeStep').replaceChildren(shownNumberElement(configuration.globalTimeStep / definition.substepsPerGlobalStep, 's'));
     const wholeModelMethod = methodOf(configuration) !== 'nodeByNode' ? integrationMethod(methodOf(configuration)) : null;
     $('#nodeMethodNote').hidden = !wholeModelMethod;
     if (wholeModelMethod) $('#nodeMethodName').textContent = methodName(wholeModelMethod.id);
@@ -6434,7 +6435,7 @@ function fmuPortsFor(implementation) {
     return ports && !ports.error ? ports : null;
 }
 function fmuValueText(value, unit) {
-    return `${Number.isFinite(value) ? Number(value.toPrecision(12)) : value}${shownUnit(unit) ? ` ${shownUnit(unit)}` : ''}`;
+    return displayNumber(value, { unit }).text;
 }
 
 // Two asked at once (a node's card drawn again while an FMU is being added) may answer out of order: the latest asked is kept, so an
@@ -10833,7 +10834,7 @@ async function useSemiImplicit(nodeId) {
 }
 
 function formatResultTime(time) {
-    return `${localizedNumber(Number(time), { maximumSignificantDigits: 6 })} s`;
+    return displayNumber(time, { unit: 's' }).text;
 }
 
 function updateResultExtent() {
@@ -10949,11 +10950,7 @@ function selectSuggestedPlaybackRate() {
 
 // Each recorded part shown (a chip, a node's own part) given its value at the timeline's sample while results are open: the sum
 // of the parts it names. A result made before parts were recorded, or a part not recorded (a program), shows none.
-const formatPartValue = (value) => {
-    if (value === 0) return '0';
-    const magnitude = Math.abs(value);
-    return magnitude >= 1e5 || magnitude < 1e-3 ? value.toExponential(3) : String(Number(value.toPrecision(4)));
-};
+
 function showPartValues(root = document) {
     const values = activeResult ? samplePartValues(activeResult, currentDisplayedSample()) : new Map();
     const omittedArrays = new Set((activeResult?.omittedArrayParts ?? []).map((entry) => Number(entry.id)));
@@ -10971,8 +10968,8 @@ function showPartValues(root = document) {
         if (!badge) return;
         badge.hidden = !known && !omitted;
         badge.classList.toggle('omitted', omitted);
-        badge.textContent = known ? `= ${formatPartValue(total)}` : omitted ? t('results.partNotRecorded') : '';
-        badge.title = known ? t('results.partValueTitle') : omitted ? t('cards.edge.results.arrayOmitted') : '';
+        badge.textContent = known ? `= ${displayNumber(total).text}` : omitted ? t('results.partNotRecorded') : '';
+        badge.title = known ? `${t('results.partValueTitle')}\n${displayNumber(total).exact}` : omitted ? t('cards.edge.results.arrayOmitted') : '';
     });
 }
 
@@ -11103,7 +11100,7 @@ function registerActiveBranch({ parentBranchUuid = null, forkTime = null } = {})
         jobId: activeEngineJobId,
         result: activeResult,
         sampleIndex: activeResult.samples.length - 1,
-        label: parentBranchUuid ? `Fork at ${Number(Number(forkTime).toPrecision(6))} s` : 'Baseline', // i18n-ignore: kept in English with the run, said in the reader's language by branchLabel()
+        label: parentBranchUuid ? `Fork at ${Number(Number(forkTime).toPrecision(6))} s` : 'Baseline', // i18n-ignore: kept in English with the run, said in the reader's language by branchLabel(); number-display: a branch's name, kept with the run
         color: branchColors[branches.size % branchColors.length]
     });
     renderBranchSwitcher();
@@ -11383,7 +11380,7 @@ function renderExecutionSummary() {
                 return node && state ? `${node.name}.${state.name}` : t('results.execution.check.state', { id: stateId });
             };
             methodLines.push(check.largestDifference > 0
-                ? t('results.execution.check.differ', { checks: check.checks ?? 0, difference: check.largestDifference.toExponential(1), row: stateName(check.rowStateId), column: stateName(check.columnStateId), time: formatResultTime(check.time) })
+                ? t('results.execution.check.differ', { checks: check.checks ?? 0, difference: check.largestDifference.toExponential(1), row: stateName(check.rowStateId), column: stateName(check.columnStateId), time: formatResultTime(check.time) }) // number-display: a difference, written to its order of magnitude
                 : t('results.execution.check.agree', { checks: check.checks ?? 0 }));
         }
     }
@@ -12536,7 +12533,11 @@ function controlHistoryEntries() {
         { axisEnd: Number(activeResult?.targetTime) || 0 });
 }
 
-const shownNumber = (number) => String(Number(Number(number).toPrecision(4)));
+// A waveform's starting amplitude, a tenth of the parameter's range to three figures: a field's starting value.
+const startingAmplitude = (minimum, maximum) => Number(((maximum - minimum) / 10).toPrecision(3)); // number-display: a field's starting value
+const shownNumber = (number) => displayNumber(number).text;
+// The chart's axis is a scale, not values (docs/proposals/numberDisplay.md, decision 5): four digits, whatever the setting.
+const axisNumber = (number) => formatStateNumber(number, 4);
 
 function controlHistoryCard(entry) {
     const { width, height, left, right, top, bottom } = controlHistoryFrame;
@@ -12574,10 +12575,10 @@ function controlHistoryCard(entry) {
             <circle class="controlHistoryNow" cx="${x(times.at(-1)).toFixed(1)}" cy="${y(values.at(-1)).toFixed(1)}" r="2.4"><title>${escapeHtml(`${shownNumber(times.at(-1))} s: ${shownNumber(values.at(-1))}${entry.unit ? ` ${entry.unit}` : ''}`)}</title></circle>
             <line class="controlHistoryCursor" y1="${top}" y2="${height - bottom}" x1="${left}" x2="${left}" hidden></line>
             ${marks}
-            <text class="controlHistoryAxis" x="${left - 3}" y="${y(reached.high) + 3}" text-anchor="end">${shownNumber(reached.high)}</text>
-            ${reached.high > reached.low ? `<text class="controlHistoryAxis" x="${left - 3}" y="${y(reached.low) + 3}" text-anchor="end">${shownNumber(reached.low)}</text>` : ''}
+            <text class="controlHistoryAxis" x="${left - 3}" y="${y(reached.high) + 3}" text-anchor="end">${axisNumber(reached.high)}</text>
+            ${reached.high > reached.low ? `<text class="controlHistoryAxis" x="${left - 3}" y="${y(reached.low) + 3}" text-anchor="end">${axisNumber(reached.low)}</text>` : ''}
             <text class="controlHistoryAxis" x="${left}" y="${height - 1}">0 s</text>
-            <text class="controlHistoryAxis" x="${width - right}" y="${height - 1}" text-anchor="end">${shownNumber(entry.axisEnd)} s</text>
+            <text class="controlHistoryAxis" x="${width - right}" y="${height - 1}" text-anchor="end">${axisNumber(entry.axisEnd)} s</text>
         </svg>
         <p class="controlHistoryCaption">${escapeHtml(t('results.controlHistory.caption', { count: listed.length, low: shownNumber(reached.low), high: `${shownNumber(reached.high)}${entry.unit ? ` ${entry.unit}` : ''}` }))}</p>
         <ul class="controlHistoryChanges">${items}</ul>`;
@@ -12722,7 +12723,7 @@ function buildParameterRow(parameter, ownerLabel, value, onChange, { allowSchedu
             </select>
             <label class="scheduleField" data-duration-field hidden><span>${escapeHtml(t('results.live.duration'))}</span><input type="number" data-schedule-duration min="0" step="any" placeholder="${escapeHtml(t('results.live.duration'))}" aria-label="${escapeHtml(t('results.live.durationFor', { parameter: parameter.name }))}"></label>
             <span class="parameterWaveformFields" hidden>
-                <label class="scheduleField" title="${escapeHtml(t('results.live.amplitudeTitle'))}"><span>${escapeHtml(t('results.live.amplitude'))}${parameter.unit ? ` (${escapeHtml(parameter.unit)})` : ''}</span><input type="number" data-wave="amplitude" min="0" step="any" value="${Number(((maximum - minimum) / 10).toPrecision(3))}" aria-label="${escapeHtml(t('results.live.amplitudeFor', { parameter: parameter.name }))}"></label>
+                <label class="scheduleField" title="${escapeHtml(t('results.live.amplitudeTitle'))}"><span>${escapeHtml(t('results.live.amplitude'))}${parameter.unit ? ` (${escapeHtml(parameter.unit)})` : ''}</span><input type="number" data-wave="amplitude" min="0" step="any" value="${startingAmplitude(minimum, maximum)}" aria-label="${escapeHtml(t('results.live.amplitudeFor', { parameter: parameter.name }))}"></label>
                 <label class="scheduleField" title="${escapeHtml(t('results.live.frequencyTitle'))}"><span>${escapeHtml(t('results.live.frequency'))}</span><input type="number" data-wave="frequency" min="0" step="any" value="1" aria-label="${escapeHtml(t('results.live.frequencyFor', { parameter: parameter.name }))}"></label>
                 <label class="scheduleField" title="${escapeHtml(t('results.live.phaseTitle'))}"><span>${escapeHtml(t('results.live.phase'))}</span><input type="number" data-wave="phaseDegrees" step="any" value="0" aria-label="${escapeHtml(t('results.live.phaseFor', { parameter: parameter.name }))}"></label>
                 <label class="scheduleField" title="${escapeHtml(t('results.live.dutyTitle'))}" hidden><span>${escapeHtml(t('results.live.duty'))}</span><input type="number" data-wave="dutyCycle" min="0" max="0.99" step="0.05" value="0.5" aria-label="${escapeHtml(t('results.live.dutyFor', { parameter: parameter.name }))}"></label>
@@ -12749,7 +12750,7 @@ function buildParameterRow(parameter, ownerLabel, value, onChange, { allowSchedu
             dutyCycle: shape === 'square' ? field('dutyCycle') : 0, seed: shape === 'noise' ? field('seed') : 0 };
     };
     const currentDuration = () => (durationInput.value === '' ? 0 : Number(durationInput.value));
-    const shown = (number) => String(Number(Number(number).toPrecision(4)));
+    const shown = (number) => displayNumber(number).text;
     // What the preview is drawing now: the waveform and centre it was drawn for, and how time and value map onto the plot.
     let view = null;
     let lastTime = null;
@@ -14558,7 +14559,7 @@ function runUntil(configuration = activeRunConfiguration()) {
     const step = Number(configuration?.globalTimeStep) || 0.01;
     const stored = Number(configuration?.targetTime);
     const wanted = projectRunUntil ?? (Number.isFinite(stored) && stored > 0 ? stored : 1);
-    return targetTimeIsReachable(wanted, 0, step) ? wanted : Number((100 * step).toPrecision(12));
+    return targetTimeIsReachable(wanted, 0, step) ? wanted : Number((100 * step).toPrecision(12)); // number-display: a run's target time, not shown
 }
 
 // The numerics and execution fields of the Run dialog. A fresh run starts from, and saves to, the model's
@@ -15685,6 +15686,32 @@ window.appUpdate?.status().then(refreshUpdateSetting).catch(() => {});
 window.appUpdate?.onChange(refreshUpdateSetting);
 // Settings › General › Language (docs/proposals/i18n.md): the picker.
 $('#settingsLanguageControl').append(createLanguagePicker(document, { id: 'settingsLanguage' }).element);
+// Settings › General › Appearance › Digits shown (docs/proposals/numberDisplay.md): how many significant digits a number that is only
+// shown has, in every window; a change in another window arrives through the storage event.
+installShownNumbers(document);
+$('#settingsDigitsShown').value = String(digitsShown());
+$('#settingsDigitsShown').addEventListener('change', (event) => setDigitsShown(event.currentTarget.value));
+onDigitsShownChange((digits) => {
+    $('#settingsDigitsShown').value = String(digits);
+    refreshShownNumbers();
+});
+// Everything on screen that shows a number written as the setting has it, written again.
+function refreshShownNumbers() {
+    if (activeResult?.samples.length) {
+        projectResultSampleValue(activeResult.samples[Math.max(0, Math.min(activeResultSampleIndex, activeResult.samples.length - 1))]);
+        updateResultExtent();
+    } else {
+        model.nodes.forEach((node) => node.states.forEach((state) => updateDisplayedState(state.id, state.initialValue)));
+    }
+    // A card being typed in (the setting changed in another window) is left as it is, so nothing typed is lost; it takes the digits
+    // the next time it is drawn.
+    const typingIn = (card) => card.contains(document.activeElement) && document.activeElement.matches('input, textarea, select, math-field, [contenteditable="true"]');
+    if (selectedNode && !$('#nodeEditor').classList.contains('hidden') && !typingIn($('#nodeEditor'))) renderNodeEditorFields(selectedNode);
+    if (selectedRelationship && !$('#edgeEditor').classList.contains('hidden') && !typingIn($('#edgeEditor'))) renderEdgeEditor(selectedRelationship);
+    if (!$('#parametersPanel')?.hidden) refreshParametersPanel();
+    if (activeResult && nodeResultsShown()) refreshNodeResultsSoon();
+    if (activeResult && relationshipResultsShown()) renderRelationshipResults(selectedRelationship);
+}
 $('#settingsAssistantOnLaunch').addEventListener('change', () => {
     window.assistantLaunch?.set($('#settingsAssistantOnLaunch').checked).catch(() => {});
 });
@@ -15956,7 +15983,7 @@ function controllerParametersInModel() {
     return [...new Map(parameterOwnersInModel().filter(({ parameter }) => parameter.mode === 'live').map(({ parameter }) => [parameter.symbol, parameter])).values()];
 }
 const bindingDrivesHere = (entry, symbol, modelName = filenameStem(currentProjectFilename)) => entry.parameter.symbol === symbol && (entry.model === null || entry.model === modelName);
-const controllerNumber = (value) => String(Number(Number(value).toPrecision(4))).replace('-', '−');
+const controllerNumber = (value) => displayNumber(value).text.replace('-', '−');
 const showControllerStatus = (text) => {
     $('#controllerBindStatus').textContent = text;
     $('#controllerBindStatus').hidden = !text;
@@ -16107,7 +16134,7 @@ function renderControllerSettings() {
     $('#controllerOtherBindings').hidden = !elsewhere.length;
     $('#controllerOtherBindingsTitle').textContent = t('settings.controllers.otherModels', { count: elsewhere.length });
     $('#controllerBindingList').replaceChildren(...elsewhere.map((entry) => controllerBindingRow(entry, { ...context, here: false })));
-    $('#controllerThreshold').value = String(Number((kept.threshold * 100).toPrecision(4)));
+    $('#controllerThreshold').value = String(Number((kept.threshold * 100).toPrecision(4))); // number-display: a field's value
     animateControllerReadings();
 }
 steering.onChanged(renderControllerSettings);
@@ -18426,14 +18453,17 @@ function upperFirst(text) {
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function formatFittedNumber(value) {
+// A coefficient in the LaTeX of a fitted equation, which is committed into the model: six digits and a dot, whatever the Digits
+// shown setting says, so the reader's preference never changes what is saved (docs/proposals/numberDisplay.md, decision 4).
+function latexFittedNumber(value) {
     if (value === 0) return '0';
-    return String(Number(value.toPrecision(6)));
+    return String(Number(value.toPrecision(6))); // number-display: a coefficient written into a saved equation
 }
+const formatFittedNumber = (value) => displayNumber(value).text;
 
 // symbolLatex is null for a bare constant term (the intercept).
 function signedTermLatex(value, symbolLatex) {
-    const magnitude = formatFittedNumber(Math.abs(value));
+    const magnitude = latexFittedNumber(Math.abs(value));
     const term = symbolLatex ? `${magnitude} \\cdot ${symbolLatex}` : magnitude;
     return value < 0 ? `- ${term}` : `+ ${term}`;
 }
@@ -20190,7 +20220,7 @@ async function calibrateOnStretch() {
         $('#replayCalibrateRows').replaceChildren(...result.report.finalParameters.map((entry) => {
             const row = document.createElement('div');
             const before = tunable.find((parameter) => parameter.parameterId === entry.parameterId)?.value;
-            row.textContent = `${label(entry.parameterId)}: ${before} → ${entry.value === null ? t('tuning.notFinite') : Number(entry.value).toPrecision(6)}`;
+            row.textContent = `${label(entry.parameterId)}: ${displayNumber(before).text} → ${entry.value === null ? t('tuning.notFinite') : displayNumber(entry.value).text}`;
             return row;
         }));
         status.className = 'equationDiagnostics valid';
@@ -20371,8 +20401,8 @@ function renderParameterTuningReview() {
         checkbox.dataset.parameterId = String(entry.parameterId);
         const main = document.createElement('span');
         main.className = 'causalInferenceCandidateMain';
-        main.textContent = `${parameter.edgeName ?? parameter.ownerName} · ${parameter.symbol}: ${parameter.value} → `
-            + (isFinite_ ? Number(entry.value).toPrecision(6) : t('tuning.review.diverged'));
+        main.textContent = `${parameter.edgeName ?? parameter.ownerName} · ${parameter.symbol}: ${displayNumber(parameter.value).text} → `
+            + (isFinite_ ? displayNumber(entry.value).text : t('tuning.review.diverged'));
         row.append(checkbox, main);
         container.append(row);
     });
@@ -20488,10 +20518,10 @@ async function drawParameterTuningPlot(run) {
     const log = $('#parameterTuningLogScale').checked && [...attempts.y, ...best.y].every((value) => value > 0);
     const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true };
     await globalThis.Plotly.react(element, [
-        { type: 'scatter', mode: 'markers', name: t('tuning.plot.each'), x: attempts.x, y: attempts.y, marker: { size: 4, color: 'rgba(57,135,229,.55)' }, hovertemplate: `${t('tuning.plot.simulationN', { x: '%{x}' })}<br>${parameterTuningObjectiveWord()} %{y:.4g}<extra></extra>` },
-        { type: 'scatter', mode: 'lines', name: t('tuning.plot.best'), x: best.x, y: best.y, line: { width: 2, color: '#42c9bc', shape: 'hv' }, hovertemplate: `${t('tuning.plot.bestAfter', { x: '%{x}', y: '%{y:.4g}' })}<extra></extra>` }
+        { type: 'scatter', mode: 'markers', name: t('tuning.plot.each'), x: attempts.x, y: attempts.y, marker: { size: 4, color: 'rgba(57,135,229,.55)' }, hovertemplate: `${t('tuning.plot.simulationN', { x: '%{x}' })}<br>${parameterTuningObjectiveWord()} %{y:.${digitsShown()}g}<extra></extra>` },
+        { type: 'scatter', mode: 'lines', name: t('tuning.plot.best'), x: best.x, y: best.y, line: { width: 2, color: '#42c9bc', shape: 'hv' }, hovertemplate: `${t('tuning.plot.bestAfter', { x: '%{x}', y: '%{y:.${digitsShown()}g}' })}<extra></extra>` }
     ], {
-        autosize: true, margin: { l: 48, r: 12, t: 8, b: 32 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        autosize: true, separators: plotSeparators(), margin: { l: 48, r: 12, t: 8, b: 32 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
         font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, showlegend: true, legend: { orientation: 'h', x: 0, y: 1.12, yanchor: 'bottom' },
         xaxis: { ...axis, title: { text: t('tuning.plot.simulation'), standoff: 4 } }, yaxis: { ...axis, type: log ? 'log' : 'linear', title: { text: parameterTuningGoal === 'objective' ? t('tuning.objective') : t('tuning.plot.loss'), standoff: 4 } }
     }, { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
@@ -20525,7 +20555,7 @@ function updateParameterTuningProgress() {
         const name = document.createElement('span');
         name.textContent = parameterTuningParameterLabel(parameterId);
         const value = document.createElement('span');
-        value.textContent = `${Number(run.events[0].parameterValues[index]).toPrecision(5)} → ${Number(summary.bestParameterValues[index]).toPrecision(5)}`;
+        value.textContent = `${displayNumber(run.events[0].parameterValues[index]).text} → ${displayNumber(summary.bestParameterValues[index]).text}`;
         row.append(name, value);
         return row;
     }));
@@ -23279,11 +23309,11 @@ function requireAgentConsent(agent) {
 function agentStateValues(sample) {
     if (!sample) return [];
     const states = new Map(model.nodes.filter((node) => !node.deleted).flatMap((node) => node.states.map((state) => [state.id, { node: node.title, state: state.label, unit: state.unit ?? '' }])));
-    return sample.states.map(({ stateId, value }) => ({ stateId, ...(states.get(stateId) ?? {}), value: Number(Number(value).toPrecision(6)) }));
+    return sample.states.map(({ stateId, value }) => ({ stateId, ...(states.get(stateId) ?? {}), value: Number(Number(value).toPrecision(6)) })); // number-display: data handed to the assistant
 }
 const agentResultInfo = () => (activeResult ? {
-    time: Number(Number(currentDisplayedSample()?.time ?? 0).toPrecision(6)),
-    end: Number(Number(activeResult.samples.at(-1)?.time ?? 0).toPrecision(6)),
+    time: Number(Number(currentDisplayedSample()?.time ?? 0).toPrecision(6)), // number-display: data handed to the assistant
+    end: Number(Number(activeResult.samples.at(-1)?.time ?? 0).toPrecision(6)), // number-display: data handed to the assistant
     running: simulationRunning,
     branch: branches.get(activeBranchUuid)?.label ?? null,
     branches: branches.size
@@ -25269,7 +25299,7 @@ function fittedErrorText(fitted) {
 
 // The ranges a fitted version is right in, and the values it holds, in a line.
 function fittedRangeText(fitted) {
-    const number = (value) => localizedNumber(value, { maximumSignificantDigits: 6 });
+    const number = (value) => displayNumber(value).text;
     const unit = (input) => (shownUnit(input.unit) ? ` ${shownUnit(input.unit)}` : '');
     const varied = (fitted.inputs ?? []).filter((input) => input.minimum !== undefined).map((input) => t('cards.fitted.rangeOf', { input: input.key, minimum: number(input.minimum), maximum: number(input.maximum), unit: unit(input) }));
     const held = (fitted.inputs ?? []).filter((input) => input.value !== undefined).map((input) => t('cards.fitted.heldAt', { input: input.key, value: number(input.value), unit: unit(input) }));
@@ -31633,7 +31663,7 @@ function renderArrayEditor() {
             const count = columns[parameter.symbol].filter((value) => value !== null).length;
             row.append(`${label} `, Object.assign(document.createElement('span'), { className: 'arrayVaries', textContent: t('cards.relationshipArray.varies', { count }) }));
         } else {
-            row.textContent = `${label} = ${formatExactNumber(parameter.value)}${parameter.unit ? ` ${parameter.unit}` : ''}`;
+            row.append(`${label} = `, shownNumberElement(parameter.value, parameter.unit));
         }
         return row;
     }));
@@ -31682,7 +31712,7 @@ function setArrayMemberValue(arrayId, memberId, symbol, text) {
     if (!member) return;
     const name = arrayMemberName(record, member);
     applyDocumentChange((document_) => setArrayMemberParameter(document_, arrayId, memberId, symbol, value),
-        t('cards.relationshipArray.valueSet', { parameter: symbol, member: name, value: formatExactNumber(value) }));
+        t('cards.relationshipArray.valueSet', { parameter: symbol, member: name, value: displayNumber(value).text }));
 }
 
 // The word for a member in the person's language, as "member 8,231 of Pulses" says it: the word before the number (a particle before it,
@@ -31767,11 +31797,13 @@ function renderArrayMembersList({ revealPicked = false } = {}) {
         button.dataset.row = String(row);
         button.style.top = `${at * arrayListRowHeight}px`;
         button.setAttribute('aria-selected', String(row === pickedRow));
-        const own = columns.filter(([, column]) => column[index] !== null && column[index] !== undefined)
-            .map(([symbol, column]) => `${symbol} = ${formatExactNumber(column[index])}`).join(' · ');
+        // A row of the list is a button, so its numbers are shown text with every digit in the row's own tooltip.
+        const owned = columns.filter(([, column]) => column[index] !== null && column[index] !== undefined);
+        const own = owned.map(([symbol, column]) => `${symbol} = ${displayNumber(column[index]).text}`).join(' · ');
+        const ownExact = owned.map(([symbol, column]) => `${symbol} = ${displayNumber(column[index]).exact}`).join(' · ');
         button.append(Object.assign(document.createElement('span'), { className: 'arrayMembersNumber', textContent: `#${localizedNumber(index + 1)}` }),
             Object.assign(document.createElement('span'), { className: 'arrayMembersName', textContent: memberName(record, member, nodeName) }),
-            Object.assign(document.createElement('span'), { className: 'arrayMembersOwn', textContent: own }));
+            Object.assign(document.createElement('span'), { className: 'arrayMembersOwn', textContent: own, title: ownExact }));
         rows.push(button);
     }
     spacer.replaceChildren(...rows);

@@ -5,6 +5,7 @@
 // FittingProgressEvent in protocol/engineProtocol.proto). Pure functions, so they are checked without a window.
 
 import { t } from '../i18n.mjs';
+import { formatStateNumber } from './valueFormat.mjs';
 
 export const noImprovementWindow = 50;
 
@@ -21,9 +22,9 @@ export function formatDuration(seconds) {
     return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`; // i18n-ignore: unit symbols (min, s, h), the same in every language
 }
 
-// A loss to a few significant digits, or "—" when it is not a number.
+// A loss as every shown number is written (docs/proposals/numberDisplay.md), or "—" when it is not a number.
 export function formatLoss(value) {
-    return Number.isFinite(value) ? Number(value.toPrecision(4)).toString() : '—';
+    return Number.isFinite(value) ? formatStateNumber(value) : '—';
 }
 
 // A share as a percentage, with as many figures as it needs to be more than nothing: 12%, 5.2%, 0.029%.
@@ -31,7 +32,7 @@ export function formatShare(fraction) {
     const percent = fraction * 100;
     if (percent >= 10) return `${percent.toFixed(0)}%`;
     if (percent >= 0.1) return `${percent.toFixed(1)}%`;
-    return `${Number(percent.toPrecision(2))}%`;
+    return `${Number(percent.toPrecision(2))}%`; // number-display: a share
 }
 
 // The tolerance a limit is judged to: four significant figures of the limit (340 is judged to ±0.01, 2 to ±0.0001), so that a value

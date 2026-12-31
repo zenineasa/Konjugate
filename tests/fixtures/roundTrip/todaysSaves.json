@@ -73,7 +73,7 @@
         "examples/papers/simplestWalker.kjt": "bf2c0cdb255406ef9c075d088e003d486aba4007b009ae832c6beb2761aeed2f",
         "examples/papers/spikingNeuronGallery.kjt": "20ea355487f5b8f98e9b2947f41bf5427b2c0a5a01ca852ebcbe55842a1c9b49",
         "examples/papers/spikingNeuronNetwork.kjt": "82055367c0b9bb3d0a4674776a17d0f129bea7c76d2a67fa20b13d3dc8ce99a2",
-        "examples/papers/ventilatedRoomHeating.kjt": "d707738d65233c282e8d066eb8ef0f5dba2ebfdda13ca6029ce766c473b658dd",
+        "examples/papers/ventilatedRoomHeating.kjt": "daeca80ae75c87498658917add3490523495df2c98ddafbea1c36388dde02a13",
         "examples/pidController/HeatedRoom.kjt": "be8f4e9b6ea72e663fe9a0b02b6de849652de5c41f9a5a0b33b61c86fb8f3930",
         "examples/pidController/HeatedRoomPid.kjt": "1bcfbd909106ebf4ac527805d42bc77ffe77e6b3f31599376dda0b52b75d2904",
         "examples/positionControlledJoint.kjt": "227d6a9c25e43261eff9ee835cbb256a1e7b00d91de32969dc5abd3096d7d114",

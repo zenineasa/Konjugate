@@ -357,7 +357,10 @@ async function twoIdentifiers() {
         const expected = xOf(shippedNode, await runNode(shippedNode));
         xOf(coSimulation, csSamples).forEach((value, index) => {
             compared += 1;
-            assert.ok(Object.is(value, expected[index]), `${what} in Co-Simulation: x at sample ${index} is ${value}, the shipped binary's ${expected[index]}.`);
+            // Bit for bit where the build and the shipped binary are both clang on Apple Silicon; elsewhere a compiler may round a
+            // multiply-add once where the shipped binary rounded twice, as for the Reference FMUs above.
+            const same = appleSilicon ? Object.is(value, expected[index]) : Math.abs(value - expected[index]) <= 1e-12 * Math.max(1, Math.abs(expected[index]));
+            assert.ok(same, `${what} in Co-Simulation: x at sample ${index} is ${value}, the shipped binary's ${expected[index]}.`);
         });
     }
     if (appleSilicon) {
@@ -367,5 +370,5 @@ async function twoIdentifiers() {
             assert.ok(Object.is(value, fmpy.values.x[index]), `${what} in Model Exchange: x at sample ${index} is ${value}, FMPy's Euler ${fmpy.values.x[index]}.`);
         });
     }
-    return `an FMU whose interfaces name different identifiers built for each on demand (one confirmation), each node running its own interface's build${compared ? `, equal to the shipped binary and to FMPy's Euler to the bit (${compared} values)` : ''}`;
+    return `an FMU whose interfaces name different identifiers built for each on demand (one confirmation), each node running its own interface's build${compared ? `, ${appleSilicon ? 'equal to the shipped binary and to FMPy\'s Euler to the bit' : 'within 1e-12 of the shipped binary'} (${compared} values)` : ''}`;
 }

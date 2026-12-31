@@ -36,9 +36,13 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-import fmpy
-from fmpy import read_model_description, simulate_fmu
-from fmpy.validation import validate_fmu
+# FMPy runs an FMU's ARM Linux or Windows binary (binaries/aarch64-linux) only with this, as the other FMU checks' drivers do
+# (tests/engine/fixtures/fmpyPlatforms.py): its FMI 2.0 loader looks only in binaries/linux64, the x86-64 folder. Changes nothing elsewhere.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import fmpy  # noqa: E402
+import fmpyPlatforms  # noqa: E402,F401
+from fmpy import read_model_description, simulate_fmu  # noqa: E402
+from fmpy.validation import validate_fmu  # noqa: E402
 
 job = json.load(open(sys.argv[1]))
 fmu = job['fmu']
@@ -195,8 +199,12 @@ for task in job['tasks']:
         outputs = [variable.name for variable in description.modelVariables if variable.causality == 'output']
         options = {'relative_tolerance': task['tolerance']} if task.get('tolerance') else {}
         start = task.get('start', 0.0)
-        result = simulate_fmu(str(directory), fmi_type=task.get('fmiType', 'ModelExchange'), solver=task['solver'], step_size=task['step'], start_time=start, stop_time=task['stop'],
-                              output_interval=task['interval'], output=outputs, record_events=True, **options)
+        fmi_type = task.get('fmiType', 'ModelExchange')
+        # FMPy 0.3.32's Model Exchange loop steps its Euler once per output interval, whatever step_size says (0.3.21 took step_size):
+        # Euler is asked for outputs every step, so it steps at "step" in both, and only the samples on the task's interval are kept below.
+        euler_steps = fmi_type == 'ModelExchange' and task['solver'] == 'Euler'
+        result = simulate_fmu(str(directory), fmi_type=fmi_type, solver=task['solver'], step_size=task['step'], start_time=start, stop_time=task['stop'],
+                              output_interval=task['step'] if euler_steps else task['interval'], output=outputs, record_events=True, **options)
         times = [float(time) for time in result['time']]
         events = sorted({times[index] for index in range(1, len(times)) if times[index] == times[index - 1]})
         interval = task['interval']

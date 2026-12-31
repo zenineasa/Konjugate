@@ -18449,7 +18449,9 @@ class Heater(Node):
         // The Run button's tooltip says the same, never the engine's raw English.
         await waitFor(window, `document.querySelector('#runButton').title === ${pageLiteral(said)}`, 'The Run button\'s tooltip does not say why the run stopped.');
         assert.match(await evaluate(window, `document.querySelector('#runFailureLines').textContent`), trPattern('runFailure.nonFinite', {}, { within: true }));
-        assert.equal(await evaluate(window, `document.querySelector('#runFailureOpenNode').hidden`), true, 'No one node is named, so none is offered.');
+        // The failure names the state Reciprocal · X, so its node is the one named and offered (src/runFailure.mjs namedNodeIds).
+        assert.equal(await evaluate(window, `document.querySelector('#runFailureOpenNode').hidden`), false, 'The node of the state named is offered.');
+        assert.equal(await evaluate(window, `document.querySelector('#runFailureOpenNode').dataset.nodeId`), '1');
         assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#runFailurePanel')).display !== 'none' && document.querySelector('#runFailurePanel').getBoundingClientRect().height > 0`), true, 'The panel is on screen.');
         // Fixed (x starts at 1), the project loaded again clears the panel, and the run completes.
         await evaluate(window, `window.__debugProject.load(${pageLiteral(reciprocal(1))}, 'Reciprocal.kjt')`);

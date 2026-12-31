@@ -16456,6 +16456,11 @@ async function loadProjectDocumentNow(document, {
     embeddedBranches = null
 } = {}) {
     await discardResultPlayback();
+    // The last run's ranges and whether it ran fitted belong to the project it ran in: kept by state id, they would otherwise reach
+    // Make a fitted version… in the project opened next, whose ids mean other states.
+    lastRunStateRanges = new Map();
+    lastRunUsedFitted = false;
+    lastRunFittedInstead = [];
     discardAssistantProposal();
     hideAssistantPanel();
     hideRestoredNotice();

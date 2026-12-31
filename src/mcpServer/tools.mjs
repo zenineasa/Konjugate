@@ -303,7 +303,7 @@ const proposalTickMs = 10000;
 
 // `workspace`: from openWorkspace. `engineOptions`: how the engine is found (src/engineAdapter.mjs, resolveEnginePath).
 // `examplesDirectory`: the bundled examples; `schemaPath`: the change format's schema. `openFile(path)`: hands a file to the operating
-// system (tests give their own).
+// system (tests give their own); null where there is no app to open it in (bin/konjugate-mcp.mjs), and open_in_app says so.
 // `appLink`: the way to the app open on this computer (src/mcpServer/appLink.mjs), or null where there is none.
 export function createTools({ workspace, engineOptions, examplesDirectory, schemaPath = new URL('../../schemas/assistantOperations.schema.json', import.meta.url), openFile = openWithSystem, appLink = null }) {
     const models = new Map();
@@ -319,7 +319,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         return found;
     };
     const appRequest = (method, params, options) => {
-        if (!appLink?.available) throw new ToolInputError(appNotOpen);
+        if (!appLink?.available) throw new ToolInputError(appLink?.unavailable ?? appNotOpen);
         return appLink.request(method, params, options);
     };
     // The project open in a window, read again each time: the person may have changed it since.
@@ -624,10 +624,10 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             const valueKinds = new Set(['addState', 'addParameter', 'addSharedParameter', 'updateState', 'updateParameter']);
             const sourced = operations.findIndex((operation) => valueKinds.has(operation?.kind) && operation.source !== undefined);
             if (sourced >= 0) {
-                throw new ToolInputError(`Operation ${sourced + 1} gives its value a source, and a source names one of the documents a project open in Konjugate points to, where the app checks the quote against the document. Leave source out here, and say where the value came from in the summary, or open the model in Konjugate (open_in_app) and point it at the document there.`);
+                throw new ToolInputError(`Operation ${sourced + 1} gives its value a source, and a source names one of the documents a project open in Konjugate points to, where the app checks the quote against the document. Leave source out here, and say where the value came from in the summary${openFile === null ? '' : ', or open the model in Konjugate (open_in_app) and point it at the document there'}.`);
             }
             if (native) {
-                throw new ToolInputError(`${native.kind} is available only for a project open in Konjugate, where the person reads the program or FMU in the proposal and agrees before it runs. Save this model and open it there (open_in_app), then change it by its window ("w1"), or write the behaviour as equations.`);
+                throw new ToolInputError(`${native.kind} is available only for a project open in Konjugate, where the person reads the program or FMU in the proposal and agrees before it runs. ${openFile === null ? 'This copy of the server runs without the app, so write the behaviour as equations.' : 'Save this model and open it there (open_in_app), then change it by its window ("w1"), or write the behaviour as equations.'}`);
             }
             let prepared;
             try {
@@ -961,6 +961,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         },
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
         async handler({ model: id, file, overwrite = false }) {
+            // No app to open it in (bin/konjugate-mcp.mjs): nothing is saved, so the agent is not told it opened.
+            if (openFile === null) throw new ToolInputError(appLink?.unavailable ?? appNotOpen);
             if (isAppModel(id)) throw new ToolInputError('That project is already open in Konjugate. show points at its parts there.');
             const entry = model(id);
             const saved = await save(entry, file ?? entry.file ?? `${id}.kjt`, overwrite);
@@ -979,7 +981,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         inputSchema: { type: 'object', additionalProperties: false, properties: {} },
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         async handler(_args, { signal }) {
-            if (!appLink?.available || !(await appLink.reachable())) return { text: appNotOpen, structured: { open: false, projects: [] } };
+            if (!appLink?.available || !(await appLink.reachable())) return { text: appLink?.unavailable ?? appNotOpen, structured: { open: false, projects: [] } };
             const { projects } = await appLink.request('projects', {}, { signal });
             const line = (project) => `${project.window}: ${project.title === null ? 'a confidential project (describe_model asks the person to show it to you)' : `"${project.title}"${project.file ? ` (${project.file})` : ' (not saved to a file)'}`}${project.focused ? ', in front' : ''}${project.unsaved ? ', with unsaved changes' : ''}${project.result ? `; a run is shown, at ${project.result.time} s of ${project.result.end} s${project.result.running ? ', still running' : ''}` : ''}`;
             return {
@@ -1004,7 +1006,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         },
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         async handler({ model: id, entities = [], time, open_card: open = true }, { signal }) {
-            if (!isAppModel(id)) throw new ToolInputError(appOnly('show'));
+            if (!isAppModel(id)) throw new ToolInputError(openFile === null ? (appLink?.unavailable ?? appNotOpen) : appOnly('show'));
             if (!entities.length && time === undefined) throw new ToolInputError('Give "entities" to point at, a "time" to move the shown run to, or both.');
             const shown = await appRequest('show', { window: id, entities, ...(time !== undefined ? { time } : {}), open }, { signal });
             const at = shown.result ? ` The shown run is at ${shown.result.time} s.` : '';
@@ -1019,7 +1021,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         inputSchema: { type: 'object', additionalProperties: false, required: ['model'], properties: { model: projectArgument } },
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         async handler({ model: id }, { signal }) {
-            if (!isAppModel(id)) throw new ToolInputError(appOnly('get_selection'));
+            if (!isAppModel(id)) throw new ToolInputError(openFile === null ? (appLink?.unavailable ?? appNotOpen) : appOnly('get_selection'));
             const selection = await appRequest('selection', { window: id }, { signal });
             const value = (item) => `${item.node} › ${item.state}: ${withUnit(item.value, item.unit)}`;
             const parts = [
@@ -1049,7 +1051,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
         async handler({ model: id, time, values }, { signal, progress }) {
-            if (!isAppModel(id)) throw new ToolInputError(appOnly('fork_run'));
+            if (!isAppModel(id)) throw new ToolInputError(openFile === null ? (appLink?.unavailable ?? appNotOpen) : appOnly('fork_run'));
             const entry = await appModel(id, { signal });
             const parameters = tuningTargets(entry.document).filter((target) => target.key === 'value');
             const resolved = values.map(({ parameter, value }) => {

@@ -63,6 +63,10 @@ jobs:
             - name: Unit tests
               if: success() || failure()
               run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm test
+            # The MCP server with plain Node and no Electron (bin/konjugate-mcp.mjs), as a hosted container starts it (docs/glama.md).
+            - name: MCP server without the app
+              if: success() || failure()
+              run: npm run test:mcpPlainNode
             # vcpkg keeps a failed port's build logs in its buildtrees, which the job's own log only names: kept here when a job fails.
             - name: Keep vcpkg's build logs
               if: failure()

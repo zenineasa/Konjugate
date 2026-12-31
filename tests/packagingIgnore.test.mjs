@@ -19,6 +19,7 @@ test('Electron Packager excludes build-only top-level directories', async () => 
         'packaging',
         'evals',
         'benchmarks',
+        'bin',
     ];
 
     for (const directory of excluded) {

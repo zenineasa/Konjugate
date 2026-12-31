@@ -12,14 +12,16 @@
         "src/*Worker.mjs",
         "scripts/*.{mjs,js}",
         "tests/**/*.{mjs,cjs}",
-        "evals/**/*.mjs"
+        "evals/**/*.mjs",
+        "bin/*.mjs"
     ],
     "project": [
         "src/**/*.{mjs,cjs,js}",
         "scripts/**/*.{mjs,js}",
         "tests/**/*.{mjs,cjs}",
         "evals/**/*.mjs",
-        "benchmarks/**/*.mjs"
+        "benchmarks/**/*.mjs",
+        "bin/*.mjs"
     ],
     "ignoreExportsUsedInFile": true,
     "ignoreDependencies": [

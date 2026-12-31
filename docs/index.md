@@ -63,6 +63,7 @@ okf_version: "0.2"
 # References & Strategy
 
 * [Engine CLI Contract](engineCli.md) - CLI commands, arguments, exit codes, and headless execution contract
+* [Konjugate's MCP server on Glama](glama.md) - Glama's Admin settings, the build script and a container check for the plain-Node MCP server
 * [Interaction Providers](interactionProviders.md) - Detailed contract for numerical step execution and algebraic terms
 * [Product Strategy](productStrategy.md) - Long-term product roadmap and engineering foundations
 

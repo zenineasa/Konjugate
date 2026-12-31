@@ -32,6 +32,8 @@ const ignoredTopLevelDirectories = new Set([
     // Claude's plugin for Konjugate and its marketplace file, read from the repository by Claude, never by the app.
     'plugins',
     '.claude-plugin',
+    // The MCP server's plain-Node start (bin/konjugate-mcp.mjs), for a computer without the app; the app starts it as `--cli mcp`.
+    'bin',
 ]);
 
 // tests/ is otherwise entirely test-authoring machinery that has no business in a package shipped

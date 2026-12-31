@@ -5946,28 +5946,21 @@ const cliUsage = 'Usage: konjugate --cli run <project.kjt> --target-time <second
 async function runMcpServerCli(args) {
     // A client keeps it running for the whole of a session, so it is not an app in the Dock.
     app.dock?.hide();
-    // Standard output is the protocol's: whatever the app's modules print goes to standard error.
-    console.log = (...values) => process.stderr.write(`${values.join(' ')}\n`);
-    console.info = console.log;
+    // Shared with plain Node's bin/konjugate-mcp.mjs, which starts the same server without the app.
+    const { keepStandardOutputForProtocol, runMcpServer } = await import('./mcpServer/launch.mjs');
+    keepStandardOutputForProtocol();
     providerToolchainStore = createProviderToolchainStore({ directory: join(app.getPath('userData'), 'providers') });
     extensionStateStore = createExtensionStateStore({ directory: join(app.getPath('userData'), 'packages') });
-    try {
-        const { startServer } = await import('./mcpServer/main.mjs');
-        // On Windows, Electron gives its main process an empty stand-in for process.stdin, which ends at once, though the client's pipe
-        // is there: it is read through its descriptor instead (measured with Electron 45.6.0 on Windows 11).
-        const input = process.platform === 'win32' ? createReadStream(null, { fd: 0 }) : process.stdin;
-        await startServer({
-            argv: args, input, applicationPath: app.getAppPath(), engineOptions: await engineOptions(), userData: app.getPath('userData'),
-            openFile: async (path) => {
-                const failure = await shell.openPath(path);
-                if (failure) throw new Error(`The file could not be opened: ${failure}`);
-            }
-        });
-        return 0;
-    } catch (error) {
-        process.stderr.write(`[konjugate-mcp] ${error.message}\n`);
-        return 1;
-    }
+    // On Windows, Electron gives its main process an empty stand-in for process.stdin, which ends at once, though the client's pipe
+    // is there: it is read through its descriptor instead (measured with Electron 45.6.0 on Windows 11).
+    const input = process.platform === 'win32' ? createReadStream(null, { fd: 0 }) : process.stdin;
+    return runMcpServer({
+        argv: args, input, applicationPath: app.getAppPath(), engineOptions: () => engineOptions(), userData: app.getPath('userData'),
+        openFile: async (path) => {
+            const failure = await shell.openPath(path);
+            if (failure) throw new Error(`The file could not be opened: ${failure}`);
+        }
+    });
 }
 
 // Runs entirely inside app.whenReady() (see the branch there) -- never creates a BrowserWindow,

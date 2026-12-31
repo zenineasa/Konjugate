@@ -6652,6 +6652,7 @@ function renderNodeProgram(node) {
 
     const outputs = $('#nodeProgramOutputs');
     outputs.replaceChildren();
+    const outputCount = (implementation.outputs ?? []).length;
     if (!(implementation.outputs ?? []).length) outputs.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.node.noOutputs'))}</p>`;
     (implementation.outputs ?? []).forEach((output, index) => {
         // Written by its key, as the inputs are.
@@ -6667,7 +6668,23 @@ function renderNodeProgram(node) {
         state.dataset.field = 'state';
         state.setAttribute('aria-label', t('cards.node.program.outputStateLabel', { output: output.key }));
         state.add(new Option(t('cards.node.program.choose'), ''));
-        definition.states.forEach((candidate) => state.add(new Option(`this.${candidate.symbol}`, String(candidate.id))));
+        const fillStateChoices = () => {
+            if (state.dataset.filled !== undefined) return;
+            state.dataset.filled = '';
+            const value = state.value;
+            state.length = 1;
+            definition.states.forEach((candidate) => state.add(new Option(`this.${candidate.symbol}`, String(candidate.id))));
+            state.value = value;
+        };
+        // Each list names every state of the node, so a program with many outputs and many states would make rows times states
+        // options (the spiking network's thalamus, 1,000 of each: a million, seconds to open and over a gigabyte): there each list
+        // holds the state chosen until it is first used, and is filled then.
+        if (outputCount * definition.states.length <= outputChoicesAtOnce) fillStateChoices();
+        else {
+            const current = definition.states.find((candidate) => candidate.id === output.stateId);
+            if (current) state.add(new Option(`this.${current.symbol}`, String(current.id)));
+            for (const type of ['pointerdown', 'focus', 'keydown']) state.addEventListener(type, fillStateChoices, { once: true });
+        }
         state.value = output.stateId === null || output.stateId === undefined ? '' : String(output.stateId);
         state.addEventListener('change', () => {
             if (!state.value) return;
@@ -6717,6 +6734,15 @@ function renderNodeProgram(node) {
 // one after another may finish out of order. Each part is written by a drawing newer than the last that wrote it, so an older answer (a
 // list from before an FMU was added, under a choice being made) never replaces a newer one, and a card drawn again and again still shows.
 let nodeProgramFmusDrawing = 0;
+// Above this many options in all, an output's list of states is filled when it is first used (renderNodeProgram).
+const outputChoicesAtOnce = 20000;
+// A node card put away keeps none of its rows: they are drawn again whenever it opens (editorCard('nodeEditor').open renders it), and
+// a large node's stayed in the page long after (the spiking network's thalamus: 6 million DOM nodes, past another project's loading).
+// However the card is hidden; checked again when the change is seen, as a card hidden and opened at once is drawn anew.
+new MutationObserver(() => {
+    if (!$('#nodeEditor').classList.contains('hidden')) return;
+    for (const id of ['nodeEditorStates', 'nodeProgramInputs', 'nodeProgramOutputs']) $(`#${id}`).replaceChildren();
+}).observe($('#nodeEditor'), { attributes: true, attributeFilter: ['class'] });
 const nodeProgramFmusWritten = { list: 0, about: 0 };
 async function renderNodeProgramFmus(node) {
     const drawing = ++nodeProgramFmusDrawing;

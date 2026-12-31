@@ -22728,15 +22728,10 @@ class Heater(Node):
         };
         const setDigits = (digits) => evaluate(window, `(() => { const field = document.querySelector('#settingsDigitsShown'); field.value = '${digits}'; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         const problems = [];
-        const largest = 'papers/spikingNeuronNetwork';
-        assert.ok(manifest.examples.some((example) => example.id === largest), `${largest} is still an example.`);
         try {
             for (const digits of [6, 3]) {
                 await setDigits(digits);
-                // The 3 MB spiking network is read once, last, at 3 digits: the window keeps much of what it took (about 2 GB at its
-                // largest) for a while after another project is loaded, so read twice amid the others it took the window past the
-                // interaction suite's memory limit.
-                for (const { id } of manifest.examples.filter((example) => example.id !== largest)) {
+                for (const { id } of manifest.examples) {
                     // With the memory log on (runInteractionTests.mjs), where the scan is, to read the log against.
                     if (process.env.KONJUGATE_INTERACTION_MEMORY_LOG) console.error(`  [scan] ${digits} digits · ${id}`);
                     await loadExample(id);
@@ -22752,8 +22747,6 @@ class Heater(Node):
                     await readExample(id, problems);
                 }
             }
-            await loadExample(largest);
-            await readExample(largest, problems);
         } finally {
             await setDigits(6);
         }

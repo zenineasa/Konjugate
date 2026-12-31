@@ -53,7 +53,7 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 
 which heats with power $P$ from 08:00 to 18:00 on the first day ($t$ in seconds). Because every piece is local, a model is assembled from reusable components rather than rewritten as a whole, and the same project runs unchanged in the app, in the browser, from the command line or as exported code.
 
-**What it is for.** Lumped-parameter dynamical systems: ordinary differential equations, stiff or not, with values set from other states and switches located as events, from thermal networks, circuits and mechanisms to controllers, populations, grids and markets. Explicit, adaptive, stiff (Rosenbrock), multistep (BDF) and symplectic methods are built in; [Choosing a method](docs/choosingAMethod.md) says which suits what. **What it is not for:** spatial fields (PDEs, finite elements, CFD) and acausal models that need index reduction.
+**What it is for.** Lumped-parameter dynamical systems: ordinary differential equations, stiff or not, and conditions that hold at every instant, such as Kirchhoff's laws or a rigid rod (differential-algebraic, reduced up to index 3), with values set from other states and switches located as events, from thermal networks, circuits and mechanisms to controllers, populations, grids and markets. Explicit, adaptive, stiff (Rosenbrock), multistep (BDF) and symplectic methods are built in; [Choosing a method](docs/choosingAMethod.md) says which suits what. **What it is not for:** spatial fields (PDEs, finite elements, CFD).
 
 ## Accuracy and speed
 
@@ -104,7 +104,7 @@ When you do want a script, export one: standalone C++ or Python with the engine'
 - **Build digital twins.** Connect a running model to live measurements from a data log, an MQTT broker, an OPC UA server or a script, keep it in step with the real system, refit it as it drifts, and forecast ahead. See [Connecting a data source](docs/connectingADataSource.md).
 - **Start from data.** Import a CSV of time series and Konjugate proposes which variables drive which, in what direction and with what equation, for you to review before anything is added. See [Causal inference](docs/causalInference.md).
 - **Describe it in words.** The Model Assistant turns a plain-language request into model changes you can review and undo, with local or hosted models. See [the Model Assistant guide](docs/aiAssistantGuide.md).
-- **Take it elsewhere.** Export standalone C++ or Python, or an FMI 2.0 or 3.0 Co-Simulation FMU, import FMUs, open and export systems of FMUs as SSP 1.0 or 2.0, or run projects headlessly from the command line. See [Code export](docs/codeExport.md).
+- **Take it elsewhere.** Export standalone C++ or Python, or an FMI 2.0 or 3.0 FMU for Co-Simulation or Model Exchange, import FMUs of either kind, open and export systems of FMUs as SSP 1.0 or 2.0, or run projects headlessly from the command line. See [Code export](docs/codeExport.md).
 
 <p align="center">
 <a href="https://www.youtube.com/watch?v=jiL0kP0VQvQ"><img src="assets/ForReadme/youtubeVideoThumbnail.png" alt="Watch the Konjugate introduction video on YouTube" width="560"></a>

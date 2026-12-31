@@ -53,7 +53,7 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 
 이 히터는 첫째 날 08:00부터 18:00까지 출력 $P$로 가열합니다($t$는 초 단위). 모든 조각이 국소적이므로 모델은 통째로 다시 쓰는 대신 재사용 가능한 컴포넌트로 조립되며, 같은 프로젝트가 앱에서, 브라우저에서, 명령줄에서, 내보낸 코드로서 그대로 실행됩니다.
 
-**무엇에 쓰는가.** 집중 파라미터 동적 시스템: 강성(stiff)이든 아니든 상미분 방정식으로, 다른 상태에서 정해지는 값과 이벤트로 위치를 찾는 스위칭을 포함하며, 열 회로망, 전기 회로, 기구부터 제어기, 개체군, 전력망, 시장까지 다룹니다. 명시적, 적응형, 강성(Rosenbrock), 다단계(BDF), 심플렉틱 방법이 내장되어 있으며, 어떤 방법이 어디에 맞는지는 [Choosing a method](docs/choosingAMethod.md)에 있습니다. **무엇에 쓰지 않는가:** 공간적인 장(편미분 방정식, 유한 요소, CFD)과 인덱스 축소가 필요한 비인과적 모델.
+**무엇에 쓰는가.** 집중 파라미터 동적 시스템: 강성(stiff)이든 아니든 상미분 방정식과, 키르히호프 법칙이나 강체 막대처럼 매 순간 성립하는 조건(미분 대수 방정식, 인덱스 3까지 축소)으로, 다른 상태에서 정해지는 값과 이벤트로 위치를 찾는 스위칭을 포함하며, 열 회로망, 전기 회로, 기구부터 제어기, 개체군, 전력망, 시장까지 다룹니다. 명시적, 적응형, 강성(Rosenbrock), 다단계(BDF), 심플렉틱 방법이 내장되어 있으며, 어떤 방법이 어디에 맞는지는 [Choosing a method](docs/choosingAMethod.md)에 있습니다. **무엇에 쓰지 않는가:** 공간적인 장(편미분 방정식, 유한 요소, CFD).
 
 <!-- section: accuracy-and-speed -->
 ## 정확도와 속도
@@ -108,7 +108,7 @@ SciPy나 Julia의 모델은 함수입니다. Konjugate 모델은 실행되는 �
 - **디지털 트윈을 만듭니다.** 실행 중인 모델을 데이터 로그, MQTT 브로커, OPC UA 서버 또는 스크립트의 실시간 측정값에 연결하고, 실제 시스템과 보조를 맞추게 하고, 어긋나면 다시 추정하고, 앞을 예측하세요. [Connecting a data source](docs/connectingADataSource.md)를 참고하세요.
 - **데이터에서 시작합니다.** 시계열 CSV를 가져오면 Konjugate가 어떤 변수가 어떤 변수를, 어느 방향으로, 어떤 방정식으로 움직이는지 제안하고, 무엇이든 추가되기 전에 직접 검토합니다. [Causal inference](docs/causalInference.md)를 참고하세요.
 - **말로 설명합니다.** 모델 어시스턴트가 평범한 말로 한 요청을 검토하고 되돌릴 수 있는 모델 변경으로 바꿉니다. 로컬 모델이나 호스팅된 모델을 쓸 수 있습니다. [모델 어시스턴트 가이드](docs/aiAssistantGuide.md)를 참고하세요.
-- **다른 곳으로 가져갑니다.** 독립 실행형 C++나 Python, 또는 FMI 2.0이나 3.0 Co-Simulation FMU를 내보내고, FMU를 가져오고, FMU로 이루어진 시스템을 SSP 1.0이나 2.0으로 열고 내보내거나, 명령줄에서 화면 없이 프로젝트를 실행하세요. [Code export](docs/codeExport.md)를 참고하세요.
+- **다른 곳으로 가져갑니다.** 독립 실행형 C++나 Python, 또는 FMI 2.0이나 3.0의 Co-Simulation 또는 Model Exchange FMU를 내보내고, 두 종류의 FMU를 모두 가져오고, FMU로 이루어진 시스템을 SSP 1.0이나 2.0으로 열고 내보내거나, 명령줄에서 화면 없이 프로젝트를 실행하세요. [Code export](docs/codeExport.md)를 참고하세요.
 
 <p align="center">
 <a href="https://www.youtube.com/watch?v=jiL0kP0VQvQ"><img src="assets/ForReadme/youtubeVideoThumbnail.png" alt="YouTube에서 Konjugate 소개 영상 보기" width="560"></a>

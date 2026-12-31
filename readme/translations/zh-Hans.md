@@ -53,7 +53,7 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 
 它在第一天 08:00 到 18:00 以功率 $P$ 加热（$t$ 以秒计）。因为每一块都是本地的，模型由可复用的组件拼装而成，而不必整体重写；同一个项目可以不加修改地在应用中、浏览器中、命令行中或作为导出的代码运行。
 
-**适用范围。** 集总参数动态系统：刚性或非刚性的常微分方程，可以有由其他状态设定的值和作为事件定位的切换，从热网络、电路和机构到控制器、种群、电网和市场。内置显式、自适应、刚性（Rosenbrock）、多步（BDF）和辛方法；[Choosing a method](docs/choosingAMethod.md) 说明哪种适合什么。**不适用的范围：** 空间场（偏微分方程、有限元、CFD）以及需要指标约简的非因果模型。
+**适用范围。** 集总参数动态系统：刚性或非刚性的常微分方程，以及在每一时刻都成立的条件，例如基尔霍夫定律或刚性杆（微分代数方程，最高约简到指标 3），可以有由其他状态设定的值和作为事件定位的切换，从热网络、电路和机构到控制器、种群、电网和市场。内置显式、自适应、刚性（Rosenbrock）、多步（BDF）和辛方法；[Choosing a method](docs/choosingAMethod.md) 说明哪种适合什么。**不适用的范围：** 空间场（偏微分方程、有限元、CFD）。
 
 <!-- section: accuracy-and-speed -->
 ## 精度与速度
@@ -108,7 +108,7 @@ SciPy 或 Julia 中的模型是一个函数。Konjugate 的模型是一张图，
 - **构建数字孪生。** 把运行中的模型连接到来自数据日志、MQTT 代理、OPC UA 服务器或脚本的实时测量，让它与真实系统保持同步，在它漂移时重新拟合，并向前预测。参见 [Connecting a data source](docs/connectingADataSource.md)。
 - **从数据出发。** 导入时间序列 CSV，Konjugate 会提出哪些变量驱动哪些变量、方向如何、用什么方程，在添加任何内容之前由你审查。参见 [Causal inference](docs/causalInference.md)。
 - **用文字描述。** 模型助手把日常语言的请求变成你可以审查和撤销的模型修改，可使用本地或托管的模型。参见[模型助手指南](docs/aiAssistantGuide.md)。
-- **带到别处。** 导出独立的 C++ 或 Python，或 FMI 2.0 或 3.0 的 Co-Simulation FMU，导入 FMU，以 SSP 1.0 或 2.0 打开和导出由 FMU 组成的系统，或在命令行中无界面运行项目。参见 [Code export](docs/codeExport.md)。
+- **带到别处。** 导出独立的 C++ 或 Python，或 FMI 2.0 或 3.0 的 Co-Simulation 或 Model Exchange FMU，导入这两种 FMU，以 SSP 1.0 或 2.0 打开和导出由 FMU 组成的系统，或在命令行中无界面运行项目。参见 [Code export](docs/codeExport.md)。
 
 <p align="center">
 <a href="https://www.youtube.com/watch?v=jiL0kP0VQvQ"><img src="assets/ForReadme/youtubeVideoThumbnail.png" alt="在 YouTube 上观看 Konjugate 介绍视频" width="560"></a>

@@ -56,7 +56,7 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 
 que calienta con potencia $P$ de 08:00 a 18:00 el primer día ($t$ en segundos). Como cada pieza es local, un modelo se monta con componentes reutilizables en lugar de reescribirse entero, y el mismo proyecto se ejecuta sin cambios en la aplicación, en el navegador, desde la línea de comandos o como código exportado.
 
-**Para qué sirve.** Sistemas dinámicos de parámetros concentrados: ecuaciones diferenciales ordinarias, rígidas o no, con valores fijados a partir de otros estados y conmutaciones localizadas como eventos, desde redes térmicas, circuitos y mecanismos hasta controladores, poblaciones, redes eléctricas y mercados. Incluye métodos explícitos, adaptativos, rígidos (Rosenbrock), multipaso (BDF) y simplécticos; [Choosing a method](../docs/choosingAMethod.md) explica cuál conviene para qué. **Para qué no sirve:** campos espaciales (EDP, elementos finitos, CFD) y modelos acausales que requieren reducción de índice.
+**Para qué sirve.** Sistemas dinámicos de parámetros concentrados: ecuaciones diferenciales ordinarias, rígidas o no, y condiciones que se cumplen en todo instante, como las leyes de Kirchhoff o una barra rígida (diferenciales-algebraicas, reducidas hasta índice 3), con valores fijados a partir de otros estados y conmutaciones localizadas como eventos, desde redes térmicas, circuitos y mecanismos hasta controladores, poblaciones, redes eléctricas y mercados. Incluye métodos explícitos, adaptativos, rígidos (Rosenbrock), multipaso (BDF) y simplécticos; [Choosing a method](../docs/choosingAMethod.md) explica cuál conviene para qué. **Para qué no sirve:** campos espaciales (EDP, elementos finitos, CFD).
 
 ## Precisión y velocidad
 
@@ -107,7 +107,7 @@ Cuando sí quiera un script, exporte uno: C++ o Python independiente con los pro
 - **Construir gemelos digitales.** Conecte un modelo en ejecución a mediciones en vivo de un registro de datos, un broker MQTT, un servidor OPC UA o un script, manténgalo al paso del sistema real, reajústelo cuando se desvíe y haga previsiones. Consulte [Connecting a data source](../docs/connectingADataSource.md).
 - **Empezar por los datos.** Importe un CSV de series temporales y Konjugate propone qué variables impulsan a cuáles, en qué dirección y con qué ecuación, para que usted lo revise antes de añadir nada. Consulte [Causal inference](../docs/causalInference.md).
 - **Describirlo con palabras.** El Asistente de modelos convierte una petición en lenguaje corriente en cambios del modelo que usted puede revisar y deshacer, con modelos locales o alojados. Consulte [la guía del Asistente de modelos](../docs/aiAssistantGuide.md).
-- **Llevarlo a otra parte.** Exporte C++ o Python independiente, o una FMU de Co-Simulation FMI 2.0 o 3.0, importe FMU, abra y exporte sistemas de FMU como SSP 1.0 o 2.0, o ejecute proyectos sin interfaz desde la línea de comandos. Consulte [Code export](../docs/codeExport.md).
+- **Llevarlo a otra parte.** Exporte C++ o Python independiente, o una FMU FMI 2.0 o 3.0 de Co-Simulation o Model Exchange, importe FMU de ambos tipos, abra y exporte sistemas de FMU como SSP 1.0 o 2.0, o ejecute proyectos sin interfaz desde la línea de comandos. Consulte [Code export](../docs/codeExport.md).
 
 <p align="center">
 <a href="https://www.youtube.com/watch?v=jiL0kP0VQvQ"><img src="../assets/ForReadme/youtubeVideoThumbnail.png" alt="Ver el vídeo de introducción a Konjugate en YouTube" width="560"></a>

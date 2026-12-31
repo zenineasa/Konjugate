@@ -3,8 +3,8 @@ type: Proposal
 title: FMI Model Exchange
 description: "Importing an FMI 2.0 or 3.0 Model Exchange FMU as a node whose equations Konjugate integrates -- its continuous states as the node's Rate states, its derivatives evaluated at every stage without advancing it, its event indicators handed to Konjugate's event location, its events and state jumps applied at the instant through the reset machinery resetAtEvent built, its directional derivatives in the stiff methods' Jacobian, its FMU state in checkpoints, SSP's Model Exchange components run instead of kept as placeholders -- and exporting a Konjugate model as a Model Exchange FMU whose derivatives are the engine's own right-hand side, Updates kept on the global step as time events and resets as event updates; verification against FMPy, a round trip, validators and the benchmark suite; a staged plan, risks, and open questions with recommendations. Revised 29 December 2026 against master at 7dc7d4c2."
 tags: [proposals, fmi, fmu, ssp, import, export, integrators, events, engine]
-status: draft
-implementation: none
+status: stable
+implementation: complete
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->

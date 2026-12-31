@@ -2072,6 +2072,6 @@
  ],
  "provenance": {
   "generator": "benchmarks/reference/openModelicaReferences.mjs",
-  "openModelica": "v1.28.0-dev.beta.1.29+g92298d6d33.rust"
+  "openModelica": "v1.28.0+rust"
  }
 }

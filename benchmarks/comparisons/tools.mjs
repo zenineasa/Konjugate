@@ -9,8 +9,8 @@
 //   openmodelica-<v>/  OpenModelica's command-line build at the version below, from its build server, checked against its SHA-256
 //
 // OpenModelica's builds are kept on its build server for only about ten days and it publishes no checksums of them, so the SHA-256s
-// below are our own, taken when the pin was moved; a build no longer there is moved to a newer one by a commit, as any pin is. Until
-// 1.28.0 is released the pin is a 1.28 beta (openModelica.beta), and every report that shows it says so.
+// below are our own, taken when the pin was moved; a build no longer there is moved to a newer one by a commit, as any pin is. A pin on a
+// beta sets openModelica.beta, and every report that shows it says so.
 // Supported: macOS (arm64, x64) and Linux (x64, arm64). Windows is not supported by these scripts.
 
 import { homedir } from 'node:os';
@@ -22,9 +22,9 @@ export const juliaVersion = '1.13.4';
 // OpenModelica: the build, what its omc --version prints, and where each platform's command-line zip is (the folder on
 // build.openmodelica.org/omc/builds/ and the name in the file's, with its SHA-256); macOS has one universal build for both processors.
 export const openModelica = {
-    version: 'v1.28.0-dev.beta.1-29-g92298d6d33',
-    omcVersion: 'v1.28.0-dev.beta.1.29+g92298d6d33.rust',
-    beta: true,
+    version: 'v1.28.0',
+    omcVersion: 'v1.28.0+rust',
+    beta: false,
     channel: 'rust-1.28'
 };
 // The methods the comparisons run OpenModelica with (problems.mjs, families, says which family each is in), as its executables' flags;
@@ -43,10 +43,10 @@ export const openModelicaMethods = {
 };
 
 const platforms = {
-    'darwin-arm64': { julia: ['mac/aarch64', 'macaarch64', '8e58a1993ecbadb9a762a987eefa4e484b364a8560349609cc05e93287b9a8fe'], openModelica: ['mac/binaries', 'macos-universal', '73a2c6bf0cb2fe0003fd00f5de1d63c1195c1c48550a9f25a6758e1582a19c94'] },
-    'darwin-x64': { julia: ['mac/x64', 'mac64', 'c84de0fcb4268841f296fd56c47c27383d81358033428389b0d1882b110b9bcd'], openModelica: ['mac/binaries', 'macos-universal', '73a2c6bf0cb2fe0003fd00f5de1d63c1195c1c48550a9f25a6758e1582a19c94'] },
-    'linux-x64': { julia: ['linux/x64', 'linux-x86_64', 'cf1658f13b91facccd57d41464d7125a0e48a1d24f49062d71532d04d4ec4130'], openModelica: ['linux/openmodelicaup', 'x86_64-linux', '0fec37c07b7cdcbca3547b3702baba5b33ff0fa3ef85161a58bf518ebc551cbc'] },
-    'linux-arm64': { julia: ['linux/aarch64', 'linux-aarch64', 'd1814cb51e49a1ecd0c95ff0e4ac267ec5ddaba051f5eed2d866d55e40274de5'], openModelica: ['linux/openmodelicaup', 'aarch64-linux', '5b07378a9a65f0f56456b13f7c589dbc7012da6dba97a0f48cee4cbed742f95e'] }
+    'darwin-arm64': { julia: ['mac/aarch64', 'macaarch64', '8e58a1993ecbadb9a762a987eefa4e484b364a8560349609cc05e93287b9a8fe'], openModelica: ['mac/binaries', 'macos-universal', 'b4cbfbec8b1d1eb55e87ab3586ef0e326240cb59bdb7c416a8a8add0cb8436d0'] },
+    'darwin-x64': { julia: ['mac/x64', 'mac64', 'c84de0fcb4268841f296fd56c47c27383d81358033428389b0d1882b110b9bcd'], openModelica: ['mac/binaries', 'macos-universal', 'b4cbfbec8b1d1eb55e87ab3586ef0e326240cb59bdb7c416a8a8add0cb8436d0'] },
+    'linux-x64': { julia: ['linux/x64', 'linux-x86_64', 'cf1658f13b91facccd57d41464d7125a0e48a1d24f49062d71532d04d4ec4130'], openModelica: ['linux/openmodelicaup', 'x86_64-linux', '2d7576749679907fcab420a416e3032efb0b2851d23eb8967f34c0acf39e958e'] },
+    'linux-arm64': { julia: ['linux/aarch64', 'linux-aarch64', 'd1814cb51e49a1ecd0c95ff0e4ac267ec5ddaba051f5eed2d866d55e40274de5'], openModelica: ['linux/openmodelicaup', 'aarch64-linux', 'b90a36de914e265c568aeb19f1ffdb094a0afbb8358c99d573a09c0a2929fc39'] }
 };
 
 // The downloads for this computer, or why there are none.

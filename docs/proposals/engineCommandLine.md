@@ -1,0 +1,189 @@
+---
+type: Proposal
+title: One command line, in the engine
+description: "Proposed, design only. Every step a run needs, from reading a project that keeps files to resolving its FMUs and writing a CSV, moves into the engine and leaves the app, so `konjugate run` means the same thing in the app, in an engine downloaded on its own and in the web edition's engine; the app's --cli becomes a launcher that hands the engine the app's own folders. On that foundation: the engine as a download of its own, batch runs of one project over a table of parameter sets in slices, and cluster and cloud use (a SLURM job array, an Apptainer image, a pip package for notebooks). GPU work waits for a measurement. Supersedes FMU projects from the command line."
+tags: [proposals, cli, headless, engine, fmi, fmu, batch, hpc, slurm, cloud, packaging, release]
+status: draft
+implementation: none
+---
+
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+
+# One command line, in the engine
+
+**Status: proposed 1 January 2027, design only.** Nothing here is built. The state below was read from master at `4fa96c35`. The user decided three questions on 1 January 2027, as recommended: FMU resolution moves into the engine (which reverses recommendation 9 of [FMU projects from the command line](cliFmuProjects.md); that proposal is superseded by this one), the MCP server, the push service and code and FMU export stay in the app for now, and the engine's command line speaks English, as the app's `--cli` does today. The open questions below each carry a recommendation.
+
+## In short
+
+- **One place for each step.** Everything a run needs (reading the file, flattening subsystems, resolving plugins and FMUs, finding the toolchains, writing the result) happens in the engine, and the app stops doing it. There is no second copy to keep identical.
+- **The same commands everywhere.** `konjugate run`, `validate`, `cat`, `fit`, `infer` and the new `batch` are the engine's commands. The app's `konjugate --cli …` hands the engine the app's library, toolchain and cache folders and passes on its output and exit code.
+- **Faster to start, no slower to run.** The engine validates a small project in under 0.01 s warm; the app's `--cli` takes 0.9 s warm and 2.4 s cold, almost all of it Electron starting. The simulation is the same code. Each stage that moves work out of the app's run path is measured before the JavaScript path is removed.
+- **The engine on its own.** Once the engine runs every project the app runs, it ships as a download of its own: one binary per platform, no Electron, no Node, Linux builds needing only glibc 2.28.
+- **Runs by the thousand.** `konjugate batch` runs one project over a table of parameter sets, or a seeded Latin hypercube, in parallel, and splits the rows into slices so a cluster's job array or a cloud batch service can run them.
+- **Clusters and notebooks.** An example SLURM job array, an Apptainer image (clusters forbid Docker), and a pip package bundling the engine, so `pip install konjugate` works in Google Colab and Kaggle.
+- **GPU later, if measured.** A GPU does not speed up one run of a lumped model. It could speed up very large ensembles, at the cost of batched integrators written for it. The batch command's measurements decide whether that is worth a proposal.
+
+## Today
+
+What `konjugate --cli run project.kjt` does, step by step (`runCliMode` in `src/main.mjs`, `startEngineRun` in `src/engineAdapter.mjs`):
+
+| Step | Where | Size |
+|---|---|---|
+| Start Electron | the app | about 0.9 s warm, 2.4 s cold |
+| Read a project in container version 1 (indented, compact, chunked, encrypted) | the engine | built |
+| Read a project that keeps files (container version 2, a zip holding FMU archives) | `src/fmuPackage.mjs` `installProjectAttachments` | 341 lines; it installs into the person's own library |
+| Check the project's requirements | `src/main.mjs` | small |
+| Flatten subsystems and take out components' traces | `src/subsystems.mjs` `executionProjectDocument` (with `src/components.mjs`) | 192 lines, and parts of 1,539 |
+| Take out relationship groups, pack relationship arrays, mark algebraic states | `src/edgeGroups.mjs` `engineDocument` | 179 lines |
+| Pick a run configuration by name or id | `src/main.mjs` `matchRunConfiguration` | small |
+| Resolve installed plugins (solver plugins, providers) | `src/engineAdapter.mjs` `resolveInstalledPlugins` | moderate |
+| Resolve FMUs: unpack, read the model description, pick a binary, compile the glue, build from sources | `src/fmiResolver.mjs`, `fmuBuilds.mjs`, `fmuSourceBuild.mjs`, `fmiModelDescription.mjs`, `fmuBuildInformation.mjs`, `fmiBinary.mjs`, `fmuLibrary.mjs`, `fmuInterface.mjs` | about 2,800 lines |
+| Unpack the Python and Zig toolchains when a program needs them | `src/engineAdapter.mjs` `preparePython`, `withCompilerReady`; `src/pythonToolchain.mjs` | 317 lines and more |
+| Build the providers' configuration (compiler, interpreter, Python path) | `buildProvidersConfiguration` | small |
+| Simulate | the engine | built |
+| Write the result as CSV, or the project with its result | `src/resultExport.mjs` `resultSignalsToCsv`, `encodeProjectFile` | small to moderate |
+
+The other `--cli` commands: `validate` (the same preparation, then the engine's `validate`), `cat` (`src/projectCat.mjs`, a project as text for Git diffs, 250 lines), `mcp` (the MCP server) and `push` (the push service). The engine binary's own commands (`docs/engineCli.md`) are `capabilities`, `inspect`, `validate`, `run`, `infer`, `fit`, `fitTable`, `convert`, `session`, `describeProgram` and `checkProgram`. Its `run` writes the app's internal result segments, not a file a person reads, and it refuses a project in container version 2 (`UNSUPPORTED_VERSION`) and any FMU node.
+
+Start-up, measured on an Apple M1 under macOS 26 with `examples/thermalEquilibrium.kjt`: the engine's `validate` took 0.03 s on its first call and under 0.01 s on the next two; `electron . --cli validate` took 2.43 s, then 0.92 s and 0.91 s.
+
+## Goals
+
+1. Every command a person or a script uses from the command line is an engine command, with the same arguments and the same answers in the app's `--cli`, in the engine downloaded on its own and, where it applies, in the web edition's engine.
+2. Each step of preparing a run exists once, in the engine. A step moved into the engine is removed from the app's run path in the same stage.
+3. No run is slower in the app, and none gives different numbers: the example digests stay identical, and each stage passes a measured checkpoint.
+4. The engine ships on its own, and runs many parameter sets of one project in parallel and in slices, on a laptop, a cluster or a cloud service.
+
+## Non-goals
+
+- Moving the MCP server, the push service or code and FMU export into the engine. They are servers and code generators, not simulation commands; they can call the engine, and that is a later decision for each.
+- Translating the command line. The engine's messages are English and carry their values, as its validation issues already do; the app's wrapper could translate them later.
+- Live inputs (BACnet, Modbus, MQTT, game controllers) in the engine. They belong to the app and to the live session, which already takes readings from outside.
+- FMUs in the web edition. The WebAssembly engine is built without FMI.
+- GPU integrators, and single runs split across a cluster's nodes (MPI).
+- A "run in the cloud" button in the app.
+
+## Options
+
+**A. The Node layer of [FMU projects from the command line](cliFmuProjects.md).** One Electron-free JavaScript module (`src/headlessRun.mjs`) prepares every run, launched as plain Node by the app's own Electron. It keeps FMI out of the engine, but every command-line run still needs Node and the app's JavaScript, so an engine downloaded on its own, a cluster and a notebook could not run a project with FMUs. Declined.
+
+**B. Everything in the engine, the MCP server, the push service and export included.** One binary for everything, but it copies two network servers and about 2,700 lines of code generation into C++ for little gain now. Declined for now.
+
+**C. Every simulation command and every step of preparing a run in the engine; the servers and export in the app.** Recommended, and decided.
+
+The earlier proposal declined putting FMI in the engine because two resolvers, one in JavaScript and one in C++, would have to stay bit-identical forever. Under option C there is one resolver, in the engine, and the app asks the engine what it needs to know about an FMU, as it already asks it to describe a program (`describeProgram`). The reason goes away; the size of the work does not, which is why FMU resolution is the last stage of the move.
+
+## Design
+
+### The commands
+
+The engine's command line, as a person or a script uses it:
+
+```text
+konjugate run <project.kjt> [--configuration <name|id|file.json>] [--target-time <s>] [--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]
+konjugate validate <project.kjt> [--report <file.json>]
+konjugate cat <project.kjt>
+konjugate batch <project.kjt> (--parameters <table.csv> | --design latin-hypercube --ranges <ranges.json> --samples <n> --seed <n>) --output-dir <dir> [--slice <i>/<n>] [--jobs <k>] [--summary <outputs>]
+konjugate batch-merge <dir>... --output-dir <dir>
+konjugate fit | fitTable | infer | inspect | convert | capabilities | session | describeProgram | checkProgram   (as today)
+konjugate toolchains install [--python] [--zig]
+konjugate describeFmu <file.fmu> --report <file.json>
+```
+
+`run` keeps its low-level form (`--configuration run.json --output result.bin --event-stream protobuf --control-stream protobuf`), which the app uses for live runs; a run with `--output-csv` or `--output-kjt`, or with a configuration given by name, is the portable form. Every refusal is written to stderr as `CODE: message`, with a stable code, and to `--report` as JSON holding the code and its values. Exit codes are those of `docs/engineCli.md` and today's `--cli`.
+
+### The app's `--cli` as a launcher
+
+`konjugate --cli <command> …` (and the `konjugate` command the installers put on PATH) finds the engine inside the app, adds `--library <dir> --toolchains <dir> --cache <dir>` for the app's own folders, starts the engine with the same standard input, output and error, and exits with its exit code. It does not start Electron's windows, and as the stages complete it no longer loads the app's preparation code at all. `--cli mcp` and `--cli push` stay the app's.
+
+### Folders
+
+- **Library**: installed plugins and FMUs, read-only for the engine. Installing, updating and checking signatures stay in the app, which owns the registry and the keys.
+- **Toolchains**: the unpacked Python and Zig. The app passes its own; the engine on its own uses a per-user folder, filled by `konjugate toolchains install`, which downloads the release's toolchain archives and checks them against the release's signed manifest, as the app does.
+- **Cache**: unpacked FMUs by SHA-256, FMU builds, compiled programs. Never the person's library: a run from the command line does not install anything.
+
+Each has a per-user default that the app and the engine share, so an FMU unpacked by one is not unpacked again by the other.
+
+### FMUs in the engine
+
+The engine reads the zip of a project that keeps files and of an FMU (zlib is already a dependency; a small reader on top of it, or minizip), reads `modelDescription.xml` (pugixml, from vcpkg), picks the binary for this computer, compiles the glue it already ships, and builds an FMU from its sources only with `--build-fmus`, as the app asks for confirmation. Trust is said plainly, as today: running a project runs its FMUs as pressing Run in the app does, with no sandbox; `--no-fmus` refuses every FMU node. The app's cards (ports, About this FMU, Every platform) get what they show from `describeFmu`, and the JavaScript resolver goes. The WebAssembly build compiles FMI out.
+
+The import-side refusals keep the codes the earlier proposal chose (`FMU_NOT_INSTALLED`, `FMU_NEEDS_BUILD`, `FMU_PLATFORM_MISSING`, `FMU_NEEDS_TOOL`, `FMU_ONCE_PER_PROCESS`), worded for the command line, naming flags rather than cards.
+
+### The engine on its own
+
+Per platform, `konjugate-engine-<version>-<platform>.tar.gz` (a `.zip` on Windows) beside the app's downloads: the `konjugate` binary, its licence and a short README, with a SHA-256 checksum in the release's signed manifest. The macOS binary is signed and notarized as the app is; the Windows binary is signed when the app's is. The Linux binaries need glibc 2.28 (the floor the Zig-built engine already has), so they run on clusters with older distributions than the AppImage needs. The toolchains are not bundled: `konjugate toolchains install` fetches them, or a cluster administrator unpacks them once into a shared folder named with `--toolchains`.
+
+### Batch runs
+
+`konjugate batch` runs one project once per row of a parameter table and writes one result per row.
+
+- **The table.** A CSV whose header names parameters as `fit` names them (a shared parameter by its name, a node's or a relationship's by `Owner.symbol`), and optionally start values, as `Owner.state`; each row is one run. Or a design: `--design latin-hypercube` with ranges and a seed, the same seeded generator and corners-first order as the fitted-version sampling (`src/fittedSampling.mjs`), ported so the same seed gives the same inputs in the app and the engine. The rows are written beside the results, so a design is always recorded as a table.
+- **Setting values.** Each run is a copy of the document with the values set, as `fit` sets a trial's (`engine/src/parameterFitting.cpp`); nothing is parsed again per row.
+- **Parallel and in slices.** `--jobs` runs that many rows at once (one per core by default, each run itself serial unless the configuration says otherwise). `--slice i/n` runs rows i, i+n, i+2n, …, so `n` independent processes, on one computer or on a cluster, cover the table with no coordination; `batch-merge` puts their outputs together.
+- **Results.** One CSV per row (the run's outputs, as `run --output-csv` writes them), a `summary.csv` with one line per row (the row's values, its status, and the outputs `--summary` names at their last sample, or their minimum, maximum or mean), and a `batch.json` with the project's hash, the engine's version and every row's status. A row that fails is recorded with its code and does not stop the others; rerunning a batch into the same folder runs only the rows not yet there.
+
+### Clusters and cloud
+
+- **SLURM.** An example job script runs `konjugate batch … --slice $SLURM_ARRAY_TASK_ID/$SLURM_ARRAY_TASK_COUNT`, then one dependent job runs `batch-merge`. The same pattern serves PBS, LSF, AWS Batch array jobs and Kaggle's parallel notebooks.
+- **Apptainer.** A definition file building an image from the Linux engine and the toolchains, since clusters run Apptainer (Singularity) and forbid Docker.
+- **pip.** A `konjugate` package with one wheel per platform holding the engine binary (`manylinux_2_28` for Linux, the same glibc floor), and a small Python API over the command line: `konjugate.run(project, …)` and `konjugate.batch(project, table, …)`, returning results as tables (pandas when it is installed). Google Colab and Kaggle run Linux x86-64 notebooks, so `pip install konjugate` is all they need.
+
+### GPU
+
+The engine has no GPU code, and none is proposed here. One run of a lumped model is a sequence of small steps that a GPU does not speed up. Very large ensembles stepped in lockstep could be, with integrators written for it, which is an engine project of its own. Once `batch` exists, a sweep of 10,000 runs of a representative model is timed on cluster CPUs; a proposal for GPU ensembles follows only if that is too slow for real use.
+
+## Performance checkpoints
+
+Before a stage removes a JavaScript step from the app's run path, the app's run and validation of these projects are timed before and after, in ABBA order with the same binary run as a control, so a change in the machine's state is not taken for a change in the code:
+
+- a large model from the graph scalability benchmark (`benchmarks/`), for the document's preparation;
+- `examples/pidController/HeatedRoomPid.kjt`, a project keeping an FMU, for FMU resolution (stage 5);
+- a project with a Python and a C++ program, for the toolchains (stage 3).
+
+A stage passes when none is slower beyond the measurement's noise and every example digest is unchanged.
+
+## Recommendations
+
+1. **Option C**: every simulation command and every step of preparing a run in the engine; the MCP server, the push service and export in the app.
+2. **One place for each step**: a step moved into the engine leaves the app's run path in the same stage, checked by the example digests and a parity test against the app's run of the same project.
+3. **The app's `--cli` as a launcher** that adds the app's folders and passes on the engine's output and exit code.
+4. **Library, toolchains and cache folders**, the library read-only, the cache never the person's library, shared defaults with the app.
+5. **Refusals as `CODE: message`** on stderr and as JSON in `--report`, in English with their values.
+6. **FMU resolution in the engine, last**, with `describeFmu` for the app's cards, `--build-fmus` and `--no-fmus`, and FMI compiled out of the WebAssembly build.
+7. **The engine as a download of its own**, signed where the app is, its checksums in the signed manifest, toolchains fetched by `konjugate toolchains install`.
+8. **`konjugate batch`** over a table or a seeded Latin hypercube, in parallel and in slices, with per-row results, a summary and resumable folders; `batch-merge` to combine slices.
+9. **A SLURM example, an Apptainer definition and a pip package**, `manylinux_2_28` on Linux.
+10. **GPU only after a measurement** of a 10,000-run sweep on cluster CPUs.
+
+## Stages
+
+Stage 1 comes first. Stages 2 to 5 follow in order, each widening the projects the engine takes and the launcher covers; until stage 5 the launcher falls back to today's path for a project the engine refuses. Stage 6 can follow stage 1 (an engine that refuses FMU projects by name is already useful), stage 7 needs stage 2, and stage 8 needs stages 6 and 7.
+
+1. **Portable results and the launcher.** `run` writes `--output-csv` and `--output-kjt`, takes a configuration by name or id and `--target-time`, and refuses with codes; `validate` writes `--report` in the same form. The app's `--cli run` and `--cli validate` launch the engine for a project in container version 1 without plugins or FMUs. Tests: `tests/cliMode.e2e.mjs` gives the same CSV through both paths, byte for byte; the engine's refusals each with their code and exit status; the start-up of `--cli validate` measured.
+2. **The document's preparation.** Container version 2 is read (attachments listed, FMU archives left for stage 5), and subsystem flattening, group stripping, array packing and algebraic marking move into the engine; the app sends the project as it is. `executionProjectDocument` and `engineDocument` leave the run and validation paths. Tests: every example digest unchanged; a parity test that the engine's prepared document equals today's JavaScript one for every example and for the subsystem, group and array fixtures; the performance checkpoint.
+3. **Plugins and toolchains.** The engine reads installed plugins from the library and finds the toolchains in their folder; `konjugate toolchains install`. `resolveInstalledPlugins`, `preparePython` and `withCompilerReady` leave the run path. Tests: a project with a Python and a C++ program and one with a solver plugin run through the engine alone; the toolchain archive checked against the manifest and refused when damaged; the performance checkpoint.
+4. **`cat` in the engine.** Tests: `cat` gives byte for byte what `src/projectCat.mjs` gives for every example and fixture, then the JavaScript goes.
+5. **FMUs in the engine.** Recommendation 6. The launcher covers every project, its fallback goes, and [FMU projects from the command line](cliFmuProjects.md) is closed. Tests: `examples/pidController/HeatedRoomPid.kjt` and every FMU example's digest unchanged; the FMI checks (`npm run test:fmiExamples`, the Model Exchange import, events, Jacobians and loops checks, the SSP checks) pass through the engine's resolver; each FMU refusal with its code; the library folder byte for byte untouched after a run; the performance checkpoint.
+6. **The engine on its own.** Recommendation 7. Tests: the release workflow builds, signs and checks the archives on every runner; each archive's binary runs `capabilities`, `validate` and `run` on an example on a clean runner with no app installed; on Linux, on a container with glibc 2.28.
+7. **Batch runs.** Recommendation 8. Tests: a table of 100 rows gives the same per-row results as 100 separate `run` calls, bit for bit; the same seed gives the same Latin hypercube in the engine as `src/fittedSampling.mjs`; four slices merged equal one unsliced batch; a failing row is recorded and the others finish; a rerun runs only the missing rows.
+8. **Clusters and notebooks.** Recommendation 9. Tests: the SLURM example run on a local SLURM in a container; the Apptainer image built and run in CI; the wheels installed and `konjugate.run` called on every platform, and in a manylinux_2_28 container. Then the measurement of recommendation 10.
+
+## Risks
+
+- **Bit-identical numbers through the move.** The document the engine prepares must equal today's to the bit, or digests change. Each stage's parity test compares the documents themselves, not only the results.
+- **The engine grows.** An XML reader, a zip reader and the FMU resolver add to the binary and to the time to build it; the WebAssembly build leaves FMI out. Sizes are recorded at each stage.
+- **Two paths during the move.** Until stage 5, the launcher's fallback keeps the old path for projects the engine refuses. Each stage deletes the JavaScript it replaces, so the overlap shrinks rather than lingers.
+- **Trust.** A command-line run executes FMUs and programs as the app does. `--no-fmus` and `--build-fmus` keep the choice explicit, and the docs say so.
+- **Toolchains on clusters.** Compute nodes often have no internet; `toolchains install` on a login node into a shared folder, or the Apptainer image, covers that.
+
+## Open questions
+
+1. **The engine's command name.** The engine on its own and the app both put a `konjugate` command on PATH. Recommendation: both are `konjugate`, since they give the same answers; the app's packages and the engine's say they provide the same command, so a computer has one or the other first on PATH, and `konjugate capabilities` says which it is.
+2. **The batch result format.** Recommendation: CSV per row and a CSV summary first; Parquet when a user's sweep is too large for CSV.
+3. **The pip package's name.** Recommendation: reserve `konjugate` on PyPI as soon as this is accepted, before stage 8.
+4. **Windows signing of the engine on its own.** Recommendation: sign it when the app's Windows build is signed, with the same certificate; until then ship it unsigned with its checksum in the signed manifest, as the app's Windows installer is today.
+
+## Not in this proposal
+
+The MCP server, the push service and code and FMU export in the engine; translated command-line messages; FMUs in the web edition; GPU integrators; MPI runs of one model across a cluster's nodes; a "run in the cloud" button in the app; remote execution services run by Konjugate.

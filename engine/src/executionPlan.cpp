@@ -1219,6 +1219,19 @@ std::optional<NodeStageKernel> compileNodeStageKernel(const NodeExecutionPlan& s
         const auto slot = static_cast<std::uint32_t>(first ? kernel.outputStates.size() - 1 : std::distance(kernel.outputStates.begin(), found));
         kernel.sums.push_back({term, slot, first});
     }
+    const auto scheduled = [](const ContributionTask& task) {
+        return std::any_of(task.parameters.begin(), task.parameters.end(), [](const CompiledParameter& parameter) { return static_cast<bool>(parameter.schedule); });
+    };
+    if (kernel.hasParameters && std::none_of(stage.contributions.begin(), stage.contributions.end(), scheduled)) {
+        kernel.plainParameters = true;
+        kernel.plainParameterValues.resize(stage.contributions.size());
+        for (std::size_t term = 0; term < stage.contributions.size(); ++term) {
+            const auto& parameters = stage.contributions[term].parameters;
+            auto& values = kernel.plainParameterValues[term];
+            values.resize(parameters.size());
+            for (std::size_t index = 0; index < parameters.size(); ++index) values[index] = parameters[index].value;
+        }
+    }
     return kernel;
 }
 
@@ -1320,11 +1333,14 @@ void evaluateTermBatch(const TermBatch& batch, const StateValues& stageStates, c
     stackStorage.resize(std::max<std::size_t>(1, batch.depth) * chunk);
     const auto* states = stageStates.data();
     const bool plainParameters = activeSchedules.empty() && liveParameterValues.empty();
+    const bool plainColumn = plainParameters && !batch.parameterValues.empty();
     for (std::size_t start = 0; start < batch.members; start += chunk) {
         const auto count = std::min(chunk, batch.members - start);
         double* stack = stackStorage.data();
         std::size_t top = 0;
-        const auto level = [&](std::size_t index) { return stack + index * chunk; };
+        // The bottom level is the members' values themselves, where the program's result ends: no copy after it.
+        double* bottom = values + start;
+        const auto level = [&](std::size_t index) { return index ? stack + index * chunk : bottom; };
         for (const auto& instruction : batch.instructions) {
             switch (instruction.code) {
                 case InstructionCode::literal: {
@@ -1348,7 +1364,13 @@ void evaluateTermBatch(const TermBatch& batch, const StateValues& stageStates, c
                             break;
                         }
                         case NodeStageKernel::Source::parameter: {
-                            // As resolveParameterValuesInto resolves them, its shortcut included.
+                            // As resolveParameterValuesInto resolves them, its shortcut included: the plain values' column when no
+                            // member has a schedule.
+                            if (plainColumn) {
+                                const auto* plain = batch.parameterValues.data() + offset;
+                                for (std::size_t m = 0; m < count; ++m) out[m] = plain[m];
+                                break;
+                            }
                             const auto* parameters = batch.parameters.data() + offset;
                             for (std::size_t m = 0; m < count; ++m) {
                                 const auto& parameter = parameters[m];
@@ -1404,8 +1426,6 @@ void evaluateTermBatch(const TermBatch& batch, const StateValues& stageStates, c
                 }
             }
         }
-        const auto* result = level(0);
-        for (std::size_t m = 0; m < count; ++m) values[start + m] = result[m];
     }
 }
 

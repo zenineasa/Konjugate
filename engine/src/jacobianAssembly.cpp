@@ -678,6 +678,14 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
                 term.program = compileExpressionProgram(*derivative);
                 term.expression = std::move(*derivative);
                 term.negate = task.negateOutput;
+                // Evaluated with no symbols: one that reads none gives here the value it gives at every point. One that reads a symbol, or
+                // fails, throws, and is evaluated at each point as before.
+                try {
+                    term.constantValue = evaluateExpressionProgram(term.expression, term.program, {});
+                    term.constant = true;
+                } catch (const std::exception&) {
+                    term.constant = false;
+                }
                 (time ? result.timeTerms : result.terms).push_back(std::move(term));
             }
         }
@@ -735,20 +743,30 @@ void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whol
     constexpr auto none = std::numeric_limits<std::size_t>::max();
     for (const auto entry : jacobianPlan.exactEntries) jacobian[entry] = 0.0;
     if (dT) std::fill(dT->begin(), dT->end(), 0.0);
-    // The symbols of each term of the node at hand, as evaluateContributionTasks binds them.
+    // The symbols of each term of the node at hand, as evaluateContributionTasks binds them. Kept from one node (and one call) to the
+    // next in the thread's scratch, so their storage is reused rather than allocated per node.
     std::size_t currentNode = std::numeric_limits<std::size_t>::max();
-    std::vector<std::vector<double>> symbols;
-    // A supplying program's derivatives by binding, asked once per term at this point.
-    std::vector<std::vector<double>> supplied;
-    std::vector<unsigned char> suppliedReady;
+    struct Scratch {
+        std::vector<std::vector<double>> symbols;
+        // A supplying program's derivatives by binding, asked once per term at this point (valid where suppliedReady is set).
+        std::vector<std::vector<double>> supplied;
+        std::vector<unsigned char> suppliedReady;
+        NodeParameterValues parameters;
+    };
+    thread_local Scratch threadScratch;
+    auto& scratch = threadScratch;  // found once: on macOS each reach for a thread_local is a call of its own
+    auto& symbols = scratch.symbols;
+    auto& supplied = scratch.supplied;
+    auto& suppliedReady = scratch.suppliedReady;
     const auto prepare = [&](std::size_t index) {
         if (index == currentNode) return;
         currentNode = index;
         const auto& node = plan.nodes[index];
         const auto& tasks = whole.nodes[index].stageNode.contributions;
-        const auto parameters = resolveParameterValues(tasks, liveParameterValues, activeSchedules, time);
-        symbols.assign(tasks.size(), {});
-        supplied.assign(tasks.size(), {});
+        resolveParameterValuesInto(tasks, liveParameterValues, activeSchedules, time, scratch.parameters);
+        const auto& parameters = scratch.parameters;
+        if (symbols.size() < tasks.size()) symbols.resize(tasks.size());
+        if (supplied.size() < tasks.size()) supplied.resize(tasks.size());
         suppliedReady.assign(tasks.size(), 0);
         for (std::size_t taskIndex = 0; taskIndex < tasks.size(); ++taskIndex) {
             const auto& task = tasks[taskIndex];
@@ -914,7 +932,7 @@ void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whol
             const double value = supplied[term.task].at(term.binding);
             return term.negate ? -value : value;
         }
-        const double value = evaluateExpressionProgram(term.expression, term.program, symbols[term.task]);
+        const double value = term.constant ? term.constantValue : evaluateExpressionProgram(term.expression, term.program, symbols[term.task]);
         return term.negate ? -value : value;
     };
     for (const auto& term : jacobianPlan.terms) {

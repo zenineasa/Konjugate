@@ -1138,6 +1138,10 @@ struct NodeStageKernel {
     bool hasParameters = false;
     bool readsLatches = false;
     bool readsSharedTerms = false;
+    // When no term's parameter has a schedule: each term's parameters' values, as resolveParameterValuesInto gives them while no value
+    // is live and no schedule active, worked out once (plainParameters set); a stage then reads them rather than resolving them again.
+    bool plainParameters = false;
+    NodeParameterValues plainParameterValues;
 };
 // The kernel of a node's stage terms, or none when one of them is not an equation with a program, a binding or symbol is out of range
 // (the general path then reports it), or the node has a provider. `stateCount` is the number of states in the plan.
@@ -1167,6 +1171,9 @@ struct TermBatch {
     std::vector<std::uint32_t> column;
     std::vector<std::uint32_t> states;
     std::vector<CompiledParameter> parameters;
+    // When no member's parameter has a schedule: each parameter's value, laid out as `parameters`, read while no value is live and no
+    // schedule active (resolveParameterValuesInto's shortcut); else empty.
+    std::vector<double> parameterValues;
     std::vector<double> constants;
     std::size_t members = 0;
     // Where member m's value goes in the stage's shared values: firstSlot + m.

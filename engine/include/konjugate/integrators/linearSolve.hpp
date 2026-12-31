@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <set>
 #include <stdexcept>
@@ -205,6 +206,15 @@ public:
         diagonal_ = narrow(diagonal);
         entryColumn_.clear();
         for (const auto& row : rows) for (const auto column : row) entryColumn_.push_back(static_cast<Index>(column));
+        // Each row's first entry of L at or after its block of lowerBlock rows: those before it read only rows of earlier blocks.
+        blockEnd_.assign(size_, 0);
+        for (std::size_t row = 0; row < size_; ++row) {
+            const std::size_t first = row / lowerBlock * lowerBlock;
+            std::size_t entry = rowStart[row];
+            while (entry < diagonal[row] && columns[entry] < first) ++entry;
+            blockEnd_[row] = static_cast<Index>(entry);
+        }
+        factored_ = failed_ = false;
         values_.assign(columns_.size(), 0.0);
         work_.assign(size_, 0.0);
         rowLargest_.assign(size_, 0.0);
@@ -220,6 +230,24 @@ public:
     // `entries`. False when a pivot is too small or not finite.
     bool factor(const std::vector<double>& entries) {
         entries_ = entries;
+        factored_ = false;
+        failed_ = false;
+        const bool done = eliminate(entries);
+        (done ? factored_ : failed_) = true;
+        return done;
+    }
+
+    // Whether the factors held are of exactly these entries (to the bit), factorised; or whether the last factorisation, of exactly these,
+    // failed.
+    bool holds(const std::vector<double>& entries) const { return factored_ && sameEntries(entries); }
+    bool failedOn(const std::vector<double>& entries) const { return failed_ && sameEntries(entries); }
+
+private:
+    bool sameEntries(const std::vector<double>& entries) const {
+        return entries.size() == entries_.size() && (entries.empty() || std::memcmp(entries.data(), entries_.data(), entries.size() * sizeof(double)) == 0);
+    }
+
+    bool eliminate(const std::vector<double>& entries) {
         std::fill(values_.begin(), values_.end(), 0.0);
         std::fill(rowLargest_.begin(), rowLargest_.end(), 0.0);
         for (std::size_t row = 0; row < size_; ++row) {
@@ -253,6 +281,7 @@ public:
         return true;
     }
 
+public:
     // Solves A x = b with the factors, refined once, `values` holding b and then x.
     void solve(std::vector<double>& values) const {
         right_.assign(values.begin(), values.end());
@@ -273,13 +302,39 @@ private:
         const Index* columns = columns_.data();
         const double* factors = values_.data();
         for (std::size_t index = 0; index < size_; ++index) reordered[position_[index]] = values[index];
-        for (std::size_t row = 0; row < size_; ++row) {
+        // L, lowerBlock rows at a time: their entries reading rows of earlier blocks are taken in step, the rows' sums side by side
+        // (independent chains the processor overlaps), then each row's entries within its block in turn; each row's sum takes its
+        // entries in their order, exactly as one row at a time.
+        std::size_t row = 0;
+        for (; row + lowerBlock <= size_; row += lowerBlock) {
+            double sum[lowerBlock];
+            std::size_t at[lowerBlock];
+            std::size_t common = std::numeric_limits<std::size_t>::max();
+            for (std::size_t j = 0; j < lowerBlock; ++j) {
+                sum[j] = reordered[row + j];
+                at[j] = rowStart_[row + j];
+                common = std::min<std::size_t>(common, blockEnd_[row + j] - at[j]);
+            }
+            for (std::size_t k = 0; k < common; ++k) {
+                for (std::size_t j = 0; j < lowerBlock; ++j) sum[j] -= factors[at[j] + k] * reordered[columns[at[j] + k]];
+            }
+            for (std::size_t j = 0; j < lowerBlock; ++j) {
+                const std::size_t end = blockEnd_[row + j];
+                for (std::size_t index = at[j] + common; index < end; ++index) sum[j] -= factors[index] * reordered[columns[index]];
+            }
+            for (std::size_t j = 0; j < lowerBlock; ++j) {
+                const std::size_t end = diagonal_[row + j];
+                for (std::size_t index = blockEnd_[row + j]; index < end; ++index) sum[j] -= factors[index] * reordered[columns[index]];
+                reordered[row + j] = sum[j];
+            }
+        }
+        for (; row < size_; ++row) {
             double sum = reordered[row];
             const std::size_t end = diagonal_[row];
             for (std::size_t index = rowStart_[row]; index < end; ++index) sum -= factors[index] * reordered[columns[index]];
             reordered[row] = sum;
         }
-        for (std::size_t row = size_; row-- > 0;) {
+        for (row = size_; row-- > 0;) {
             double sum = reordered[row];
             const std::size_t end = rowStart_[row + 1];
             for (std::size_t index = diagonal_[row] + 1; index < end; ++index) sum -= factors[index] * reordered[columns[index]];
@@ -288,9 +343,13 @@ private:
         for (std::size_t index = 0; index < size_; ++index) values[index] = reordered[position_[index]];
     }
 
+    // The rows of L substitute solves together.
+    static constexpr std::size_t lowerBlock = 4;
     std::size_t size_ = 0;
-    std::vector<Index> position_, entryStart_, entryColumn_, entryPlace_, rowStart_, columns_, diagonal_;
+    std::vector<Index> position_, entryStart_, entryColumn_, entryPlace_, rowStart_, columns_, diagonal_, blockEnd_;
     std::vector<double> entries_, values_, work_, rowLargest_;
+    // Whether the last factorisation (of entries_) factorised, or failed; neither before the first, or after analyse.
+    bool factored_ = false, failed_ = false;
     // A solve's scratch: the reordered values, the right-hand side and the residual.
     mutable std::vector<double> reordered_, right_, residual_;
 };

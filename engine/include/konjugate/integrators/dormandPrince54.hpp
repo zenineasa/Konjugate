@@ -179,6 +179,8 @@ void dormandPrince54GlobalStepWithEvents(double startTime, double endTime, std::
                                          DormandPrince54Statistics& statistics, Events& events, Evaluate&& evaluate, Sample&& sample) {
     using T = DormandPrince54Tableau;
     const std::size_t count = states.size();
+    // Whether every state is integrated: the stage loops then test none (forEachIntegrated).
+    const bool every = integrated.size() == count && everyStateIntegrated(integrated);
     const double globalStep = endTime - startTime;
     const double stateCount = static_cast<double>(std::max<std::size_t>(1, dormandPrince54Detail::groupedCount(errorGroups)));
     StepScratch scratch;
@@ -270,37 +272,25 @@ void dormandPrince54GlobalStepWithEvents(double startTime, double endTime, std::
         // A stage at the step's end is read just before it when the step lands, so a jump at `target` is not seen inside the step.
         const double endStage = lands ? std::nextafter(end, startTime) : end;
         try {
-        for (std::size_t index = 0; index < count; ++index) {
-            if (integrated[index]) stage[index] = states[index] + step * (T::a[1][0] * k1[index]);
-        }
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) { stage[index] = states[index] + step * (T::a[1][0] * k1[index]); });
         call(time + T::c[1] * step, stage, k2);
-        for (std::size_t index = 0; index < count; ++index) {
-            if (integrated[index]) stage[index] = states[index] + step * (T::a[2][0] * k1[index] + T::a[2][1] * k2[index]);
-        }
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) { stage[index] = states[index] + step * (T::a[2][0] * k1[index] + T::a[2][1] * k2[index]); });
         call(time + T::c[2] * step, stage, k3);
-        for (std::size_t index = 0; index < count; ++index) {
-            if (integrated[index]) stage[index] = states[index] + step * (T::a[3][0] * k1[index] + T::a[3][1] * k2[index] + T::a[3][2] * k3[index]);
-        }
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) { stage[index] = states[index] + step * (T::a[3][0] * k1[index] + T::a[3][1] * k2[index] + T::a[3][2] * k3[index]); });
         call(time + T::c[3] * step, stage, k4);
-        for (std::size_t index = 0; index < count; ++index) {
-            if (integrated[index]) {
-                stage[index] = states[index] + step * (T::a[4][0] * k1[index] + T::a[4][1] * k2[index] + T::a[4][2] * k3[index] + T::a[4][3] * k4[index]);
-            }
-        }
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) {
+            stage[index] = states[index] + step * (T::a[4][0] * k1[index] + T::a[4][1] * k2[index] + T::a[4][2] * k3[index] + T::a[4][3] * k4[index]);
+        });
         call(time + T::c[4] * step, stage, k5);
-        for (std::size_t index = 0; index < count; ++index) {
-            if (integrated[index]) {
-                sixth[index] = states[index] + step * (T::a[5][0] * k1[index] + T::a[5][1] * k2[index] + T::a[5][2] * k3[index] +
-                    T::a[5][3] * k4[index] + T::a[5][4] * k5[index]);
-            }
-        }
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) {
+            sixth[index] = states[index] + step * (T::a[5][0] * k1[index] + T::a[5][1] * k2[index] + T::a[5][2] * k3[index] +
+                T::a[5][3] * k4[index] + T::a[5][4] * k5[index]);
+        });
         call(endStage, sixth, k6);
-        for (std::size_t index = 0; index < count; ++index) {
-            if (integrated[index]) {
-                next[index] = states[index] + step * (T::b[0] * k1[index] + T::b[2] * k3[index] + T::b[3] * k4[index] + T::b[4] * k5[index] +
-                    T::b[5] * k6[index]);
-            }
-        }
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) {
+            next[index] = states[index] + step * (T::b[0] * k1[index] + T::b[2] * k3[index] + T::b[3] * k4[index] + T::b[4] * k5[index] +
+                T::b[5] * k6[index]);
+        });
         call(endStage, next, k7);
         } catch (const StageRejected& refusal) {
             // A stage refused its states: a smaller step from the same start, as for too large an error.
@@ -403,7 +393,7 @@ void dormandPrince54GlobalStepWithEvents(double startTime, double endTime, std::
             sample(sampleTimes[nextSample], static_cast<const std::vector<double>&>(point));
             ++nextSample;
         }
-        for (std::size_t index = 0; index < count; ++index) if (integrated[index]) states[index] = next[index];
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) { states[index] = next[index]; });
         time = end;
         if (!fixedSteps) {
             const double powered = std::pow(error, exponent);
@@ -432,7 +422,7 @@ void dormandPrince54GlobalStepWithEvents(double startTime, double endTime, std::
             // Across a jump, or a condition's change, the last stage's derivative is not the next step's first: it is evaluated again.
             call(time, states, k1);
         } else {
-            for (std::size_t index = 0; index < count; ++index) if (integrated[index]) k1[index] = k7[index];
+            forEachIntegrated(integrated, every, count, [&](std::size_t index) { k1[index] = k7[index]; });
         }
         for (std::size_t index = 0; index < count; ++index) {
             stage[index] = states[index];

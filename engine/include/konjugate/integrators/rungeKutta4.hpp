@@ -44,20 +44,21 @@ void rungeKutta4GlobalStep(double startTime, double globalStep, std::size_t step
     auto& stage = scratch.copy(states);
     const double h = globalStep / static_cast<double>(steps);
     const double half = 0.5 * h;
+    // Whether every state is integrated: the stage loops then test none (forEachIntegrated).
+    const bool every = integrated.size() == count && everyStateIntegrated(integrated);
     for (std::size_t step = 0; step < steps; ++step) {
         const double time = startTime + static_cast<double>(step) * h;
         evaluate(step, std::size_t{0}, time, static_cast<const std::vector<double>&>(states), k1);
-        for (std::size_t index = 0; index < count; ++index) if (integrated[index]) stage[index] = states[index] + half * k1[index];
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) { stage[index] = states[index] + half * k1[index]; });
         evaluate(step, std::size_t{1}, time + half, static_cast<const std::vector<double>&>(stage), k2);
-        for (std::size_t index = 0; index < count; ++index) if (integrated[index]) stage[index] = states[index] + half * k2[index];
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) { stage[index] = states[index] + half * k2[index]; });
         evaluate(step, std::size_t{2}, time + half, static_cast<const std::vector<double>&>(stage), k3);
-        for (std::size_t index = 0; index < count; ++index) if (integrated[index]) stage[index] = states[index] + h * k3[index];
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) { stage[index] = states[index] + h * k3[index]; });
         evaluate(step, std::size_t{3}, time + h, static_cast<const std::vector<double>&>(stage), k4);
-        for (std::size_t index = 0; index < count; ++index) {
-            if (!integrated[index]) continue;
+        forEachIntegrated(integrated, every, count, [&](std::size_t index) {
             states[index] = states[index] + h * (k1[index] + 2.0 * k2[index] + 2.0 * k3[index] + k4[index]) / 6.0;
             stage[index] = states[index];
-        }
+        });
     }
 }
 

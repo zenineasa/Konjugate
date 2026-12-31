@@ -612,6 +612,11 @@ void batchKernelTerms(WholeModelPlan& whole) {
             kernel.sharedTermSlots[term] = static_cast<std::uint32_t>(firstSlot + member);
             kernel.readsSharedTerms = true;
         }
+        batch.parameterValues.clear();
+        if (std::none_of(batch.parameters.begin(), batch.parameters.end(), [](const CompiledParameter& parameter) { return static_cast<bool>(parameter.schedule); })) {
+            batch.parameterValues.reserve(batch.parameters.size());
+            for (const auto& parameter : batch.parameters) batch.parameterValues.push_back(parameter.value);
+        }
         // Each number: its value when every member pushes the same (to the bit), else a column of the members' own.
         std::size_t numberCount = 0;
         for (const auto& instruction : batch.instructions) numberCount += instruction.code == InstructionCode::literal;
@@ -656,10 +661,13 @@ void planSharedSums(WholeModelPlan& whole) {
     whole.summedNodes.assign(whole.nodes.size(), 0);
     whole.summedNodeList.clear();
     whole.summedTerms.clear();
+    whole.stageNodeList.clear();
+    whole.unsummedNodeList.clear();
     bool everyNode = true;
     for (std::size_t index = 0; index < whole.nodes.size(); ++index) {
         const auto& wholeNode = whole.nodes[index];
         if (wholeNode.stepped) continue;
+        whole.stageNodeList.push_back(static_cast<std::uint32_t>(index));
         const auto summable = [&] {
             if (!wholeNode.kernel || wholeNode.kernel->terms.empty()) return false;
             const auto& kernel = *wholeNode.kernel;
@@ -679,6 +687,7 @@ void planSharedSums(WholeModelPlan& whole) {
         };
         if (!summable()) {
             everyNode = false;
+            whole.unsummedNodeList.push_back(static_cast<std::uint32_t>(index));
             continue;
         }
         const auto& kernel = *wholeNode.kernel;
@@ -765,19 +774,21 @@ bool sumSharedTerms(const WholeModelPlan& whole, const std::vector<double>& shar
     const auto* signs = whole.sharedSumSigns.data();
     const auto* starts = whole.sharedSumStarts.data();
     auto* out = derivatives.data();
-    // As the kernel's finalize gives a term's value: its sign, then refused when not finite. The check is kept without a branch and
-    // answered at the end: a stage refused here goes to the nodes, which set every derivative again.
+    // As the kernel's finalize gives a term's value: its sign, then refused when not finite. A term that is not finite leaves its sum not
+    // finite (infinity plus a finite number, or the opposite infinity, or NaN), so each sum is checked rather than each term; a sum that
+    // overflowed from finite terms is refused too, and the nodes then give the same derivatives (their kernels check the terms only). The
+    // check is kept without a branch and answered at the end: a stage refused here goes to the nodes, which set every derivative again.
     bool finite = true;
     for (std::size_t index = 0; index < whole.sharedSumStates.size(); ++index) {
         auto at = starts[index];
         const auto end = starts[index + 1];
         double sum = values[slots[at]] * signs[at];
-        finite &= std::isfinite(sum);
         for (++at; at < end; ++at) {
+            // Its own statement, so the product is not fused into the sum.
             const double value = values[slots[at]] * signs[at];
-            finite &= std::isfinite(value);
             sum += value;
         }
+        finite &= std::isfinite(sum);
         out[whole.sharedSumStates[index]] = sum;
     }
     return finite;
@@ -1125,10 +1136,17 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
     // The compiled kernel, when the node has one and holds nothing: the same derivatives without the bookkeeping.
     if (stageNode.kernel && held.empty()) {
         const auto& stage = stageNode.stageNode;
-        if (stageNode.kernel->hasParameters) {
-            resolveParameterValuesInto(stage.contributions, liveParameterValues, activeSchedules, stageTime, scratch.parameters);
+        const auto& kernel = *stageNode.kernel;
+        // Plain parameters, while no value is live and no schedule active: the values the kernel keeps, which resolving would give.
+        const NodeParameterValues* parameters = &scratch.parameters;
+        if (kernel.hasParameters) {
+            if (kernel.plainParameters && activeSchedules.empty() && liveParameterValues.empty()) {
+                parameters = &kernel.plainParameterValues;
+            } else {
+                resolveParameterValuesInto(stage.contributions, liveParameterValues, activeSchedules, stageTime, scratch.parameters);
+            }
         }
-        result.evaluatedContributions = evaluateNodeStageKernel(*stageNode.kernel, stage, stageStates, scratch.parameters, stageTime, latches,
+        result.evaluatedContributions = evaluateNodeStageKernel(kernel, stage, stageStates, *parameters, stageTime, latches,
             result.derivatives, sharedTermValues, &scratch.termValues);
         result.computeNanoseconds = timeNode ? computeClockSince(startedAt) : 0;
         return;

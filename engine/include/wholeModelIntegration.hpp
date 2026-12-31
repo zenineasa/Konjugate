@@ -169,6 +169,10 @@ struct WholeModelPlan {
     std::vector<std::uint32_t> summedNodeList;
     std::vector<std::uint64_t> summedTerms;
     bool everyNodeSummed = false;
+    // The nodes a stage evaluates, in node order: every node not stepped (stageNodeList), and of those the ones not summed
+    // (unsummedNodeList), so the stage loops visit only them rather than test every node.
+    std::vector<std::uint32_t> stageNodeList;
+    std::vector<std::uint32_t> unsummedNodeList;
 };
 
 // `providers` says which programs are known to be pure (ProviderEvaluator::declaredPure); with none, no program is.

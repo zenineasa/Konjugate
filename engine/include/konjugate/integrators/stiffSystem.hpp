@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <vector>
@@ -66,6 +67,15 @@ struct StiffSystem {
     std::size_t differentialCount = 0;
     // In the mass-matrix form, how many states the error groups hold (the error's root mean square is over them).
     std::size_t measuredCount = 0;
+    // BDF's view of the system for a model of `count` states, worked out at its first global step and kept (bdfGlobalStepWithEvents):
+    // each state's position (none for one not integrated), the error groups by position, Newton's groups (the error groups, and in the
+    // mass-matrix form the algebraic states they leave out), and the differential groups by position.
+    struct BdfLayout {
+        std::size_t count = std::numeric_limits<std::size_t>::max();
+        std::vector<std::size_t> position;
+        std::vector<std::vector<std::size_t>> groups, newtonGroups, differentialGroups;
+    };
+    BdfLayout bdfLayout;
 };
 
 // `integrated` marks the states the method integrates; `reads[i]`, for each integrated state i (the plan's index), lists the states
@@ -239,10 +249,19 @@ struct ShiftedFactorisation {
     DenseLu dense;
     bool useDense = true;
     std::vector<double> entries, matrix;
+    // What the last factorisation was of and gave: its system, whether it fell back to the dense LU, and whether it factorised. A matrix
+    // bitwise the one last factorised (BDF's at every global step's start, when the model is linear) is not factorised again: the
+    // factors would be the same to the bit. `previous` is the scratch the new entries are worked out in.
+    const StiffSystem* factoredSystem = nullptr;
+    bool fellBack = false;
+    bool lastFactored = false;
+    std::vector<double> previous;
 
-    // False when the matrix is singular to working precision. `denseFallbacks` counts the sparse LU's falls back to the dense one.
+    // False when the matrix is singular to working precision. `denseFallbacks` counts the sparse LU's falls back to the dense one (a
+    // factorisation not done again counts its fall back again).
     bool factor(StiffSystem& system, const std::vector<double>& jacobian, double shift, std::size_t& denseFallbacks) {
         const std::size_t n = system.integratedStates.size();
+        std::swap(entries, previous);
         entries.resize(jacobian.size());
         for (std::size_t entry = 0; entry < entries.size(); ++entry) entries[entry] = -jacobian[entry];
         if (system.algebraic.empty()) {
@@ -251,13 +270,24 @@ struct ShiftedFactorisation {
             // M / (h gamma) - J: an algebraic state's row is -J alone.
             for (std::size_t row = 0; row < n; ++row) if (!system.algebraic[row]) entries[system.diagonalEntry[row]] += shift;
         }
+        // The same matrix as last time, factorised by the same LU, which still holds its factors (the sparse LU is the system's: another
+        // factorisation may have used it since).
+        if (factoredSystem == &system && previous.size() == entries.size() &&
+            (entries.empty() || std::memcmp(previous.data(), entries.data(), entries.size() * sizeof(double)) == 0) &&
+            (!system.sparse || (fellBack ? system.sparseLu.failedOn(entries) : system.sparseLu.holds(entries)))) {
+            if (fellBack) ++denseFallbacks;
+            return lastFactored;
+        }
+        factoredSystem = nullptr;
         bool factored = false;
         useDense = !system.sparse;
+        fellBack = false;
         if (system.sparse) {
             factored = system.sparseLu.factor(entries);
             if (!factored) {
                 ++denseFallbacks;
                 useDense = true;
+                fellBack = true;
             }
         }
         if (useDense) {
@@ -269,6 +299,8 @@ struct ShiftedFactorisation {
             }
             factored = dense.factor(matrix, n);
         }
+        factoredSystem = &system;
+        lastFactored = factored;
         return factored;
     }
 

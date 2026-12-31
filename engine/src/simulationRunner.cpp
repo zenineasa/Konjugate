@@ -1245,10 +1245,8 @@ public:
         // stage a sixth of a small model's with short global steps.
         stageResults_.resize(plan_.nodes.size());
         auto& scratch = threadStageScratch();
-        const auto* summed = request.summedNodes ? request.summedNodes->data() : nullptr;
-        for (std::size_t index = 0; index < plan_.nodes.size(); ++index) {
+        for (const auto index : *request.stageNodes) {
             const auto& wholeNode = request.wholeModel->nodes[index];
-            if (wholeNode.stepped || (summed && summed[index])) continue;
             evaluateNodeStageInto(plan_.nodes[index], wholeNode, stageStates, control.parameterValues, control.activeSchedules,
                 request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, request.held->at(index), providers, request.latches,
                 stageResults_[index], false, request.sharedTermValues, &scratch);
@@ -6055,6 +6053,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         refuseOutside(time, stageStates);
         request.evaluateHeld = atStart;
         request.summedNodes = nullptr;
+        request.stageNodes = &wholeModel.stageNodeList;
         if (!wholeModel.sharedArrayTerms.empty() || batchTerms) {
             const auto startedAt = sumShared && timesNodes ? computeClockNanoseconds() : std::uint64_t{0};
             evaluateSharedArrayTerms(wholeModel, stageStates, runControl.parameterValues, runControl.activeSchedules, time, request.latches, sharedTermValues);
@@ -6064,6 +6063,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             // the nodes, which refuse it as they always have.
             if (sumShared && sumSharedTerms(wholeModel, sharedTermValues, derivatives)) {
                 request.summedNodes = &wholeModel.summedNodes;
+                request.stageNodes = &wholeModel.unsummedNodeList;
                 ++summedStages;
                 if (timesNodes) summedNanoseconds += computeClockSince(startedAt);
                 else ++stepSummedStages;
@@ -6076,10 +6076,8 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             return;
         }
         const auto& results = stepExecutor->evaluateStage(stageStates, runControl, request, providerRuntime.get());
-        const auto* summed = request.summedNodes ? request.summedNodes->data() : nullptr;
-        for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) {
+        for (const auto index : *request.stageNodes) {
             const auto& wholeNode = wholeModel.nodes[index];
-            if (wholeNode.stepped || (summed && summed[index])) continue;
             const auto& node = executionPlan.nodes[index];
             for (const auto state : wholeNode.integratedStates) derivatives[state] = 0;
             for (const auto& [local, value] : results[index].derivatives) derivatives[node.stateIndexes[local]] = value;

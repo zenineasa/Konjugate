@@ -8,11 +8,29 @@
 // is the same to the bit. A step's vectors are its own until it returns: a StepScratch hands out the pool's next ones and gives them back
 // when it goes, so a step taken inside another's evaluation (none is today) would get vectors of its own.
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <vector>
 
 namespace konjugate::integrators {
+
+// Whether `integrated` marks every state, as in most models; then forEachIntegrated runs its loops without a test per state.
+inline bool everyStateIntegrated(const std::vector<unsigned char>& integrated) {
+    return std::all_of(integrated.begin(), integrated.end(), [](unsigned char marked) { return marked != 0; });
+}
+
+// body(index) for every state `integrated` marks, in order, `every` saying whether it marks them all (everyStateIntegrated): then with
+// no test per state, so the loop can be vectorised. Each state's arithmetic is its own expression either way, so the numbers are the
+// same to the bit.
+template <typename Body>
+inline void forEachIntegrated(const std::vector<unsigned char>& integrated, bool every, std::size_t count, Body&& body) {
+    if (every) {
+        for (std::size_t index = 0; index < count; ++index) body(index);
+    } else {
+        for (std::size_t index = 0; index < count; ++index) if (integrated[index]) body(index);
+    }
+}
 
 class StepScratch {
 public:

@@ -72,6 +72,9 @@ struct StageRequest {
     // Per node, 1 when its derivatives were already summed from the shared values (WholeModelPlan::summedNodes), so the executor leaves
     // it out; null when every node is the executor's.
     const std::vector<unsigned char>* summedNodes = nullptr;
+    // The nodes the executor evaluates, in node order: WholeModelPlan::unsummedNodeList when summedNodes is set, else stageNodeList
+    // (every node neither stepped nor summed). An executor may walk the nodes and test them instead.
+    const std::vector<std::uint32_t>* stageNodes = nullptr;
 };
 
 class PartitionTransport {

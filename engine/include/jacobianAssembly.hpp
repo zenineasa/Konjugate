@@ -36,6 +36,10 @@ struct JacobianTerm {
     // The entry it is added into, or for a time term the row (position) of df/dt.
     std::size_t target = 0;
     bool negate = false;
+    // A derivative that reads no symbol (an equation's term linear in the binding with a number for its factor): its value, worked out
+    // once from its program when the plan is built, as every evaluation would give it.
+    bool constant = false;
+    double constantValue = 0;
     bool supplied = false;
     std::size_t binding = 0;
     // A node with events' derivative (stage 4: an FMU's directional derivatives, ProviderEvaluator::nodeJacobian): of its program's output

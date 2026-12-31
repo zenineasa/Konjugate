@@ -120,6 +120,9 @@ struct BdfHistory {
     std::size_t equalSteps = 0;
     std::vector<std::vector<double>> differences;
     std::vector<double> reached;
+    // Not the method's memory but its workspace, kept from one global step to the next so its storage is reused: the factorisation of
+    // shift I - J (worked out again at every global step's start, it is not redone for a matrix bitwise the one it holds).
+    ShiftedFactorisation factorisation;
 };
 
 struct BdfStatistics {
@@ -190,7 +193,7 @@ inline void rescale(std::vector<std::vector<double>>& differences, std::size_t o
         }
     }
     const std::size_t count = differences[0].size();
-    std::vector<double> column(order + 1);
+    double column[size];
     for (std::size_t position = 0; position < count; ++position) {
         for (std::size_t k = 0; k <= order; ++k) column[k] = differences[k][position];
         for (std::size_t row = 0; row <= order; ++row) {
@@ -256,29 +259,37 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
     const double epsilon = std::numeric_limits<double>::epsilon();
     if (n == 0) return;
 
-    // The error groups by position.
-    std::vector<std::size_t> position(count, std::numeric_limits<std::size_t>::max());
-    for (std::size_t row = 0; row < n; ++row) position[integratedStates[row]] = row;
-    std::vector<std::vector<std::size_t>> groups;
-    for (const auto& group : system.errorGroups) {
-        groups.emplace_back();
-        for (const auto index : group) if (position[index] != std::numeric_limits<std::size_t>::max()) groups.back().push_back(position[index]);
+    // The error groups by position: worked out at the first global step and kept with the system (StiffSystem::bdfLayout).
+    auto& layout = system.bdfLayout;
+    if (layout.count != count) {
+        layout.count = count;
+        auto& position = layout.position;
+        position.assign(count, std::numeric_limits<std::size_t>::max());
+        for (std::size_t row = 0; row < n; ++row) position[integratedStates[row]] = row;
+        layout.groups.clear();
+        for (const auto& group : system.errorGroups) {
+            layout.groups.emplace_back();
+            for (const auto index : group) if (position[index] != std::numeric_limits<std::size_t>::max()) layout.groups.back().push_back(position[index]);
+        }
+        // Newton's corrections are measured over every integrated state; in the mass-matrix form the error groups may leave the algebraic
+        // states out, and the error is then measured over the states they hold.
+        layout.newtonGroups = layout.groups;
+        if (!system.algebraic.empty() && system.measuredCount < n) {
+            std::vector<unsigned char> grouped(n, 0);
+            for (const auto& group : layout.groups) for (const auto row : group) grouped[row] = 1;
+            layout.newtonGroups.emplace_back();
+            for (std::size_t row = 0; row < n; ++row) if (!grouped[row]) layout.newtonGroups.back().push_back(row);
+        }
+        layout.differentialGroups.clear();
+        for (const auto& group : system.differentialGroups) {
+            layout.differentialGroups.emplace_back();
+            for (const auto index : group) if (position[index] != std::numeric_limits<std::size_t>::max()) layout.differentialGroups.back().push_back(position[index]);
+        }
     }
-    // Newton's corrections are measured over every integrated state; in the mass-matrix form the error groups may leave the algebraic states
-    // out, and the error is then measured over the states they hold.
+    const auto& groups = layout.groups;
+    const auto& newtonGroups = layout.newtonGroups;
+    const auto& differentialGroups = layout.differentialGroups;
     const std::size_t measured = system.algebraic.empty() ? n : std::max<std::size_t>(1, system.measuredCount);
-    auto newtonGroups = groups;
-    if (!system.algebraic.empty() && system.measuredCount < n) {
-        std::vector<unsigned char> grouped(n, 0);
-        for (const auto& group : groups) for (const auto row : group) grouped[row] = 1;
-        newtonGroups.emplace_back();
-        for (std::size_t row = 0; row < n; ++row) if (!grouped[row]) newtonGroups.back().push_back(row);
-    }
-    std::vector<std::vector<std::size_t>> differentialGroups;
-    for (const auto& group : system.differentialGroups) {
-        differentialGroups.emplace_back();
-        for (const auto index : group) if (position[index] != std::numeric_limits<std::size_t>::max()) differentialGroups.back().push_back(position[index]);
-    }
 
     StepScratch scratch;
     auto& f0 = scratch.zeros(count);
@@ -299,7 +310,8 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         ++evaluation;
         ++statistics.evaluations;
     };
-    ShiftedFactorisation factorisation;
+    // Factorised afresh at the global step's start, as every one is (a matrix bitwise the one the factorisation holds is not done again).
+    auto& factorisation = history.factorisation;
     bool factored = false;
     double factoredShift = 0.0;
 
@@ -413,7 +425,7 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
     // A located event the step is to land on; NaN for none.
     double eventTarget = std::numeric_limits<double>::quiet_NaN();
     const bool locating = events.active();
-    std::vector<double> updated(BdfCoefficients::maximumOrder + 3);
+    double updated[BdfCoefficients::maximumOrder + 3] = {};
     // The Jacobian afresh where the run is, and the table started again at order 1: after the right-hand side jumps. The differences'
     // scratch holds the states it starts from (after an accepted step it still held the step's start, so the columns were perturbed
     // about a point the others were not at).

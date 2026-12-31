@@ -60,19 +60,19 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 
 ## 정확도와 속도
 
-**정확도 검사 616개 중 616개 통과, 그중 227개는 우리가 작성하지 않은 문제입니다.** 96개는 공개된 그대로 사용했고(Modelica Standard Library 참조 결과, FMI Reference FMUs, 공개된 테스트 모음의 강성 문제), 131개는 문헌의 고전 방정식, 389개는 독립적인 도구와 대조한 자체 모델입니다.
+**정확도 검사 671개 중 671개 통과, 그중 254개는 우리가 작성하지 않은 문제입니다.** 123개는 공개된 그대로 사용했고(Modelica Standard Library 참조 결과, FMI Reference FMUs, 공개된 테스트 모음의 두 문제), 131개는 문헌의 고전 방정식, 417개는 독립적인 도구와 대조한 자체 모델입니다.
 
 **같은 정확도에서의 속도:** 오차가 1e-6 이하인 가장 빠른 풀이로, 각 도구에서 같은 방정식, 허용 오차, 출력 샘플을 쓰고 그 결과를 낸 방법을 함께 보여 줍니다. 낮을수록 좋으며, ★는 각 행에서 가장 빠른 것입니다.
 
 | 문제 | Konjugate | Julia | OpenModelica |
 | :--- | :---: | :---: | :---: |
-| **Robertson 반응 속도론**<br><sub>속도 상수가 0.04에서 3·10⁷에 이르는 세 화학종, 고전적인 강성 테스트</sub> | ★&nbsp;**0.79&nbsp;ms**<br><sub>Rodas4</sub> | 1.14&nbsp;ms<br><sub>Rodas5P</sub> | 1.20&nbsp;ms<br><sub>Radau IIA</sub> |
-| **벅 컨버터**<br><sub>156 스위칭 주기에 걸친 스위칭 전력 변환기</sub> | 6.53&nbsp;ms<br><sub>Rodas4</sub> | 38.1&nbsp;ms<br><sub>Rodas4</sub> | ★&nbsp;**6.27&nbsp;ms**<br><sub>ESDIRK</sub> |
-| **Van der Pol, μ = 1000**<br><sub>이완 발진기, 강성</sub> | 2.14&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.41&nbsp;ms**<br><sub>Rodas5P</sub> | 4.52&nbsp;ms<br><sub>Radau IIA</sub> |
-| **Lorenz 시스템**<br><sub>카오스, 처음 10초, 적응형 명시적 방법으로</sub> | ★&nbsp;**0.53&nbsp;ms**<br><sub>Tsit5</sub> | 0.55&nbsp;ms<br><sub>Tsit5</sub> | 1.77&nbsp;ms<br><sub>Tsit5</sub> |
-| **열 격자, 1,024 노드**<br><sub>32 × 32 열용량 격자에서의 열전도, 강성</sub> | 13.9&nbsp;ms<br><sub>Rodas5P</sub> | 15.0&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**13.8&nbsp;ms**<br><sub>ESDIRK</sub> |
+| **Robertson 반응 속도론**<br><sub>속도 상수가 0.04에서 3·10⁷에 이르는 세 화학종, 고전적인 강성 테스트</sub> | ★&nbsp;**0.62&nbsp;ms**<br><sub>Rodas4</sub> | 1.18&nbsp;ms<br><sub>Rodas5P</sub> | 1.23&nbsp;ms<br><sub>Radau IIA</sub> |
+| **벅 컨버터**<br><sub>156 스위칭 주기에 걸친 스위칭 전력 변환기</sub> | ★&nbsp;**5.45&nbsp;ms**<br><sub>Rodas4</sub> | 47.3&nbsp;ms<br><sub>Rodas4</sub> | 6.30&nbsp;ms<br><sub>ESDIRK</sub> |
+| **Van der Pol, μ = 1000**<br><sub>이완 발진기, 강성</sub> | 1.80&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.42&nbsp;ms**<br><sub>Rodas5P</sub> | 4.53&nbsp;ms<br><sub>Radau IIA</sub> |
+| **Lorenz 시스템**<br><sub>카오스, 처음 10초, 적응형 명시적 방법으로</sub> | ★&nbsp;**0.49&nbsp;ms**<br><sub>Tsit5</sub> | 0.56&nbsp;ms<br><sub>Tsit5</sub> | 1.80&nbsp;ms<br><sub>Tsit5</sub> |
+| **열 격자, 1,024 노드**<br><sub>32 × 32 열용량 격자에서의 열전도, 강성</sub> | ★&nbsp;**11.8&nbsp;ms**<br><sub>Rodas5P</sub> | 15.1&nbsp;ms<br><sub>Rodas5P</sub> | 13.9&nbsp;ms<br><sub>ESDIRK</sub> |
 
-<sub>MacBook Air(M1) 한 대에서 Konjugate 3.0.9를 Julia의 DifferentialEquations.jl 및 OpenModelica 1.28(베타)과 비교했습니다. 보고서의 5개 행입니다. Konjugate가 내보낸 C++까지 포함한 전체 비교는 7개 문제를 8개 허용 오차에서 다루며, Konjugate가 가장 뒤처지는 곳도 보여 줍니다(1,024 노드 격자에서의 적응형 방법, OpenModelica의 5.6 ms와 Julia의 6.4 ms 대비 10.4 ms). 벅 컨버터에서는 모든 도구에 방정식만 주며, Konjugate와 OpenModelica는 거기서 스위칭을 찾아냅니다. 정확한 스위칭 시각을 알려 주면 Julia는 1.5 ms가 걸립니다. 각 셀은 그 도구에서 가장 빠른 강성 방법이며(Lorenz 시스템은 적응형 명시적 방법), Konjugate와 Julia는 둘 다 Rodas4와 Rodas5P를, OpenModelica는 Radau IIA와 ESDIRK를 제공합니다. 방법끼리 비교하면 Konjugate의 Rodas4는 Robertson 반응 속도론을 Julia의 2.27 ms 대비 0.79 ms에 풀고, Rodas5P끼리는 Julia의 1.14 ms 대비 0.91 ms입니다.</sub>
+<sub>MacBook Air(M1) 한 대에서 2026년 12월 31일에 빌드한 Konjugate(3.1.3 이후)를 Julia의 DifferentialEquations.jl 및 OpenModelica 1.28(베타)과 비교했습니다. 보고서의 5개 행입니다. Konjugate가 내보낸 C++까지 포함한 전체 비교는 11개 문제를 8개 허용 오차에서 다루며, Konjugate가 가장 뒤처지는 곳도 보여 줍니다(노드의 변화율이 대수적인 Modelica Standard Library의 Cauer 저역 통과 필터, Julia의 1.12 ms 대비 Rodas5P로 31.8 ms). 벅 컨버터에서는 모든 도구에 방정식만 주며, Konjugate와 OpenModelica는 거기서 스위칭을 찾아냅니다. 정확한 스위칭 시각을 알려 주면 Julia는 1.8 ms가 걸립니다. 각 셀은 그 도구에서 가장 빠른 강성 방법이며(Lorenz 시스템은 적응형 명시적 방법), Konjugate와 Julia는 둘 다 Rodas4와 Rodas5P를, OpenModelica는 Radau IIA와 ESDIRK를 제공합니다. 방법끼리 비교하면 Konjugate의 Rodas4는 Robertson 반응 속도론을 Julia의 2.18 ms 대비 0.62 ms에 풀고, Rodas5P끼리는 Julia의 1.18 ms 대비 0.76 ms입니다.</sub>
 
 모든 수치, 플롯, 원시 데이터는 [벤치마크 보고서](https://web.konjugate.com/benchmarks/)에 있습니다. 어떻게 측정했는지, 어디까지 믿을 수 있는지는 [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html)에 있습니다. 테스트 모음 자체는 [benchmarks/](../benchmarks/README.md)에 있습니다.
 

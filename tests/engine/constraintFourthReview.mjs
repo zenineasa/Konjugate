@@ -633,12 +633,15 @@ async function modelExchangeParameterJump() {
     // The rocker's angle moved by the change (else the check sees nothing).
     assert.ok(Math.abs(afterValues[2] - beforeValues[2]) > 0.05, `The four-bar's rocker hardly moved: ${beforeValues} -> ${afterValues}.`);
     const names = ['Linkage.Coupler angle', 'Linkage.Rocker angle'];
+    // Each condition's coupler, named after its owner and condition, as the export names a symbol two conditions share (fmiCodeGen.mjs).
+    const couplerNames = document.nodes[0].conditions.filter((condition) => condition.parameters.some((item) => item.symbol === 'coupler')).map((condition) => `${document.nodes[0].name}.${condition.name}.coupler`);
+    const setCouplers = couplerNames.map((name) => ({ op: 'set', name, value: 7.9 }));
     for (const fmiVersion of ['2.0', '3.0']) {
         const bytes = await generateFmuPackage(document, { modelName: 'M', fmiVersion, modelExchange: true, engineOptions: options });
         // At t = 0.5 on the engine's crank angle, the angles read; the coupler set in Event Mode; then at t = 0.51 on the engine's crank angle
         // there, the angles read: found from the point the event kept, as the engine's step found them from the angles it settled.
         const records = await fmpyScript(bytes, [{ op: 'start' }, { op: 'time', value: 0.5 }, { op: 'states', values: [beforeValues[0]] }, { op: 'completed' }, { op: 'get', names },
-            { op: 'enterEvent' }, { op: 'set', name: 'coupler [5]', value: 7.9 }, { op: 'set', name: 'coupler [9]', value: 7.9 }, { op: 'eventLoop' }, { op: 'continuous' }, { op: 'get', names },
+            { op: 'enterEvent' }, ...setCouplers, { op: 'eventLoop' }, { op: 'continuous' }, { op: 'get', names },
             { op: 'time', value: 0.51 }, { op: 'states', values: [afterValues[0]] }, { op: 'get', names }]);
         const failed = records.find((record) => record?.error);
         assert.ok(!failed, `The four-bar's Model Exchange FMU (FMI ${fmiVersion}): ${failed?.error} (${JSON.stringify(records)}).`);
@@ -648,7 +651,7 @@ async function modelExchangeParameterJump() {
         // The FMU state taken in Event Mode after the change, before the update, and set back once the update is done: the update after it
         // solves again (the state carries that a value was set in Event Mode, and the mode).
         const restored = await fmpyScript(bytes, [{ op: 'start' }, { op: 'time', value: 0.5 }, { op: 'states', values: [beforeValues[0]] }, { op: 'completed' },
-            { op: 'enterEvent' }, { op: 'set', name: 'coupler [5]', value: 7.9 }, { op: 'set', name: 'coupler [9]', value: 7.9 }, { op: 'save' },
+            { op: 'enterEvent' }, ...setCouplers, { op: 'save' },
             { op: 'eventLoop' }, { op: 'continuous' }, { op: 'enterEvent' }, { op: 'load' }, { op: 'eventLoop' }, { op: 'continuous' },
             { op: 'time', value: 0.51 }, { op: 'states', values: [afterValues[0]] }, { op: 'get', names }]);
         const failedAgain = restored.find((record) => record?.error);

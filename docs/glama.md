@@ -10,7 +10,7 @@ status: draft
 
 # Konjugate's MCP server on Glama
 
-[Glama](https://glama.ai/mcp/servers) lists MCP servers and checks each one by building it in a container from settings its maintainer gives in the server's **Admin › Dockerfile** form, starting it over standard input and output, connecting and listing its tools. Glama makes the Dockerfile from those fields itself; a Dockerfile cannot be pasted. Its Dockerfile starts from `debian:bookworm-slim`, installs Node.js from NodeSource and `git`, `curl` and `ca-certificates`, clones the repository into `/app`, runs each build step there, and starts the server through `mcp-proxy` with the start command's arguments.
+[Glama](https://glama.ai/mcp/servers) lists MCP servers and checks each one by building it in a container from settings its maintainer gives in the server's **Admin › Dockerfile** form, starting it over standard input and output, connecting and listing its tools. Glama makes the Dockerfile from those fields itself; a Dockerfile cannot be pasted. Its Dockerfile starts from `debian:bookworm-slim`, installs Node.js from NodeSource and `git`, `curl` and `ca-certificates`, clones the repository into `/app`, runs each build step there, and starts the server with the CMD arguments, which run it through `mcp-proxy`.
 
 The container has no Konjugate app and no Electron, so it runs the server with plain Node: `node bin/konjugate-mcp.mjs` ([Command-line use](engineCli.md#konjugates-mcp-server-without-the-app)). That is the same server as the app's `konjugate --cli mcp`, minus what needs the app: `open_in_app`, `list_app_projects`, `show`, `get_selection`, `fork_run` and window ids (`w3`) answer that this copy runs without the app. Models are built, run, fitted and saved as in the app's server, with Konjugate's engine.
 
@@ -18,14 +18,15 @@ The container has no Konjugate app and no Electron, so it runs the server with p
 
 | Field | Value |
 | --- | --- |
+| Base image | `debian:bookworm-slim` |
 | Node.js version | `24` (the repository's `engines` asks for 24.19.0 or newer; NodeSource's 24.x is newer) |
 | Python version | any; the server does not use Python |
 | Build steps | `["bash scripts/glamaBuild.sh"]` |
-| CMD arguments | `["node", "--", "bin/konjugate-mcp.mjs", "--workspace", "/data"]` |
+| CMD arguments | `["mcp-proxy", "--", "node", "bin/konjugate-mcp.mjs", "--workspace", "/data"]` |
 | Environment variables JSON schema | `{"type": "object", "properties": {}, "required": []}` |
 | Pinned commit SHA | empty: the build step checks out the latest release itself |
 
-The CMD arguments follow `mcp-proxy`: the command, then `--`, then its arguments, so that `--workspace` reaches the server rather than the proxy. Projects are read and written in `/data`, Glama's optional volume; without it, the folder is made in the container and lost with it.
+Glama writes the CMD arguments into the Dockerfile as they are, so they start with `mcp-proxy`, which serves the standard-input server to Glama; after `--` come the server's command and its arguments, so that `--workspace` reaches the server rather than the proxy. Projects are read and written in `/data`, Glama's optional volume; without it, the folder is made in the container and lost with it.
 
 ## What the build step does
 

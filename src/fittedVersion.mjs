@@ -77,8 +77,8 @@ export function choiceProblems(inputs, outputs, runs) {
     return problems;
 }
 
-// The settling a part that remembers is run with: `timeStep` seconds a step, `duration` seconds a run, the last `window` seconds within
-// `tolerance` (relative). A part that keeps nothing needs one step and no settling.
+// The settling a part that remembers is run with: `timeStep` seconds a step, `duration` seconds a run, each output averaged over the last
+// `window` seconds, whose two halves' averages agree within `tolerance` (relative). A part that keeps nothing needs one step and no settling.
 export function defaultSettle(needsSettling, timeStep = 1) {
     return needsSettling ? { rule: 'window', duration: 100 * timeStep, window: 10 * timeStep, tolerance: 1e-6 } : { rule: 'none' };
 }

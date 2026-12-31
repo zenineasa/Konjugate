@@ -115,10 +115,21 @@ test('a bench is the part alone, every input a value, each fitted output an Upda
     assert.ok(partNeedsSettling(plugin, { ok: true, inputs: [], outputs: [] }));
     assert.ok(!partNeedsSettling(plugin, { ok: true, inputs: [], outputs: [], remembers: false }));
     assert.throws(() => benchDocument(document, { kind: 'node', nodeId: 1 }, {}), /no value for input temperature/);
-    // Settled when every output changed by at most the tolerance over the window.
+    // Each output is its average over the window, settled when the averages over the window's two halves differ by at most the tolerance.
     const result = { samples: [0, 1, 2, 3].map((time) => ({ time, states: [{ stateId: outputs[0].stateId, value: time < 2 ? time : 2 + 1e-9 * time }] })) };
-    assert.deepEqual(benchSample(result, outputs, { window: 1, tolerance: 1e-6 }), { outputs: { reactivity: 2 + 3e-9 }, settled: true });
+    assert.deepEqual(benchSample(result, outputs, { window: 1, tolerance: 1e-6 }), { outputs: { reactivity: ((2 + 2e-9) + (2 + 3e-9)) / 2 }, settled: true });
     assert.equal(benchSample(result, outputs, { window: 2, tolerance: 1e-6 }).settled, false);
+    assert.deepEqual(benchSample(result, outputs, { window: 0, tolerance: 1e-6 }), { outputs: { reactivity: 2 + 3e-9 }, settled: true }, 'A window of one instant is its value.');
+    assert.deepEqual(benchSample(result, outputs), { outputs: { reactivity: 2 + 3e-9 }, settled: true }, 'Without settling, the last value.');
+    // A turbulent room's temperature flickers by a kelvin about 300 K: settled on average, at its average, though no instant is steady.
+    const flicker = (drift) => ({ samples: Array.from({ length: 41 }, (_, index) => ({ time: 6 * index,
+        states: [{ stateId: outputs[0].stateId, value: 300 + 0.5 * Math.sin(1.7 * index) + drift * 6 * index }] })) });
+    const steady = benchSample(flicker(0), outputs, { window: 120, tolerance: 0.002 });
+    assert.ok(steady.settled, 'Flicker about a steady value settles.');
+    assert.ok(Math.abs(steady.outputs.reactivity - 300) < 0.1, `its average: ${steady.outputs.reactivity}`);
+    assert.equal(benchSample(flicker(0.02), outputs, { window: 120, tolerance: 0.002 }).settled, false, 'Rising by 0.02 K/s it has not settled.');
+    const broken = { samples: [0, 1, 2].map((time) => ({ time, states: [{ stateId: outputs[0].stateId, value: time === 1 ? NaN : 1 }] })) };
+    assert.equal(benchSample(broken, outputs, { window: 2, tolerance: 1 }).settled, false, 'A value not a number never settles.');
 });
 
 test('the memory a run took goes to the one watching the runs, not into the sample kept', async () => {

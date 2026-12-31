@@ -147,23 +147,34 @@ export function benchConfiguration({ timeStep = 1, settle = null } = {}) {
     return { name: 'Test bench', targetTime, globalTimeStep: timeStep, outputInterval: timeStep, execution: { backend: 'serial' } };
 }
 
-// A run's sample: each output's value at its last instant, and whether it had settled: over the last `settle.window` seconds, every output
-// changed by at most `settle.tolerance` times the larger of 1 and its size. Without `settle`, settled.
+// A run's sample. Without `settle`, each output's value at the run's last instant, settled. With it, each output's average over the last
+// `settle.window` seconds, and whether it had settled: the averages over that window's first and second halves differ by at most
+// `settle.tolerance` times the larger of 1 and its size. An output that flickers about a steady value, as a turbulent room's temperatures
+// do, settles on average where its value at an instant never stops moving; an output still drifting does not. With a window holding one
+// instant, its value there, settled.
 export function benchSample(result, outputs, settle = null) {
     const samples = result?.samples ?? [];
     if (!samples.length) throw new Error('The bench run gave no samples.'); // i18n-ignore: for the code calling it
     const last = samples[samples.length - 1];
     const valueAt = (sample, stateId) => sample.states.find((state) => same(state.stateId, stateId))?.value;
-    const values = Object.fromEntries(outputs.map((output) => [output.key, valueAt(last, output.stateId)]));
-    if (!settle) return { outputs: values, settled: true };
+    if (!settle) return { outputs: Object.fromEntries(outputs.map((output) => [output.key, valueAt(last, output.stateId)])), settled: true };
     const from = last.time - (settle.window ?? 0);
     const tail = samples.filter((sample) => sample.time >= from - 1e-12);
     const tolerance = settle.tolerance ?? 1e-6;
-    const settled = outputs.every((output) => {
+    const average = (series) => series.reduce((sum, value) => sum + value, 0) / series.length;
+    const values = {};
+    let settled = true;
+    for (const output of outputs) {
         const series = tail.map((sample) => valueAt(sample, output.stateId));
-        if (series.some((value) => !Number.isFinite(value))) return false;
-        const change = Math.max(...series) - Math.min(...series);
-        return change <= tolerance * Math.max(1, Math.abs(values[output.key]));
-    });
+        values[output.key] = average(series);
+        if (series.some((value) => !Number.isFinite(value))) {
+            settled = false;
+            continue;
+        }
+        if (series.length < 2) continue;
+        const half = Math.floor(series.length / 2);
+        const change = Math.abs(average(series.slice(series.length - half)) - average(series.slice(0, half)));
+        if (change > tolerance * Math.max(1, Math.abs(values[output.key]))) settled = false;
+    }
     return { outputs: values, settled };
 }

@@ -36,6 +36,7 @@
         { "id": "papers/fireflySynchrony", "domains": ["electrical"], "topics": ["papers", "driveItLive"] },
         { "id": "papers/maglevCascade", "domains": ["electrical", "control"], "topics": ["papers", "driveItLive"] },
         { "id": "papers/krustyFreeRun", "domains": ["thermal"], "topics": ["papers", "driveItLive"] },
+        { "id": "papers/ventilatedRoomHeating", "domains": ["thermal", "fluid", "control"], "topics": ["papers", "driveItLive"] },
         { "id": "papers/convectionLoopControl", "domains": ["thermal", "fluid", "control"], "topics": ["papers", "driveItLive"] }
     ]
 }

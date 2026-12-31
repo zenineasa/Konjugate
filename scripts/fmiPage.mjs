@@ -25,12 +25,14 @@ const slug = (text) => text.toLowerCase().replace(/<[^>]+>/g, '').replace(/&[a-z
 const size = (bytes) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
 
 // The examples' folders and their files, in the order a reader wants them. An example's folder is named by its model (FMI 2.0), or sits
-// in a folder named by its FMI version (3.0/ThermalEquilibrium); its files are named by the model either way.
+// in a folder named by its FMI version (3.0/ThermalEquilibrium), by its interface (ModelExchange/BouncingBall), or both
+// (3.0/ModelExchange/BouncingBall): a folder holding only folders groups examples; its files are named by the model either way.
 const fileOrder = [['.fmu', 'FMU'], ['_ref.csv', 'Reference result'], ['_ref.opt', 'Experiment'], ['Readme.txt', 'Readme']];
-const isFmiVersionFolder = (name) => /^\d+\.\d+$/.test(name);
 export function exampleFolders() {
-    const directories = (path) => readdirSync(path, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => name);
-    const names = directories(examplesDirectory).flatMap((name) => (isFmiVersionFolder(name) ? directories(join(examplesDirectory, name)).map((model) => `${name}/${model}`) : [name]));
+    const entries = (name) => readdirSync(join(examplesDirectory, name), { withFileTypes: true });
+    const folders = (name) => entries(name).filter((entry) => entry.isDirectory()).map((entry) => posix.join(name, entry.name));
+    const examplesIn = (name) => (entries(name).some((entry) => entry.isFile()) ? [name] : folders(name).flatMap(examplesIn));
+    const names = folders('').flatMap(examplesIn);
     return names.map((name) => {
         const model = posix.basename(name);
         const files = readdirSync(join(examplesDirectory, name)).map((file) => {

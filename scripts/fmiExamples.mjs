@@ -1,7 +1,8 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// The example FMUs in examples/fmi/ (the FMI compatibility page, examples/fmi/README.md): which Konjugate projects they are
-// exported from, with which run configuration, and how their reference results are computed. Shared by
+// The example FMUs in examples/fmi/ (the FMI compatibility page, examples/fmi/README.md), Co-Simulation (fmiExamples) and Model Exchange
+// (fmiModelExchangeExamples): which Konjugate projects they are exported from, with which run configuration, and how their reference
+// results are computed. Shared by
 // scripts/generateFmiExamples.mjs, which writes them, tests/fmiExamples.test.mjs, which checks the files against each other and
 // the exporter's code generation without a compiler, and tests/engine/fmiExamples.mjs, which reruns the engine and simulates the
 // FMUs with FMPy (a release check).
@@ -31,9 +32,11 @@ export const engineOptions = { applicationPath: repositoryRoot, resourcesPath: '
 // examples/fmi/<Model_Name>/ and as FMI 3.0 into examples/fmi/3.0/<Model_Name>/, the same model with the same reference result.
 export const fmiVersions = ['2.0', '3.0'];
 
-// An example's folder, relative to examplesDirectory.
+// An example's folder, relative to examplesDirectory: a Model Exchange example (fmiModelExchangeExamples) sits in ModelExchange/, beside
+// the Co-Simulation ones (ModelExchange/BouncingBall, 3.0/ModelExchange/BouncingBall).
 export function exampleFolder(example, fmiVersion = '2.0') {
-    return fmiVersion === '3.0' ? `3.0/${example.name}` : example.name;
+    const name = example.modelExchange ? `ModelExchange/${example.name}` : example.name;
+    return fmiVersion === '3.0' ? `3.0/${name}` : name;
 }
 
 export const fmiExamples = [
@@ -112,6 +115,82 @@ export const fmiExamples = [
     }
 ];
 
+// The Model Exchange examples: the same kind of folder, files and rules, exported with the export dialog's "FMU (FMI 2.0 Model Exchange)"
+// and "FMU (FMI 3.0 Model Exchange)" (generateFmuPackage's `modelExchange`), into examples/fmi/ModelExchange/<Model_Name>/ and
+// examples/fmi/3.0/ModelExchange/<Model_Name>/. A host integrates a Model Exchange FMU with its own solver, so its reference result is the
+// engine's run of the project under an accurate method (Tsit5 at a relative and absolute tolerance of 1e-10, each bounce located), not a
+// fixed-step one: a host's solver at the .opt's RelTol comes within about that of it. `globalTimeStep` is the run's global step, which
+// FMI 2.0 states in a vendor annotation; these models have no Updates, so it makes no time events. `constantParameters`: live parameters
+// (inputs of an export) exported as tunable parameters, so the FMU has no inputs.
+export const fmiModelExchangeExamples = [
+    {
+        name: 'BouncingBall',
+        modelExchange: true,
+        project: 'examples/bouncingBall.kjt',
+        constantParameters: ['restitution'],
+        run: { globalTimeStep: 0.01, method: 'tsit5', tolerance: { relative: 1e-10, absolute: 1e-10 } },
+        startTime: 0, stopTime: 5, stepSize: 0.01, relTol: 1e-6,
+        readme: [
+            'A ball dropped from rest at 1 m (g = 9.81 m/s^2) bounces back at 0.8 of its speed each time its height falls below 0, until a',
+            'bounce would be slower than 0.1 m/s; from then on it rests on the floor (gravity acts only while it is above the floor or rising).',
+            'It is the shipped example examples/bouncingBall.kjt, its coefficient of restitution (a live parameter there) a tunable parameter.'
+        ],
+        features: {
+            '2.0': [
+                'FMI features it tests: FMI 2.0 Model Exchange; two continuous states (height and velocity), each an output with its',
+                'derivative variable and the derivatives\' dependencies in ModelStructure; three event indicators (numberOfEventIndicators="3":',
+                'the bounce, and the two comparisons that switch gravity off), state events at which fmi2NewDiscreteStates resets the velocity',
+                'and says the continuous states changed (valuesOfContinuousStatesChanged); providesDirectionalDerivative="true"; three tunable',
+                'real parameters; fmi2GetFMUstate/fmi2SetFMUstate and fmi2SerializeFMUstate (canGetAndSetFMUstate="true"); no time events.'
+            ],
+            '3.0': [
+                'FMI features it tests: FMI 3.0 Model Exchange; two continuous Float64 states (height and velocity), each an output with',
+                'its derivative variable (derivative="...") and ContinuousStateDerivative dependencies; three EventIndicator variables (the',
+                'bounce, and the two comparisons that switch gravity off), state events at which fmi3UpdateDiscreteStates resets the velocity',
+                'and says the continuous states changed (valuesOfContinuousStatesChanged); providesDirectionalDerivatives="true"; three',
+                'tunable Float64 parameters, two with declared units; the independent variable "time"; fmi3GetFMUState/fmi3SetFMUState and',
+                'fmi3SerializeFMUState (canGetAndSetFMUState="true"); no time events.'
+            ]
+        }
+    },
+    {
+        name: 'SpringMassDamper',
+        modelExchange: true,
+        project: 'examples/springMassDamper.kjt',
+        run: { globalTimeStep: 0.01, method: 'tsit5', tolerance: { relative: 1e-10, absolute: 1e-10 } },
+        startTime: 0, stopTime: 10, stepSize: 0.05, relTol: 1e-6,
+        readme: [
+            'A 1 kg mass on a spring (4 N/m) and a damper (0.4 N*s/m) to a fixed support, released from 0.1 m: a damped oscillation of',
+            'period about 3.2 s. It is the shipped example examples/springMassDamper.kjt, the model of the Co-Simulation example',
+            'SpringMassDamper, here integrated by the host.'
+        ],
+        features: {
+            '2.0': [
+                'FMI features it tests: FMI 2.0 Model Exchange; two continuous states (displacement and velocity of the mass), each an',
+                'output with its derivative variable and the derivatives\' dependencies in ModelStructure, and two discrete outputs (the',
+                'fixed support\'s); no event indicators and no events (numberOfEventIndicators="0"); providesDirectionalDerivative="true", the',
+                'Jacobian exact; four tunable real parameters (two of them named by their relationships, "Spring force.mass" and',
+                '"Damper force.mass"); fmi2GetFMUstate/fmi2SetFMUstate and fmi2SerializeFMUstate (canGetAndSetFMUstate="true").'
+            ],
+            '3.0': [
+                'FMI features it tests: FMI 3.0 Model Exchange; two continuous Float64 states (displacement and velocity of the mass), each',
+                'an output with its derivative variable and ContinuousStateDerivative dependencies, and two discrete outputs (the fixed',
+                'support\'s); no event indicators and no events; providesDirectionalDerivatives="true", the Jacobian exact; four tunable',
+                'Float64 parameters with declared units; the independent variable "time"; fmi3GetFMUState/fmi3SetFMUState and',
+                'fmi3SerializeFMUState (canGetAndSetFMUState="true").'
+            ]
+        }
+    }
+];
+
+// Every example, Co-Simulation and Model Exchange.
+export const allFmiExamples = [...fmiExamples, ...fmiModelExchangeExamples];
+
+// The options an example is exported with (generateFmuPackage, and describeFmu for its modelDescription.xml).
+export function exportOptions(example, fmiVersion) {
+    return { modelName: example.name, engineOptions, fmiVersion, stopTime: example.stopTime, ...(example.modelExchange ? { modelExchange: true } : {}) };
+}
+
 async function heatedRoomDocument() {
     const shared = [['setpoint', 293.15, 'K'], ['kp', 50, 'W/K'], ['ki', 5, 'W/(K*s)'], ['kd', 1, 'W*s/K'], ['maxPower', 2000, 'W'], ['sensorNoise', 0.1, 'K']]
         .map(([symbol, value, unit], index) => ({ id: 500 + index, name: symbol, symbol, value, unit, mode: 'constant' }));
@@ -151,9 +230,26 @@ export async function exportDocument(example) {
         : await heatedRoomDocument();
     const document = stripEdgeGroups(executionProjectDocument(source));
     if (source.ownership) document.ownership = source.ownership;
-    document.runConfigurations = [{ id: 900, name: 'FMI example', globalTimeStep: example.run.globalTimeStep, outputInterval: example.stepSize, method: example.run.method }];
+    if (example.constantParameters) makeConstant(document, example.constantParameters);
+    document.runConfigurations = [{
+        id: 900, name: 'FMI example', globalTimeStep: example.run.globalTimeStep, outputInterval: example.stepSize, method: example.run.method,
+        ...(example.run.tolerance ? { tolerance: example.run.tolerance } : {})
+    }];
     document.activeRunConfigurationId = 900;
     return document;
+}
+
+// Every parameter of the document with one of these symbols made constant (a live parameter is an input of an export, a constant one a
+// tunable parameter), wherever it is declared.
+function makeConstant(document, symbols) {
+    const visit = (value) => {
+        if (Array.isArray(value)) value.forEach(visit);
+        else if (value && typeof value === 'object') {
+            if (symbols.includes(value.symbol) && typeof value.mode === 'string' && 'value' in value) value.mode = 'constant';
+            Object.values(value).forEach(visit);
+        }
+    };
+    visit(document);
 }
 
 // The FMI variable name of every state, as src/fmiCodeGen.mjs names it ("Node.State"), in value-reference order.
@@ -195,7 +291,8 @@ export async function engineReference(example, workDirectory, executable = engin
     await writeFile(modelPath, await encodeProjectFile(JSON.stringify(document)));
     await writeFile(configurationPath, JSON.stringify({
         name: example.name, targetTime: example.stopTime, globalTimeStep: example.run.globalTimeStep, outputInterval: example.stepSize,
-        method: example.run.method, execution: { backend: 'serial' }, providers: { cpp: { sdkPath: join(repositoryRoot, 'engine') } }
+        method: example.run.method, ...(example.run.tolerance ? { tolerance: example.run.tolerance } : {}),
+        execution: { backend: 'serial' }, providers: { cpp: { sdkPath: join(repositoryRoot, 'engine') } }
     }));
     const run = await execute(executable, ['run', modelPath, '--configuration', configurationPath, '--output', resultPath]);
     if (run.code !== 0) throw new Error(`The engine could not run ${example.name}: ${run.stderr || run.stdout}`);
@@ -269,6 +366,19 @@ export function fmuPlatforms(entries) {
 }
 
 export function readmeText(example, platforms, fmiVersion = '2.0') {
+    const files = example.modelExchange ? [
+        `Files: ${example.name}.fmu (FMI ${fmiVersion} Model Exchange, binaries for ${platforms.join(', ')} only; no source code FMU, which Konjugate`,
+        `does not export), ${example.name}_ref.csv (the Konjugate engine's own run of the same project under Tsit5 at a relative and absolute`,
+        `tolerance of ${example.run.tolerance.relative}), ${example.name}_ref.opt.`,
+        `Simulate it from ${csvNumber(example.startTime)} s to ${csvNumber(example.stopTime)} s with output every ${csvNumber(example.stepSize)} s, with a variable-step solver (CVODE, say) at a`,
+        `relative tolerance of ${example.relTol} or tighter: the host integrates it, so its results come within its solver's error of the`,
+        'reference result, not equal to it. The FMU has no inputs.'
+    ] : [
+        `Files: ${example.name}.fmu (FMI ${fmiVersion} Co-Simulation, binaries for ${platforms.join(', ')} only; no source code FMU, which Konjugate`,
+        `does not export), ${example.name}_ref.csv (the Konjugate engine's own run of the same project), ${example.name}_ref.opt.`,
+        `Simulate it from ${csvNumber(example.startTime)} s to ${csvNumber(example.stopTime)} s with a communication step of ${csvNumber(example.stepSize)} s, or another whole multiple of`,
+        `its internal step of ${csvNumber(example.run.globalTimeStep)} s: a step that is not one is refused (${fmiVersion === '3.0' ? 'fmi3Error' : 'fmi2Error'}). The FMU has no inputs.`
+    ];
     return [
         `${example.name}: an FMU exported by Konjugate (https://github.com/zenineasa/Konjugate)`,
         '',
@@ -276,10 +386,7 @@ export function readmeText(example, platforms, fmiVersion = '2.0') {
         '',
         ...example.features[fmiVersion],
         '',
-        `Files: ${example.name}.fmu (FMI ${fmiVersion} Co-Simulation, binaries for ${platforms.join(', ')} only; no source code FMU, which Konjugate`,
-        `does not export), ${example.name}_ref.csv (the Konjugate engine's own run of the same project), ${example.name}_ref.opt.`,
-        `Simulate it from ${csvNumber(example.startTime)} s to ${csvNumber(example.stopTime)} s with a communication step of ${csvNumber(example.stepSize)} s, or another whole multiple of`,
-        `its internal step of ${csvNumber(example.run.globalTimeStep)} s: a step that is not one is refused (${fmiVersion === '3.0' ? 'fmi3Error' : 'fmi2Error'}). The FMU has no inputs.`,
+        ...files,
         '',
         'How it was made and checked, and how to regenerate it: examples/fmi/README.md.',
         ''

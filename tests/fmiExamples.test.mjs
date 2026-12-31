@@ -15,17 +15,20 @@ import test from 'node:test';
 import { unzipSync } from 'fflate';
 import { describeFmu } from '../src/fmiExport.mjs';
 import {
-    exampleFolder, examplesDirectory, exportDocument, fmiExamples, fmiVersions, fmuPlatforms, parseReferenceCsv, parseReferenceOptions, readmeText, sampleTimes
+    allFmiExamples, exampleFolder, examplesDirectory, exportDocument, exportOptions, fmiExamples, fmiModelExchangeExamples, fmiVersions, fmuPlatforms, parseReferenceCsv,
+    parseReferenceOptions, readmeText, sampleTimes
 } from '../scripts/fmiExamples.mjs';
 
 const subfolders = async (path) => (await readdir(path, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
 
-test('examples/fmi holds exactly the examples scripts/fmiExamples.mjs defines, FMI 2.0 beside FMI 3.0 in 3.0/', async () => {
-    assert.deepEqual(await subfolders(examplesDirectory), [...fmiExamples.map((example) => example.name), '3.0'].sort());
-    assert.deepEqual(await subfolders(join(examplesDirectory, '3.0')), fmiExamples.map((example) => example.name).sort());
+test('examples/fmi holds exactly the examples scripts/fmiExamples.mjs defines, FMI 2.0 beside FMI 3.0 in 3.0/, Model Exchange in ModelExchange/', async () => {
+    for (const version of ['', '3.0']) {
+        assert.deepEqual(await subfolders(join(examplesDirectory, version)), [...fmiExamples.map((example) => example.name), 'ModelExchange', ...(version ? [] : ['3.0'])].sort());
+        assert.deepEqual(await subfolders(join(examplesDirectory, version, 'ModelExchange')), fmiModelExchangeExamples.map((example) => example.name).sort());
+    }
 });
 
-for (const fmiVersion of fmiVersions) for (const example of fmiExamples) {
+for (const fmiVersion of fmiVersions) for (const example of allFmiExamples) {
     test(`${exampleFolder(example, fmiVersion)} (FMI ${fmiVersion}): the files the FMI tools page asks for, following its rules`, async () => {
         const folder = join(examplesDirectory, exampleFolder(example, fmiVersion));
         assert.deepEqual((await readdir(folder)).sort(), [`${example.name}.fmu`, `${example.name}_ref.csv`, `${example.name}_ref.opt`, 'Readme.txt'].sort());
@@ -45,16 +48,19 @@ for (const fmiVersion of fmiVersions) for (const example of fmiExamples) {
         rows.forEach((row, index) => assert.equal(row.length, names.length, `Row ${index + 2} has ${row.length} cells.`));
         assert.deepEqual(rows.map((row) => row[0]), sampleTimes(example), 'The rows go from StartTime to StopTime every StepSize.');
         rows.slice(1).forEach((row, index) => assert.ok(row[0] > rows[index][0], 'Time strictly increases.'));
+        // A Co-Simulation FMU's communication step; a Model Exchange FMU's global step, its Updates' period (FMI 2.0's vendor annotation).
         const internalSteps = example.stepSize / example.run.globalTimeStep;
         assert.ok(Math.abs(internalSteps - Math.round(internalSteps)) < 1e-9, 'StepSize is a whole number of the FMU\'s internal steps.');
 
         const fmu = unzipSync(new Uint8Array(await readFile(join(folder, `${example.name}.fmu`))));
         const committedXml = Buffer.from(fmu['modelDescription.xml']).toString('utf8');
         assert.match(committedXml, new RegExp(`fmiVersion="${fmiVersion.replace('.', '\\.')}"`));
+        assert.match(committedXml, example.modelExchange ? /<ModelExchange / : /<CoSimulation /);
+        assert.doesNotMatch(committedXml, example.modelExchange ? /<CoSimulation / : /<ModelExchange /);
         const variableNames = [...committedXml.matchAll(/<(?:ScalarVariable|Float64) name="([^"]*)"/g)].map((match) => match[1]);
         for (const name of names.slice(1)) assert.ok(variableNames.includes(name), `${name} is not a variable of ${example.name}.fmu.`);
 
-        const { modelIdentifier, xml } = describeFmu(await exportDocument(example), example.name, { fmiVersion, stopTime: example.stopTime });
+        const { modelIdentifier, xml } = describeFmu(await exportDocument(example), example.name, exportOptions(example, fmiVersion));
         assert.equal(committedXml, xml,
             `${example.name}.fmu was not made by today's exporter (its modelDescription.xml differs): regenerate the examples with node scripts/generateFmiExamples.mjs.`);
         const binaries = Object.keys(fmu).filter((path) => path.startsWith('binaries/'));

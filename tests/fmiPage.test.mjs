@@ -36,6 +36,12 @@ test('the FMI page and every example file it offers are written, and its links r
         assert.ok(examples.some(({ name }) => name === `3.0/${model}`), `3.0/${model} is an example of the page.`);
         assert.ok(files.includes(`3.0/${model}/${model}.fmu`), `3.0/${model}/${model}.fmu is published.`);
     }
+    // The Model Exchange examples (examples/fmi/ModelExchange/ and examples/fmi/3.0/ModelExchange/) too, a folder deeper.
+    for (const folder of ['ModelExchange/BouncingBall', 'ModelExchange/SpringMassDamper', '3.0/ModelExchange/BouncingBall', '3.0/ModelExchange/SpringMassDamper']) {
+        const model = posix.basename(folder);
+        assert.ok(examples.some(({ name }) => name === folder), `${folder} is an example of the page.`);
+        assert.ok(files.includes(`${folder}/${model}.fmu`), `${folder}/${model}.fmu is published.`);
+    }
     // Every file of the repository it names is linked on GitHub, never relatively (the page is not served from a clone).
     assert.doesNotMatch(html, /href="\.\.\//);
     assert.match(html, /<a class="home" href="https:\/\/www\.konjugate\.com\/"/);

@@ -473,10 +473,15 @@ test('the published reports are the index and only the committed files the repor
 });
 
 test('OpenModelica is pinned to one build, its download for this computer checked by its SHA-256, with every family of methods and no DASSL', () => {
-    // The build's name in its file and what its omc --version prints say the same version and commit.
-    const [, release, count, commit] = /^v(.+)-(\d+)-g([0-9a-f]+)$/.exec(openModelica.version) ?? [];
-    assert.ok(commit, openModelica.version);
-    assert.ok(openModelica.omcVersion.startsWith(`v${release}.${count}+g${commit}`), openModelica.omcVersion);
+    // The build's name in its file and what its omc --version prints say the same version: a release's (v1.28.0, printing v1.28.0+…), or
+    // a development build's with its commit (v1.28.0-dev.beta.1-29-g92298d6d33, printing v1.28.0-dev.beta.1.29+g92298d6d33…).
+    const releaseBuild = /^v\d+\.\d+\.\d+$/.test(openModelica.version);
+    if (releaseBuild) assert.ok(openModelica.omcVersion.startsWith(`${openModelica.version}+`), openModelica.omcVersion);
+    else {
+        const [, release, count, commit] = /^v(.+)-(\d+)-g([0-9a-f]+)$/.exec(openModelica.version) ?? [];
+        assert.ok(commit, openModelica.version);
+        assert.ok(openModelica.omcVersion.startsWith(`v${release}.${count}+g${commit}`), openModelica.omcVersion);
+    }
     // A beta or development build is marked as one, so that every report showing it can say so.
     assert.equal(openModelica.beta, /dev|beta/.test(openModelica.version));
     if (!['win32'].includes(process.platform)) {

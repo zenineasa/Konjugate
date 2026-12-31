@@ -3501,7 +3501,10 @@ td > .valueSourceLine { font-size: 10px; }
 .derivedLevel { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 2px 8px; align-items: baseline; padding: 4px 0 4px 8px; }
 .derivedLevel + .derivedLevel { border-top: 1px dashed #263040; }
 .derivedLevelName { color: #8a9aa6; font-size: 8.5px; }
-.derivedLevelMath { min-width: 0; overflow-x: auto; color: #e6edf3; font-size: 12px; }
+/* A term at a time (src/derivedChains.mjs derivedTerms): a long level wraps at a + or = rather than scroll; a single term wider than the
+   card still scrolls sideways, and the room above and below keeps tall glyphs from adding a scrollbar of their own. */
+.derivedLevelMath { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: 2px; min-width: 0; padding: 2px 0; overflow-x: auto; overflow-y: hidden; color: #e6edf3; font-size: 12px; }
+.derivedTerm { white-space: nowrap; }
 .derivedTag { grid-column: 2; justify-self: start; padding: 1px 7px; border-radius: 999px; font-size: 8.5px; font-weight: 600; white-space: nowrap; }
 .derivedTag.kept { color: #f0c674; background: #2a2414; }
 .derivedTag.solved { color: #8cc4ff; background: #1a2a40; }

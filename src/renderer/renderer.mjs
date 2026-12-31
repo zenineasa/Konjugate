@@ -177,7 +177,7 @@ import { endNode, membersMade, modelRelationships, resetMembersMade } from '../m
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
 import { algebraicBlocks, balanceReads, markAlgebraicStates } from '../algebraicStates.mjs';
-import { derivedChainMoves, derivedChainsOf, derivedRows } from '../derivedChains.mjs';
+import { derivedChainMoves, derivedChainsOf, derivedRows, derivedTerms } from '../derivedChains.mjs';
 import {
     conditionGroups, conditionRelationships, conditionStateReads, conditionsOf, nodeConditionParameters, refreshNodeConditions, hasConditions, isFoundState, isInstantState, nodeConditionCandidates, nodeConditionFromFields, readConditionSide,
     relationshipConditionCandidates, relationshipConditionFromFields, relationshipHoldsOnly
@@ -5542,7 +5542,15 @@ function fillDerivedDisclosure(element, context = null) {
         const math = document.createElement('span');
         math.className = 'derivedLevelMath';
         math.dataset.latex = row.latex;
-        math.innerHTML = latexMarkup(row.latex);
+        // A term at a time, so a level wider than its box wraps at a + or = instead of running past it. A sign alone at a term's start is
+        // typeset as a unary one, so its spaces are written: medium around + and −; = keeps the space after it, so only the one before.
+        math.replaceChildren(...derivedTerms(row.latex).map((term, index) => {
+            const piece = document.createElement('span');
+            piece.className = 'derivedTerm';
+            const spaced = term[0] === '=' ? `\\;${term}` : `\\:${term[0]}\\:${term.slice(1)}`;
+            piece.innerHTML = latexMarkup(index ? spaced : term);
+            return piece;
+        }));
         const tag = document.createElement('span');
         tag.className = `derivedTag${row.kept ? ' kept' : ' solved'}`;
         tag.textContent = row.kept ? t('cards.conditions.derived.keptTag') : t('cards.conditions.derived.solvedTag', { finds: name(chain.stateId) });

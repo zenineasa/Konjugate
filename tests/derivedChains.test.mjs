@@ -5,7 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { derivedChainKey, derivedChainMoves, derivedChainsOf, derivedLatex, derivedRows, withRates } from '../src/derivedChains.mjs';
+import { derivedChainKey, derivedChainMoves, derivedChainsOf, derivedLatex, derivedRows, derivedTerms, withRates } from '../src/derivedChains.mjs';
 
 // The pendulum's rod as the engine reports it: x² + y² − L² = 0, its rate, and the level finding the tension T (state 5).
 const pendulumIssue = {
@@ -53,3 +53,17 @@ test('each level is a row, kept by correction but the last, typeset with the bra
     assert.equal(derivedLatex(['Multiply', 'x', -3], (name) => name), 'x\\cdot \\left(-3\\right)');
     assert.equal(derivedLatex(['Divide', 1, ['Power', ['Add', 'x', 1], 2]], (name) => name), '\\frac{1}{\\left(x+1\\right)^{2}}');
 });
+
+test('a row is cut into terms a narrow card wraps between, never inside a bracket, a brace or an environment', () => {
+    assert.deepEqual(derivedTerms('2\\cdot x\\cdot v_x+2\\cdot y\\cdot v_y=0'), ['2\\cdot x\\cdot v_x', '+2\\cdot y\\cdot v_y', '=0']);
+    assert.deepEqual(derivedTerms('x^{2}+y^{-2}-L^{2}=0'), ['x^{2}', '+y^{-2}', '-L^{2}', '=0']);
+    assert.deepEqual(derivedTerms('-x\\cdot \\left(a+b\\right)+\\frac{1-c}{d}=-3'), ['-x\\cdot \\left(a+b\\right)', '+\\frac{1-c}{d}', '=-3']);
+    assert.deepEqual(derivedTerms('\\left|x-1\\right|+\\left\\lfloor y+1\\right\\rfloor =0'), ['\\left|x-1\\right|', '+\\left\\lfloor y+1\\right\\rfloor ', '=0']);
+    assert.deepEqual(derivedTerms('\\begin{cases}a+b&x-1\\\\c&\\text{otherwise}\\end{cases}+1=0'), ['\\begin{cases}a+b&x-1\\\\c&\\text{otherwise}\\end{cases}', '+1', '=0']);
+    assert.deepEqual(derivedTerms('x'), ['x']);
+    // Put back together, the pieces are the row.
+    const latex = '2\\cdot \\mathrm{vx}_{\\mathrm{B}}\\cdot \\mathrm{vx}_{\\mathrm{B}}+2\\cdot x_{\\mathrm{B}}\\cdot \\dot{\\mathrm{vx}}_{\\mathrm{B}}=0';
+    assert.equal(derivedTerms(latex).join(''), latex);
+    assert.equal(derivedTerms(latex).length, 3);
+});
+

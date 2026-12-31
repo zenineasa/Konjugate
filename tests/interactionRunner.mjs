@@ -17259,6 +17259,10 @@ class Heater(Node):
         assert.equal(await evaluate(window, `document.querySelector('.conditionsPanelRow .conditionDifferentiated')?.textContent ?? null`), ` · ${tr('toolstrip.conditionsPanel.differentiated', { index: 3 })}`);
         const showAll = `document.querySelector('#conditionsPanelShowSolved')`;
         assert.deepEqual(await evaluate(window, `({ hidden: ${showAll}.hidden, pressed: ${showAll}.getAttribute('aria-pressed'), text: ${showAll}.textContent.trim() })`), { hidden: false, pressed: 'true', text: tr('toolstrip.conditionsPanel.showSolved') });
+        // In the list's narrow column each level fits its box: the d²/dt² level wraps at a term, no level scrolls either way.
+        await waitFor(window, `document.querySelectorAll('#conditionsPanel .derivedLevelMath').length === 3`, 'The Conditions list does not show the rod\'s three levels.');
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#conditionsPanel .derivedLevelMath')].map((math) => ({ across: math.scrollWidth <= math.clientWidth, down: math.scrollHeight <= math.clientHeight }))`),
+            Array(3).fill({ across: true, down: true }), 'A level in the Conditions list runs past its box.');
         await evaluate(window, `${showAll}.click()`);
         await waitFor(window, `${showAll}.getAttribute('aria-pressed') === 'false' && ${toggle}.getAttribute('aria-expanded') === 'false' && !document.querySelector('.derivedChain')`, 'Show how each is solved did not close every chain.');
         await evaluate(window, `${showAll}.click()`);

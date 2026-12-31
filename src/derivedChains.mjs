@@ -144,3 +144,35 @@ export function derivedLatex(expression, spell) {
 export function derivedRows(chain, spell) {
     return chain.levels.map((level, order) => ({ latex: `${derivedLatex(level.shown ?? level.mathJson, spell)}=0`, order, kept: order + 1 < chain.levels.length }));
 }
+
+// A row's LaTeX in pieces a narrow card can wrap between: split before each +, − and = outside every brace, bracket and environment, so a
+// long level runs on to the next line at a term rather than past its box. A sign that follows another (=−3) stays with its term.
+export function derivedTerms(latex) {
+    const pieces = [];
+    let depth = 0;
+    let start = 0;
+    let previous = '';
+    for (let index = 0; index < latex.length; index += 1) {
+        const character = latex[index];
+        if (character === '\\') {
+            const command = /^\\([a-zA-Z]+|.)/.exec(latex.slice(index))[1];
+            if (command === 'left' || command === 'begin') depth += 1;
+            else if (command === 'right' || command === 'end') depth -= 1;
+            // \left( and \right) count once, by their command, not again by their bracket.
+            const delimiter = (command === 'left' || command === 'right') && /^\\[a-zA-Z]+\s*(\\[a-zA-Z]+|\\.|.)/.exec(latex.slice(index));
+            index += (delimiter ? delimiter[0].length : command.length + 1) - 1;
+            previous = 'x';
+            continue;
+        }
+        if (character === '{' || character === '(' || character === '[') depth += 1;
+        else if (character === '}' || character === ')' || character === ']') depth -= 1;
+        else if (depth === 0 && '+-='.includes(character) && index > start && !'+-='.includes(previous)) {
+            pieces.push(latex.slice(start, index));
+            start = index;
+        }
+        if (character.trim()) previous = character;
+    }
+    pieces.push(latex.slice(start));
+    return pieces;
+}
+

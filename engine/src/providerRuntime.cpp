@@ -184,13 +184,13 @@ std::string buildCppProvider(const std::string& givenSource, const ProviderConfi
 
     if (!std::filesystem::exists(artifactPath)) {
         std::filesystem::create_directories(providerDirectory);
-        const auto sourcePath = providerDirectory / "relationship.cpp";
-        std::ofstream sourceFile(sourcePath, std::ios::trunc);
-        if (!sourceFile) throw std::runtime_error("Failed to write C++ provider source to " + sourcePath.string());
+        const auto cppSourcePath = providerDirectory / "relationship.cpp";
+        std::ofstream sourceFile(cppSourcePath, std::ios::trunc);
+        if (!sourceFile) throw std::runtime_error("Failed to write C++ provider source to " + cppSourcePath.string());
         sourceFile << source;
         sourceFile.close();
 
-        cppToolchain::buildNativeArtifact(sourcePath, gluePath, sdkRoot / "include",
+        cppToolchain::buildNativeArtifact(cppSourcePath, gluePath, sdkRoot / "include",
             artifactPath, sharedLibrary, config.cppCompiler,
             kind == CppProviderArtifactKind::programSharedLibrary ? "the C++ program"
                 : kind == CppProviderArtifactKind::nodeSharedLibrary ? "the C++ computational-node provider" : "the C++ relationship provider",

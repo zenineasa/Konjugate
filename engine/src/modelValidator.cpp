@@ -2623,7 +2623,7 @@ ValidationResult validateModel(const ModelSource& source) {
     if (compiledPlan && compiledPlan->indexReduction) {
         const auto& reduction = *compiledPlan->indexReduction;
         std::vector<std::string> labels;
-        for (const auto& label : reduction.equationLabels) if (std::find(labels.begin(), labels.end(), label) == labels.end()) labels.push_back(label);
+        for (const auto& equationLabel : reduction.equationLabels) if (std::find(labels.begin(), labels.end(), equationLabel) == labels.end()) labels.push_back(equationLabel);
         std::string names;
         for (std::size_t index = 0; index < labels.size() && index < 3; ++index) {
             names += (index ? (index + 1 == std::min<std::size_t>(labels.size(), 3) ? " and " : ", ") : "") + labels[index];

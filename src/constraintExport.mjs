@@ -198,7 +198,6 @@ const parameterKey = (slot) => `gp${slot}`;
 // An equation of the index reduction written for a person to read in the exported code's comments, with the model's own names (`names`, by
 // global symbol): sums and products without the brackets the code needs, a power as ^, a function by its name. Comments only: nothing
 // computes from it.
-const readablePrecedence = { Add: 1, Negate: 2, Multiply: 3, Divide: 3, Power: 4 };
 function readableEquation(node, names) {
     const write = (item) => {
         if ('literal' in item) return { text: String(item.literal), precedence: item.literal < 0 ? 2 : 9 };

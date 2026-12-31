@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { checkGradientWithEngine, resolveEnginePath, runWithEngine, startEngineRun, validateWithEngine } from '../../src/engineAdapter.mjs';
+import { checkGradientWithEngine, resolveEnginePath, startEngineRun, validateWithEngine } from '../../src/engineAdapter.mjs';
 import { EngineSession } from '../../src/engineSession.mjs';
 import { parameterScheduleCommand } from '../../src/parameterSchedule.mjs';
 import { decodeProjectBundle } from '../../src/projectFile.mjs';

@@ -294,9 +294,9 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
     std::vector<std::size_t> inexactAlgebraicBlocks;
     if (plan.instantSystem) {
         result.chainOfState.assign(plan.initialStates.size(), none);
-        const auto& system = *plan.instantSystem;
-        for (std::size_t blockIndex = 0; blockIndex < system.blocks.size(); ++blockIndex) {
-            const auto& block = system.blocks[blockIndex];
+        const auto& instant = *plan.instantSystem;
+        for (std::size_t blockIndex = 0; blockIndex < instant.blocks.size(); ++blockIndex) {
+            const auto& block = instant.blocks[blockIndex];
             const auto firstChain = result.chains.size();
             if (massMatrix && block.implicit) {
                 bool exact = block.programParts.empty() && block.programNodes.empty();
@@ -314,8 +314,8 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
                 continue;
             }
             const auto memberOf = [&](std::size_t state) {
-                if (state == none || state >= system.entryOfState.size() || system.entryOfState[state] == none) return none;
-                const auto found = std::find(block.entries.begin(), block.entries.end(), system.entryOfState[state]);
+                if (state == none || state >= instant.entryOfState.size() || instant.entryOfState[state] == none) return none;
+                const auto found = std::find(block.entries.begin(), block.entries.end(), instant.entryOfState[state]);
                 return found == block.entries.end() ? none : static_cast<std::size_t>(found - block.entries.begin());
             };
             // A block with algebraic states (stage 2): its chains share the columns its rows read outside it, exact when every part is an
@@ -335,7 +335,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
                 };
                 for (const auto& derivative : block.derivatives) readOutside(derivative.state);
                 for (const auto& [residualNode, task] : block.programParts) {
-                    const auto& node = (*system.residualNodes)[residualNode];
+                    const auto& node = (*instant.residualNodes)[residualNode];
                     for (const auto& binding : node.contributions[task].bindings) readOutside(boundState(node, binding));
                 }
                 // A node program's parts: what it binds, its derivatives by them not exact.
@@ -345,7 +345,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
                     for (const auto& binding : node.nodeProvider->bindings) readOutside(boundState(node, binding));
                 }
                 for (const auto entry : block.entries) {
-                    const auto& at = system.entries[entry];
+                    const auto& at = instant.entries[entry];
                     if (at.implicit) continue;
                     exact = false;
                     const auto& node = plan.nodes[at.node];
@@ -356,7 +356,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
                 std::sort(columns.begin(), columns.end());
                 columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
                 for (const auto entry : block.entries) {
-                    const auto& at = system.entries[entry];
+                    const auto& at = instant.entries[entry];
                     StageValueChain chain;
                     chain.state = at.state;
                     chain.node = at.node;
@@ -382,7 +382,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
             std::vector<std::size_t> columns;
             bool exact = true;
             for (const auto entry : block.entries) {
-                const auto& at = system.entries[entry];
+                const auto& at = instant.entries[entry];
                 const auto& node = plan.nodes[at.node];
                 const auto& provider = *node.nodeProvider;
                 exact = exact && nodeSupplies(node);
@@ -403,7 +403,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
             std::sort(columns.begin(), columns.end());
             columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
             for (const auto entry : block.entries) {
-                const auto& at = system.entries[entry];
+                const auto& at = instant.entries[entry];
                 StageValueChain chain;
                 chain.state = at.state;
                 chain.node = at.node;
@@ -421,7 +421,7 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
             solve.firstChain = firstChain;
             solve.size = block.entries.size();
             for (std::size_t row = 0; row < block.entries.size(); ++row) {
-                const auto& entry = system.entries[block.entries[row]];
+                const auto& entry = instant.entries[block.entries[row]];
                 const auto& node = plan.nodes[entry.node];
                 const auto& provider = *node.nodeProvider;
                 const auto declared = declaredOf(node, provider, provider.outputs[entry.output].key);
@@ -714,11 +714,11 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
     // The mass-matrix form: each exact block's rows' derivatives, each into its entry (its row the position of the state the row is matched
     // to), or into df/dt for the time.
     for (auto& rows : result.algebraicRows) {
-        const auto& system = *plan.instantSystem;
-        const auto& block = system.blocks[rows.block];
+        const auto& instant = *plan.instantSystem;
+        const auto& block = instant.blocks[rows.block];
         const auto targetsOf = [&](const std::vector<ImplicitDerivative>& derivatives, std::vector<std::size_t>& targets, std::vector<std::size_t>& timeRows) {
             for (const auto& derivative : derivatives) {
-                const auto row = position[system.entries[block.tears[derivative.row]].state];
+                const auto row = position[instant.entries[block.tears[derivative.row]].state];
                 if (derivative.state == none) {
                     targets.push_back(none);
                     timeRows.push_back(row);

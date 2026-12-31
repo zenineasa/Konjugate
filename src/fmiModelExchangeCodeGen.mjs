@@ -31,11 +31,11 @@ import { patternArraySetupLines } from './arrayLoops.mjs';
 import {
     buildModel, collectProviders, compileExpressionNode, cppExactJacobianTerms, cppFittedStartLines, cppNoinlineDefinition, cppOperators,
     cppProgramInstantLines, cppProgramStartLines, cppScheduleLines, cppStageLambdas, cppSwitchingLines, cppWholeModelUpdateLines,
-    cppWholeResetLines, doubleLiteral, emitExpression, exactJacobianOf, hasResets, hasWholeCrossings, hasWholeResets, integratedFlags,
+    cppWholeResetLines, doubleLiteral, emitExpression, exactJacobianOf, hasWholeCrossings, hasWholeResets, integratedFlags,
     jacobianLayoutOf, latchConditions, programEntries, programRuntimeCpp, refuseFmuNodes, shareProgramInstances, stageReadsOf, switchingCount,
     symbolTexts, updateStateIndexes, withAsInterpretedDefinition, pythonStringContents, cppInstantJumpLines, instantProgramEmitter, cppRuntimePowerOperators, hasUpdateRings
 } from './codeExport.mjs';
-import { cppChainSolveLines, cppFmuStartProjectionLines, cppDerivedLines, cppDerivedProjection, cppInstantBlockView, cppInstantLines, cppUpdateRingSolver, instantSettingsOf, instantSymbolTexts } from './constraintExport.mjs';
+import { cppChainSolveLines, cppFmuStartProjectionLines, cppDerivedLines, cppDerivedProjection, cppInstantBlockView, cppInstantLines, cppUpdateRingSolver, instantSettingsOf } from './constraintExport.mjs';
 import { toleranceOf } from './integrationMethods.mjs';
 import {
     allSymbolOwners, arrayColumnMembers, assignInterfaceValueReferences, assignValueReferences, cppSettleBlocks, linkedSharedParameters,

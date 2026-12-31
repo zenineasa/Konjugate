@@ -13186,7 +13186,6 @@ export async function runInteractionTests(driver) {
             }
         }));
         const listed = () => evaluate(window, `window.extensions.list().then((all) => all.filter((entry) => entry.packageId === ${pageLiteral(packageId)}).map((entry) => [entry.packageType, entry.enabled]).sort())`);
-        const notice = () => evaluate(window, `document.querySelector('#extensionsRestartNotice').textContent`);
         const openLauncher = () => evaluate(window, `window.addons.invokeCommand(${pageLiteral(packageId)}, 'open', {}).then(() => 'opened', (error) => error.message)`);
         try {
             await evaluate(window, `document.querySelector('#extensionsButton').click()`);

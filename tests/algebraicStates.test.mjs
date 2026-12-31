@@ -17,15 +17,6 @@ import { diodeClamp } from './engine/fixtures/algebraicModels.mjs';
 import { chainedGains } from './sspExportCases.mjs';
 import { instancePorts } from '../src/components.mjs';
 
-const refusal = (run) => {
-    try {
-        run();
-    } catch (error) {
-        return { key: error.key, values: error.values };
-    }
-    return null;
-};
-
 test('every export writes a model with an algebraic state (stage 5): the code solves it, the FMUs hold it, the SSP keeps it in one FMU', () => {
     const { document } = diodeClamp();
     const named = { node: 'Junction', state: 'Voltage' };

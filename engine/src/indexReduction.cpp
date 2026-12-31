@@ -345,10 +345,10 @@ std::optional<std::vector<CompiledExpression>> IndexReducer::differentiate(const
             if (algebraic_[symbol] || stageValue_[symbol]) return std::nullopt;
             const auto& rate = rateOf(symbol);
             if (!rate.refusal.empty()) {
-                const auto state = constraintStateLabel(plan_, symbol);
-                refuse(rate.refusal, state + " is moved by " + (rate.refusal == "fmu" ? std::string("an FMU") : std::string("a program")) +
+                const auto stateLabel = constraintStateLabel(plan_, symbol);
+                refuse(rate.refusal, stateLabel + " is moved by " + (rate.refusal == "fmu" ? std::string("an FMU") : std::string("a program")) +
                     " ('" + rate.owner + "'), whose rate cannot be differentiated. Write that part as an equation, or let the constraint find "
-                    "a value directly.", MessageArguments().text("state", state).text("owner", rate.owner));
+                    "a value directly.", MessageArguments().text("state", stateLabel).text("owner", rate.owner));
             }
             if (!rate.expression) continue;
             total = plus(std::move(total), product(std::move(*partial), *rate.expression));

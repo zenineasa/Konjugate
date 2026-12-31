@@ -4869,7 +4869,6 @@ function cppStiffSystemLines(massMatrix, maker) {
 //   cornersAtEnds(from, to)         a schedule's corner within a rounding of the global step's ends: read on the step's side of it, and at
 //                                   the start the algebraic states found again after it.
 function cppMassMatrixLines(model, corners, { restartLater = false } = {}) {
-    const { unknowns } = model.instant;
     return [
         `    std::vector<double> massMatrixResiduals(${model.globalStateCount}, 0.0);`,
         '    std::vector<double> massMatrixScratch;',

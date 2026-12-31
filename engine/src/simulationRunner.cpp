@@ -2565,6 +2565,20 @@ public:
     std::vector<std::pair<std::size_t, double>> startAdjusted;
     // The start's projection as it was applied (each level's moved states and where they began), for the sensitivities' start.
     std::vector<ProjectionLevel> startProjection;
+    // The compute time is measured over a stretch of steps, from the first step's start to the next sample, status, checkpoint or end
+    // of an advance (closeTimedStretch), not step by step: a small model's step lasts well under a microsecond, and two clock reads a
+    // step were a sixth of its run. The stretch also counts what the run does between its steps there (reading commands, the
+    // output step test); a run paced to the clock closes it at each step, so that no wait for the clock is counted.
+    bool timedStretchOpen = false;
+    std::uint64_t timedStretchStartedAt = 0;
+    // What the stretch's stepped nodes measured themselves (a whole-model step), left out of the time shared among the others.
+    std::uint64_t timedStretchSteppedNanoseconds = 0;
+    void openTimedStretch() {
+        if (timedStretchOpen) return;
+        timedStretchStartedAt = computeClockNanoseconds();
+        timedStretchOpen = true;
+    }
+    void closeTimedStretch();
 };
 
 bool Simulation::projectDerived(double time, Values& values, const std::vector<unsigned char>* allowed, const std::vector<unsigned char>* fixed) {
@@ -3606,6 +3620,7 @@ void Simulation::captureBoundary() {
 // The result's file. A result of version 3 is in `outputPath` from the start, and is finished here when the run is; what is shown of the
 // run while it goes is then beside it, in a file of its own replaced each time, as a result without samples always was.
 void Simulation::writeResult(const std::string& lifecycle, double simulationTime, bool completeSnapshot) {
+    closeTimedStretch();
     flushSampleEvents();
     if (completeSnapshot) keepLastCheckpoint();
     if (growing) {
@@ -5880,12 +5895,31 @@ void Simulation::readEulerResetHeld(double time, const Values& values) {
     }
 }
 
+// The stretch's time added to the run's compute time and, where the executor does not time its nodes, shared among them: node by
+// node by the work each does a step (shareStepTime), a whole-model method's when the metrics are settled (stepUntimedNanoseconds).
+void Simulation::closeTimedStretch() {
+    if (!timedStretchOpen) return;
+    timedStretchOpen = false;
+    const auto stretchNanoseconds = computeClockSince(timedStretchStartedAt);
+    const auto steppedNanoseconds = timedStretchSteppedNanoseconds;
+    timedStretchSteppedNanoseconds = 0;
+    synchronizationComputeNanoseconds += stretchNanoseconds;
+    if (stepExecutor->timesItsNodes()) return;
+    if (integration.method == IntegrationMethod::nodeByNode) {
+        stepExecutor->shareStepTime(stretchNanoseconds, stepTimeShares);
+        for (std::size_t index = 0; index < stepTimeShares.size(); ++index) nodeMetrics[index].computeNanoseconds += stepTimeShares[index];
+    } else {
+        stepUntimedNanoseconds += stretchNanoseconds > steppedNanoseconds ? stretchNanoseconds - steppedNanoseconds : 0;
+    }
+}
+
 void Simulation::integrateStep(std::size_t step, double synchronizationStep, double elapsed) {
     if (integration.method != IntegrationMethod::nodeByNode) {
         integrateWholeModelStep(synchronizationStep, elapsed);
+        if (pacing.mode != PacingMode::fastest) closeTimedStretch();
         return;
     }
-    const auto synchronizationStartedAt = computeClockNanoseconds();
+    openTimedStretch();
     // Resets whose conditions an Update, a control or a schedule changed at this instant fire here, before the nodes step.
     if (!resetPlaces.empty()) {
         clearResetFiringsThisStep();
@@ -5943,12 +5977,7 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
             [&](const auto& task) { return task.implementation == ContributionImplementation::equation && node.verletKicked[task.outputStateIndex]; }));
         metrics.computeNanoseconds += result.computeNanoseconds;
     }
-    const auto stepNanoseconds = computeClockSince(synchronizationStartedAt);
-    synchronizationComputeNanoseconds += stepNanoseconds;
-    if (!stepExecutor->timesItsNodes()) {
-        stepExecutor->shareStepTime(stepNanoseconds, stepTimeShares);
-        for (std::size_t index = 0; index < stepTimeShares.size(); ++index) nodeMetrics[index].computeNanoseconds += stepTimeShares[index];
-    }
+    if (pacing.mode != PacingMode::fastest) closeTimedStretch();
     if (sensitivityTracker && providerRuntime && !eventNodes.empty() && providerRuntime->substepEvents() != substepEventsBefore) {
         dropSensitivities("an FMU took an event inside a step, whose jump is not differentiated yet");
     }
@@ -5988,7 +6017,7 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
 // backend from one immutable vector of stage values; every other state held. Then, as node by node, the Updates set at the step's
 // end and the stability monitor told: the global step stays the instant at which Updates, controls, samples and checkpoints happen.
 void Simulation::integrateWholeModelStep(double synchronizationStep, double elapsed) {
-    const auto synchronizationStartedAt = computeClockNanoseconds();
+    openTimedStretch();
     const auto snapshot = states;
     std::vector<NodeIntegrationResult> stepped;
     stepped.reserve(wholeModel.steppedNodes.size());
@@ -6711,14 +6740,8 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     }
     ++wholeModelSteps;
     wholeModelTakenSteps += takenSteps;
-    const auto stepNanoseconds = computeClockSince(synchronizationStartedAt);
-    synchronizationComputeNanoseconds += stepNanoseconds;
-    if (!timesNodes) {
-        // The step's time less what its stepped nodes measured themselves, shared when the metrics are settled.
-        std::uint64_t steppedNanoseconds = 0;
-        for (const auto& result : stepped) steppedNanoseconds += result.computeNanoseconds;
-        stepUntimedNanoseconds += stepNanoseconds > steppedNanoseconds ? stepNanoseconds - steppedNanoseconds : 0;
-    }
+    // What the stepped nodes measured themselves, left out of the stretch's time shared among the others (closeTimedStretch).
+    if (!timesNodes) for (const auto& result : stepped) timedStretchSteppedNanoseconds += result.computeNanoseconds;
     states = std::move(reached);
     currentTime = elapsed;
     afterGlobalStep(currentTime, synchronizationStep);
@@ -6762,6 +6785,7 @@ void Simulation::paceStep(std::chrono::steady_clock::time_point wallStepStarted,
 // At an output boundary (and at the last step): the sample, a checkpoint, and now and then the result file.
 void Simulation::recordStepOutput(std::size_t step, double elapsed) {
     if (!((step + 1) % static_cast<std::size_t>(outputSteps) == 0 || step + 1 == steps)) return;
+    closeTimedStretch();
     recordSample(elapsed);
     const auto publicationTime = std::chrono::steady_clock::now();
     const auto interval = std::max<std::chrono::steady_clock::duration>(std::chrono::milliseconds(250), 10 * lastPublicationCost);
@@ -6962,6 +6986,11 @@ std::uint32_t Simulation::advanceTo(double time, bool takeCheckpoints, std::uint
         batch->clear_values();
     };
     std::uint32_t taken = 0;
+    // The stretch's time is closed however the advance ends, so that no wait for the next command is counted.
+    struct CloseStretch {
+        Simulation& simulation;
+        ~CloseStretch() { simulation.closeTimedStretch(); }
+    } closeStretch{*this};
     while (stepsSinceBase < targetSteps) {
         startFollowing(stepTimeAfter(baseTime, stepsSinceBase), stepTimeAfter(baseTime, stepsSinceBase + 1));
         settleIfParametersChanged();
@@ -6970,6 +6999,7 @@ std::uint32_t Simulation::advanceTo(double time, bool takeCheckpoints, std::uint
         ++stepsSinceBase;
         followStates(elapsed);
         if (stepsSinceBase % outputSteps == 0) {
+            closeTimedStretch();
             batch->add_times(elapsed);
             for (const auto index : reportedIndexes) batch->add_values(states[index]);
             if (recordStream && record) {
@@ -6984,6 +7014,7 @@ std::uint32_t Simulation::advanceTo(double time, bool takeCheckpoints, std::uint
             if (batch->times_size() >= 4096) flush();
         }
         if (const auto key = takeCheckpoints ? checkpointKey(elapsed) : -1; key >= 0) {
+            closeTimedStretch();
             sessionCheckpoints[key] = makeCheckpoint(elapsed);
             ++taken;
         }

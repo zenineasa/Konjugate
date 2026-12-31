@@ -17177,6 +17177,8 @@ class Heater(Node):
         await waitFor(window, `!document.querySelector('#conditionsPanel').hidden && document.querySelectorAll('.conditionsPanelGroup').length === 1`, 'The Conditions list did not open with one group.');
         assert.equal(await evaluate(window, `document.querySelector('.conditionsPanelGroup .conditionCount').textContent`), tr('cards.conditions.count.balanced', { found: 1, held: 1 }));
         assert.equal(await evaluate(window, `document.querySelectorAll('.conditionsPanelRow').length`), 1);
+        // Nothing here is kept by differentiating it: no Show how each is solved, no chain.
+        assert.deepEqual(await evaluate(window, `[document.querySelector('#conditionsPanelShowSolved').hidden, document.querySelectorAll('#conditionsPanel .derivedDisclosure:not([hidden])').length]`), [true, 0]);
         // Its Highlight marks the group on the canvas as a block is marked: the bead (whose x it finds) and the rod.
         await evaluate(window, `document.querySelector('.conditionsPanelGroup .conditionHighlight').click()`);
         assert.deepEqual(await blockMarks(), { nodes: [10], ring: blockRing, relationshipLabels: 1, bands: ['20:true:62e1d5'] }, 'Highlight does not mark the group on the canvas.');
@@ -17219,13 +17221,56 @@ class Heater(Node):
         // The rod's line says it is kept by differentiating it in time, finding the tension, and raises no issue.
         const rod = `document.querySelector('#nodeConditions .conditionLine[data-condition-id="41"]')`;
         await waitFor(window, `Boolean(${rod}) && ${rod}.classList.contains('differentiated')`, 'The rod is not marked kept by differentiating it.');
-        assert.equal(await evaluate(window, `${rod}.querySelector('.conditionMoves').textContent`), tr('cards.conditions.differentiated', { times: 2, index: 3, states: 'Tension', count: 1 }));
         assert.equal(await evaluate(window, `${rod}.querySelector('.conditionIssue').textContent`), '', 'The rod raises an issue.');
-        // The Conditions list says it beside its name.
+        // How it is solved, in one line from the engine's own chain, with the model's names: differentiated twice, finding the tension, the
+        // run keeping the positions and speeds on it (docs/proposals/algebraicConstraints.md, the derived conditions decision).
+        const disclosure = `${rod}.querySelector('.derivedDisclosure')`;
+        const toggle = `${disclosure}.querySelector('.derivedToggle')`;
+        await waitFor(window, `Boolean(${disclosure}) && !${disclosure}.hidden && ${trPattern('cards.conditions.derived.summary', { times: 2, index: 3, finds: 'Tension', kept: ANY })}.test(${disclosure}.querySelector('.derivedSummary').textContent)`,
+            `The rod does not say how it is solved: ${await evaluate(window, `${disclosure}?.textContent ?? null`)}`, 15000);
+        for (const name of ['X position', 'Y position', 'X velocity', 'Y velocity']) assert.ok((await evaluate(window, `${disclosure}.querySelector('.derivedSummary').textContent`)).includes(name), `The rod's line does not name ${name}.`);
+        // Closed at first: a real button, saying it is closed, nothing below it.
+        assert.deepEqual(await evaluate(window, `({ tag: ${toggle}.tagName, type: ${toggle}.type, expanded: ${toggle}.getAttribute('aria-expanded'), text: ${toggle}.textContent, chain: Boolean(${disclosure}.querySelector('.derivedChain')) })`),
+            { tag: 'BUTTON', type: 'button', expanded: 'false', text: tr('cards.conditions.derived.show'), chain: false }, 'How it\'s solved is not a closed button at first.');
+        // Opened in place: as written, d/dt and d²/dt², each typeset, the first two kept by correction, the last finding the tension.
+        const chainRows = () => evaluate(window, `[...${disclosure}.querySelectorAll('.derivedLevel')].map((row) => ({ kept: row.classList.contains('kept'), name: row.querySelector('.derivedLevelName').textContent, typeset: Boolean(row.querySelector('.derivedLevelMath .ML__latex, .derivedLevelMath math, .derivedLevelMath .ML__base')), tag: row.querySelector('.derivedTag').textContent }))`);
+        const expectedRows = [
+            { kept: true, name: tr('cards.conditions.derived.asWritten'), typeset: true, tag: tr('cards.conditions.derived.keptTag') },
+            { kept: true, name: tr('cards.conditions.derived.derivedLevel', { derivative: 'd/dt' }), typeset: true, tag: tr('cards.conditions.derived.keptTag') },
+            { kept: false, name: tr('cards.conditions.derived.derivedLevel', { derivative: 'd²/dt²' }), typeset: true, tag: tr('cards.conditions.derived.solvedTag', { finds: 'Tension' }) }
+        ];
+        await evaluate(window, `${toggle}.click()`);
+        await waitFor(window, `${toggle}.getAttribute('aria-expanded') === 'true' && ${disclosure}.querySelectorAll('.derivedLevel').length === 3`, 'How it\'s solved did not open to three rows.');
+        assert.deepEqual(await chainRows(), expectedRows, 'The rows are not the rod\'s levels.');
+        assert.equal(await evaluate(window, `${toggle}.textContent`), tr('cards.conditions.derived.hide'));
+        // The first row is the rod as written: x² + y² less the length squared.
+        assert.match(await evaluate(window, `${disclosure}.querySelector('.derivedLevel .derivedLevelMath').dataset.latex`), /^x\^\{2\}\+y\^\{2\}.*=0$/);
+        // The closing line names the states the correction moves, each weighted by its tolerance.
+        assert.match(await evaluate(window, `[...${disclosure}.querySelectorAll('.derivedNote')].map((note) => note.textContent).join(' ')`), trPattern('cards.conditions.derived.correction', { states: ANY }, { within: true }));
+        // Remembered on this computer: the project opened again (as after a reload, the page reading what it kept) shows it open.
+        await loadProject(rodProject(), 2);
+        await loadProject(project, 1);
+        await settle(window, 'validation', 'The pendulum\'s validation again');
+        await clickElement(window, label);
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && Boolean(${disclosure}) && ${toggle}.getAttribute('aria-expanded') === 'true' && ${disclosure}.querySelectorAll('.derivedLevel').length === 3`, 'How it\'s solved was not remembered open.', 15000);
+        assert.deepEqual(await chainRows(), expectedRows, 'The rows opened again are not the rod\'s levels.');
+        // The Conditions list says it beside its name, and its Show how each is solved closes and opens every chain.
         await evaluate(window, `document.querySelector('#conditionsButton').click()`);
         await waitFor(window, `!document.querySelector('#conditionsPanel').hidden && Boolean(document.querySelector('.conditionsPanelRow'))`, 'The Conditions list did not open.');
         assert.equal(await evaluate(window, `document.querySelector('.conditionsPanelRow .conditionDifferentiated')?.textContent ?? null`), ` · ${tr('toolstrip.conditionsPanel.differentiated', { index: 3 })}`);
+        const showAll = `document.querySelector('#conditionsPanelShowSolved')`;
+        assert.deepEqual(await evaluate(window, `({ hidden: ${showAll}.hidden, pressed: ${showAll}.getAttribute('aria-pressed'), text: ${showAll}.textContent.trim() })`), { hidden: false, pressed: 'true', text: tr('toolstrip.conditionsPanel.showSolved') });
+        await evaluate(window, `${showAll}.click()`);
+        await waitFor(window, `${showAll}.getAttribute('aria-pressed') === 'false' && ${toggle}.getAttribute('aria-expanded') === 'false' && !document.querySelector('.derivedChain')`, 'Show how each is solved did not close every chain.');
+        await evaluate(window, `${showAll}.click()`);
+        await waitFor(window, `${showAll}.getAttribute('aria-pressed') === 'true' && ${toggle}.getAttribute('aria-expanded') === 'true' && document.querySelectorAll('#conditionsPanel .derivedLevel').length === 3`, 'Show how each is solved did not open every chain, in the list too.');
+        // Opening the list's chain does not open the rod's card from its row.
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await evaluate(window, `document.querySelector('#conditionsPanel .derivedToggle').click()`);
+        await waitFor(window, `${showAll}.getAttribute('aria-pressed') === 'false'`, 'The list\'s chain did not close.');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeEditor').classList.contains('hidden')`), true, 'The chain\'s button opened the card.');
         await evaluate(window, `document.querySelector('#closeConditionsPanel').click()`);
+        await evaluate(window, `localStorage.removeItem('konjugate.derivedChainsOpen:test.kjt')`);
 
         const runOnce = async () => {
             await openRunDialog(window);
@@ -17257,7 +17302,7 @@ class Heater(Node):
         await waitFor(window, `!window.__debugTour.blockers().simulationRunning && window.__debugTour.blockers().hasResult && window.__debugResults.completedTo() !== null`, 'The run did not complete.', 60000);
         await evaluate(window, `document.querySelector('#executionSummaryButton').click()`);
         const summary = `document.querySelector('#executionSummaryMethod').textContent`;
-        await waitFor(window, `${trPatternIn('results.execution.reduced', { equations: 1, index: 3, hidden: 2, projections: ANY, tries: ANY }, { within: true })}.test(${summary})`,
+        await waitFor(window, `${trPatternIn('results.execution.reduced', { equations: 1, index: 3, derived: 2, projections: ANY, tries: ANY }, { within: true })}.test(${summary})`,
             `The summary did not say the rod was differentiated: ${await evaluate(window, summary)}`, 10000);
         const moved = tr('results.execution.startMovedBy', { state: 'Bob · X velocity', by: `${(-0.5).toLocaleString('en', { signDisplay: 'always' })} m/s` });
         assert.match(await evaluate(window, summary), trPattern('results.execution.startAdjusted', { count: 1, moves: ANY }, { within: true }));

@@ -1116,7 +1116,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         ctx.problems.push({ key: 'sspExport.constraintAcrossComponents', values: { block: names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} …`, components: pieces.join(', ') } });
     }
     // Index reduction (stage 7): an equation on Rate states alone, differentiated until it reaches a found state, keeps every state it and its
-    // derivatives read on its hidden constraints, which the run projects them onto together; across components that would be a projection
+    // derivatives read on its derived conditions, which the run projects them onto together; across components that would be a projection
     // between FMUs, which no FMU can make: refused by name, the equation and the components.
     for (const reduced of reducedEquations(work.nodes ?? [], work.edges ?? [])) {
         const pieces = [...new Set(reduced.nodeIds.map((nodeId) => nodesById.get(nodeId)).filter(Boolean).map(pieceOf))];

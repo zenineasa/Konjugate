@@ -512,6 +512,32 @@ message IssueAttributedParameterReport {
     string parameter_id = 3;
 }
 
+// One level of an equation differentiated in time (index reduction, docs/proposals/algebraicConstraints.md, stage 7), as the run keeps it.
+// Expressions are MathJSON text: a state "s<state id>", the time "t", a parameter "p<parameter id>", a Rate state's rate "r<state id>".
+message DerivedLevelReport {
+    string math_json = 1;            // exactly what the run keeps at zero at this level
+    string shown_math_json = 2;      // the same with each rate that is more than one value written "r<state id>" (DerivedRateReport)
+    repeated string moves = 3;       // the states the correction moves to keep it (none at the last level, which finds a value instead)
+}
+
+message DerivedRateReport {
+    string state_id = 1;
+    string math_json = 2;            // the rate as the state's own equations give it (its parts summed)
+}
+
+// A condition or a balance kept by differentiating it in time: every level, the equation as written first, for the card's "How it's
+// solved" (nothing is solved that the person cannot read).
+message DerivedChainReport {
+    string label = 1;                // as the engine names it in English
+    string owner_kind = 2;           // node or edge for a condition, state for a balance
+    string owner_id = 3;             // the condition's node or relationship, or the balance's node
+    string condition_id = 4;         // empty for a balance
+    string state_id = 5;             // the state it finds (a condition's found state, a balance's own)
+    repeated DerivedLevelReport levels = 6;
+    repeated DerivedRateReport rates = 7;
+    repeated string starts_near = 8; // of the states it moves, those marked starts near
+}
+
 message ValidationIssueReport {
     string code = 1;
     string severity = 2;
@@ -519,6 +545,8 @@ message ValidationIssueReport {
     IssueLocationReport location = 4;
     IssueAttributedParameterReport attributed_parameter = 5;
     repeated MessageArgument arguments = 6;
+    // constraintIndexReduced: each equation it differentiated.
+    repeated DerivedChainReport derived_chains = 7;
 }
 
 message ValidationSummary {

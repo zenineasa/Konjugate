@@ -45,6 +45,26 @@ void writeValidationReport(const std::filesystem::path& path, const ValidationRe
             attributed->set_parameter_id(item.attributedParameter->parameterId);
         }
         writeMessageArguments(item.arguments, entry->mutable_arguments());
+        for (const auto& chain : item.derivedChains) {
+            auto* report = entry->add_derived_chains();
+            report->set_label(chain.label);
+            report->set_owner_kind(chain.ownerKind);
+            report->set_owner_id(chain.ownerId);
+            report->set_condition_id(chain.conditionId);
+            report->set_state_id(chain.stateId);
+            for (const auto& level : chain.levels) {
+                auto* written = report->add_levels();
+                written->set_math_json(level.mathJson);
+                written->set_shown_math_json(level.shownMathJson);
+                for (const auto& state : level.moves) written->add_moves(state);
+            }
+            for (const auto& [state, rate] : chain.rates) {
+                auto* written = report->add_rates();
+                written->set_state_id(state);
+                written->set_math_json(rate);
+            }
+            for (const auto& state : chain.startsNear) report->add_starts_near(state);
+        }
     }
     atomicWrite(path, message.SerializeAsString());
 }

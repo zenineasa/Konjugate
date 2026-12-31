@@ -371,5 +371,7 @@
     "toolstrip.selectionActions": "Acciones de la selección",
     "toolstrip.statusText": "Modelo listo",
     "toolstrip.transform": "Transformar",
-    "toolstrip.undoButtonLabel": "Deshacer"
+    "toolstrip.undoButtonLabel": "Deshacer",
+    "toolstrip.conditionsPanel.showSolved": "Mostrar cómo se resuelve cada una",
+    "toolstrip.conditionsPanel.showSolvedTitle": "Abre cada condición mantenida derivándola respecto al tiempo hasta las ecuaciones que la simulación mantiene; pulsado de nuevo, las cierra"
 }

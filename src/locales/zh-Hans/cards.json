@@ -70,7 +70,6 @@
     "cards.conditions.count.tooFew": "{found} 个求得 · {held} 个成立：请添加一个条件，或给某个状态它自己的方程",
     "cards.conditions.count.tooMany": "{found} 个求得 · {held} 个成立：请移除一个条件，或将另一个状态标记为求得",
     "cards.conditions.defaultName": "条件 {number}",
-    "cards.conditions.differentiated": "只含有通过其变化率而变化的值，因此通过对时间求导 {times, plural, other {# 次}}使其保持成立（指标 {index}）：由此它求得 {states}，仿真在每个时间步之后将状态移回其上",
     "cards.conditions.form.add": "添加",
     "cards.conditions.form.cancel": "取消",
     "cards.conditions.form.holds": "成立",
@@ -1401,5 +1400,18 @@
     "units.note.cycles": "一转视为一个周期",
     "units.note.radians": "纯数视为弧度",
     "units.range": "范围需要下限和上限，以及两个不同的原始端点。",
-    "units.unknown": "“{unit}”不是 Konjugate 认识的单位。"
+    "units.unknown": "“{unit}”不是 Konjugate 认识的单位。",
+    "cards.conditions.derived.summary": "对时间求导 {times, plural, other {# 次}}（指标 {index}）：它求得 {finds}，仿真在每一步之后使 {kept} 保持在其上。",
+    "cards.conditions.derived.summaryPending": "对时间求导 {times, plural, other {# 次}}（指标 {index}）：它求得 {finds}。",
+    "cards.conditions.derived.show": "如何求解 ›",
+    "cards.conditions.derived.hide": "如何求解 ⌄",
+    "cards.conditions.derived.chainLabel": "如何求解：仿真保持成立的每个方程",
+    "cards.conditions.derived.pending": "模型检查通过且没有问题后显示。",
+    "cards.conditions.derived.asWritten": "原式",
+    "cards.conditions.derived.derivedLevel": "导出，{derivative}",
+    "cards.conditions.derived.keptTag": "由校正保持",
+    "cards.conditions.derived.solvedTag": "在每一时刻求得 {finds}",
+    "cards.conditions.derived.rateFrom": "{state} 的变化率，来自 {node} 的变化率方程",
+    "cards.conditions.derived.correction": "校正：{states} 的最小移动，各按其容差加权。",
+    "cards.conditions.derived.startsNear": "从附近开始：{states}。"
 }

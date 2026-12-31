@@ -52,7 +52,7 @@ export function reducedWithRateParameter(a = 1) {
 }
 
 // The reduced pendulum whose vertical speed is set to 0.5 m/s whenever it swings past x = 0 (a reset on a reduced state, the states then
-// moved back onto the hidden constraints).
+// moved back onto the derived conditions).
 export function reducedPendulumWithReset() {
     const reset = (s) => ({ id: 45, state: 'vy', stateId: s.vy, when: { latex: 'x<0', mathJson: ['Less', 'x', 0] }, value: { latex: '0.5', mathJson: 0.5 },
         bindings: [{ kind: 'state', stateId: s.x, symbol: 'x' }], parameters: [] });

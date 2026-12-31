@@ -751,5 +751,17 @@
     "cards.node.state.summaryNear": "A folded Rate state marked starts near (cards.node.state.startsNear); {start} is a number with its unit.",
     "cards.node.state.startsNear": "A checkbox among a Rate state's fields when the model has conditions (equations that hold at every instant): the run may then move the state's start value the least distance needed to meet them, instead of stopping. \"Starts near\" is the setting's short name, used in other messages too.",
     "cards.node.state.startsNearTitle": "The tooltip of cards.node.state.startsNear.",
-    "cards.conditions.differentiated": "Under a condition (an equation, left = right, holding at every instant) that reads only values changing through their rates: it is differentiated in time (index reduction). {times} is how many times, {index} one more; {states} names the found states (values solved for at every instant) it then determines."
+    "cards.conditions.derived.summary": "Under a condition (or a balance) that holds only values changing through their rates, so it is kept by differentiating it in time (index reduction). {times} is how often (1 to 3); {index} is one more; {finds} names the state it finds at every instant; {kept} names the states the run moves back onto it after every step, already joined as a list.",
+    "cards.conditions.derived.summaryPending": "As cards.conditions.derived.summary, before the model has been checked (what the run keeps on it is said once it has). {finds} names the states it finds, already joined.",
+    "cards.conditions.derived.show": "A button under such a condition that opens, in place, every equation the run keeps for it. The › says it opens.",
+    "cards.conditions.derived.hide": "The same button once opened; clicking it closes the equations again.",
+    "cards.conditions.derived.chainLabel": "Accessible name of the opened list of equations under such a condition.",
+    "cards.conditions.derived.pending": "In the opened list, while the model is being checked or has problems that stop it from being compiled: the equations come from that check.",
+    "cards.conditions.derived.asWritten": "Label of the first row of the opened list: the condition as the person wrote it, moved to one side (left − right = 0). Keep it short (a narrow column).",
+    "cards.conditions.derived.derivedLevel": "Label of a further row: the equation above it differentiated in time. {derivative} is the notation, d/dt, d²/dt² or d³/dt³, as is. Keep it short (a narrow column).",
+    "cards.conditions.derived.keptTag": "Tag on a row the run keeps by moving the states back onto it after every step (a correction), shown in amber.",
+    "cards.conditions.derived.solvedTag": "Tag on the last row, shown in blue: the run solves this equation at every instant for the state {finds} names.",
+    "cards.conditions.derived.rateFrom": "After a symbol with a dot over it in the equations above: what it stands for. {state} is a state's name, {node} the node whose own equations give that state's rate.",
+    "cards.conditions.derived.correction": "Closing line of the opened list: after every step the run moves these states the least distance back onto the rows kept by correction, each state's move weighed by its tolerance. {states} is a joined list of names.",
+    "cards.conditions.derived.startsNear": "After the correction line: which of those states are marked starts near (the start may move them onto these equations). Use the words cards.node.state.startsNear uses for the setting. {states} is a joined list of names."
 }

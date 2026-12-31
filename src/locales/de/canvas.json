@@ -371,5 +371,7 @@
     "toolstrip.selectionActions": "Aktionen für die Auswahl",
     "toolstrip.statusText": "Modell bereit",
     "toolstrip.transform": "Transformieren",
-    "toolstrip.undoButtonLabel": "Rückgängig"
+    "toolstrip.undoButtonLabel": "Rückgängig",
+    "toolstrip.conditionsPanel.showSolved": "Zeigen, wie jede gelöst wird",
+    "toolstrip.conditionsPanel.showSolvedTitle": "Öffnet jede durch zeitliches Ableiten eingehaltene Bedingung bis zu den Gleichungen, die die Simulation einhält; erneut gedrückt, schließt sie sie"
 }

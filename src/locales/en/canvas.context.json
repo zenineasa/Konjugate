@@ -122,5 +122,7 @@
     "canvas.ring.solve": "A button with a run's finding that a ring of values set from each other each step did not settle when worked out again and again (swept): it makes the ring's nodes solve it together by Newton's method instead.",
     "canvas.ring.solveDone": "The status bar after canvas.ring.solve; {nodes} names the ring's nodes, {count} counts them.",
     "canvas.ring.solveDoneClosed": "As canvas.ring.solveDone, when the result shown had to be closed first to change the model.",
-    "toolstrip.conditionsPanel.differentiated": "Beside a condition's name in the top bar's Conditions list, when it is kept by differentiating it in time (index reduction); {index} is a whole number."
+    "toolstrip.conditionsPanel.differentiated": "Beside a condition's name in the top bar's Conditions list, when it is kept by differentiating it in time (index reduction); {index} is a whole number.",
+    "toolstrip.conditionsPanel.showSolved": "A toggle at the top of the top bar's Conditions list: opens every condition kept by differentiating it in time to the equations the run keeps (on the cards and in the list); pressed again, closes them all.",
+    "toolstrip.conditionsPanel.showSolvedTitle": "Tooltip of the Show how each is solved toggle."
 }

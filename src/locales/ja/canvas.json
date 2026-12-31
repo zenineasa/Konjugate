@@ -371,5 +371,7 @@
     "toolstrip.selectionActions": "選択範囲の操作",
     "toolstrip.statusText": "モデルの準備完了",
     "toolstrip.transform": "変形",
-    "toolstrip.undoButtonLabel": "元に戻す"
+    "toolstrip.undoButtonLabel": "元に戻す",
+    "toolstrip.conditionsPanel.showSolved": "それぞれの解き方を表示",
+    "toolstrip.conditionsPanel.showSolvedTitle": "時間微分で保つ各条件を開き、シミュレーションが保つ式を表示します。もう一度押すと閉じます"
 }

@@ -177,6 +177,7 @@ import { endNode, membersMade, modelRelationships, resetMembersMade } from '../m
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
 import { algebraicBlocks, balanceReads, markAlgebraicStates } from '../algebraicStates.mjs';
+import { derivedChainMoves, derivedChainsOf, derivedRows } from '../derivedChains.mjs';
 import {
     conditionGroups, conditionRelationships, conditionStateReads, conditionsOf, nodeConditionParameters, refreshNodeConditions, hasConditions, isFoundState, isInstantState, nodeConditionCandidates, nodeConditionFromFields, readConditionSide,
     relationshipConditionCandidates, relationshipConditionFromFields, relationshipHoldsOnly
@@ -4756,7 +4757,9 @@ function renderStateLine(node, state, index, equations, names) {
         // What is said of the equation being typed (its issues, the names it may read) right under it, before the state's resets; an algebraic
         // state's block, when it has others, under that.
         const together = solvedTogetherLine(node, state, equations);
-        card.append(equation, help, ...(together ? [together] : []), ...(lateLine ? [lateLine] : []), resetLines(node, state, equations));
+        // A balance of Rate states alone, kept by differentiating it in time: how, once the engine's chain says it is.
+        const derived = kind === 'algebraic' ? derivedDisclosure(`balance:${state.id}`, { reader: definition.id }) : null;
+        card.append(equation, help, ...(derived ? [derived] : []), ...(together ? [together] : []), ...(lateLine ? [lateLine] : []), resetLines(node, state, equations));
         return card;
     }
     card.append(equation, ...(stateHasResets(definition, state.id) ? [resetLines(node, state, equations)] : []), ...(lateLine ? [lateLine] : []));
@@ -5374,8 +5377,9 @@ function conditionLine(owner, condition, context) {
     const kept = context.groups.flatMap((group) => group.conditions).find((entry) => entry.conditionId === condition.id && entry.differentiated);
     const reached = kept?.finds ?? [];
     line.classList.toggle('differentiated', Boolean(kept));
-    $('.conditionMoves', line).textContent = moved.length ? t('cards.conditions.moves', { states: shownNames(moved.map((stateId) => instantStateName(stateId, context.equations, ownNodeId))) })
-        : kept ? t('cards.conditions.differentiated', { times: kept.differentiated, index: kept.differentiated + 1, states: shownNames(reached.map((stateId) => instantStateName(stateId, context.equations, ownNodeId))), count: reached.length }) : '';
+    $('.conditionMoves', line).textContent = moved.length ? t('cards.conditions.moves', { states: shownNames(moved.map((stateId) => instantStateName(stateId, context.equations, ownNodeId))) }) : '';
+    // Kept by differentiating it in time: how, in one line, and every level behind "How it's solved ›".
+    if (kept && !moved.length) $('.conditionMoves', line).after(derivedDisclosure(`condition:${condition.id}`, { fallback: { times: kept.differentiated, finds: reached }, reader: ownNodeId }));
     const issue = kept ? conditionIssue(condition, sides, found, true) : conditionIssue(condition, sides, found);
     $('.conditionIssue', line).textContent = issue ?? '';
     line.classList.toggle('invalid', Boolean(issue));
@@ -5410,6 +5414,185 @@ function conditionLine(owner, condition, context) {
     });
     $('.conditionRemove', line).addEventListener('click', () => removeCondition(owner, condition.id, t('cards.conditions.undo.removed', { owner: ownerTitle, condition: name })));
     return line;
+}
+
+// ---- How it's solved (docs/proposals/algebraicConstraints.md, Higher index, stage 7: nothing is solved that the person cannot read) -------
+// A condition on Rate states alone, or a balance of them, is kept by differentiating it in time. Under it, one line says how often, what it
+// finds and what the run keeps on it; "How it's solved ›" opens, in place and read-only, every level exactly as the engine keeps it (the
+// chain its last validation returned, src/derivedChains.mjs): as written, then each derived level, each tagged by how it is kept, and which
+// states the correction moves. Open or closed is the person's choice for each, remembered on this computer (localStorage); the top bar's
+// Conditions list opens or closes all of them at once.
+let derivedChains = new Map();
+const derivedOpenStorageKey = () => `konjugate.derivedChainsOpen:${currentProjectPath ?? currentProjectFilename}`;
+function derivedOpenKeys() {
+    try {
+        const kept = JSON.parse(localStorage.getItem(derivedOpenStorageKey()) ?? '[]');
+        return new Set(Array.isArray(kept) ? kept : []);
+    } catch {
+        return new Set();
+    }
+}
+function setDerivedOpen(keys, open) {
+    const kept = derivedOpenKeys();
+    for (const key of keys) {
+        if (open) kept.add(key); else kept.delete(key);
+    }
+    try { localStorage.setItem(derivedOpenStorageKey(), JSON.stringify([...kept])); } catch { /* storage blocked: open for this window only */ }
+    refreshDerivedDisclosures();
+}
+
+// A chain's state, rate or parameter as the card writes it: `reader` the node whose card it is on (its own states bare), null on a
+// relationship's card or in the Conditions list (every state with its node's short name), as the conditions' own sides are written.
+function derivedSpelling(context, reader) {
+    const states = new Map();
+    for (const node of context.equations.nodes) for (const state of node.states ?? []) states.set(Number(state.id), { node, state });
+    const parameters = new Map();
+    const keep = (list) => { for (const parameter of list ?? []) if (!parameters.has(Number(parameter.id))) parameters.set(Number(parameter.id), parameter); };
+    for (const node of context.equations.nodes) {
+        for (const term of node.sourceTerms ?? []) keep(term.parameters);
+        for (const condition of conditionsOf(node)) keep(condition.parameters);
+    }
+    for (const edge of context.edges) keep(edge.parameters);
+    keep(model.sharedParameters);
+    const letters = (symbol) => (String(symbol).length === 1 ? String(symbol) : `\\mathrm{${symbol}}`);
+    return (name) => {
+        const kind = name[0];
+        const id = Number(name.slice(1));
+        if (name === 't') return 't';
+        if (kind === 's' || kind === 'r') {
+            const found = states.get(id);
+            if (!found) return `\\mathrm{${kind}${id}}`;
+            const own = kind === 'r' ? `\\dot{${letters(found.state.symbol)}}` : letters(found.state.symbol);
+            return found.node.id === reader ? own : `${own}_{\\mathrm{${context.names.get(found.node.id) ?? '?'}}}`;
+        }
+        const parameter = parameters.get(id);
+        if (!parameter) return `\\mathrm{p${id}}`;
+        return displaySymbols([parameter]).get(parameter.symbol) ?? letters(parameter.symbol);
+    };
+}
+
+// The chain of `key` as a disclosure: a container the summary line and the button go into, filled (and filled again whenever a validation
+// brings the chains) by fillDerivedDisclosure. `fallback` ({ times, finds }) says the line from the editor's own reading until the engine's
+// chain is in; `reader` as derivedSpelling has it.
+function derivedDisclosure(key, { fallback = null, reader = null } = {}) {
+    const element = document.createElement('div');
+    element.className = 'derivedDisclosure';
+    element.dataset.chainKey = key;
+    element.dataset.reader = reader === null ? '' : String(reader);
+    if (fallback) element.dataset.fallback = JSON.stringify(fallback);
+    fillDerivedDisclosure(element);
+    return element;
+}
+
+// `context` is worked out only for a disclosure that shows something: most balances are not differentiated and show nothing.
+function fillDerivedDisclosure(element, context = null) {
+    const key = element.dataset.chainKey;
+    const reader = element.dataset.reader ? Number(element.dataset.reader) : null;
+    const chain = derivedChains.get(key) ?? null;
+    const fallback = element.dataset.fallback ? JSON.parse(element.dataset.fallback) : null;
+    element.replaceChildren();
+    // A balance the engine does not differentiate (most): nothing.
+    element.hidden = !chain && !fallback;
+    if (element.hidden) return;
+    context ??= conditionContext();
+    const name = (stateId) => instantStateName(stateId, context.equations, reader);
+    const summary = document.createElement('p');
+    summary.className = 'derivedSummary';
+    if (chain) {
+        const times = chain.levels.length - 1;
+        const kept = derivedChainMoves(chain);
+        summary.textContent = t('cards.conditions.derived.summary', { times, index: times + 1, finds: name(chain.stateId), kept: shownNames(kept.map(name), 6) });
+    } else if (fallback) {
+        summary.textContent = t('cards.conditions.derived.summaryPending', { times: fallback.times, index: fallback.times + 1, finds: shownNames(fallback.finds.map(name)) });
+    }
+    const open = derivedOpenKeys().has(key);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'derivedToggle';
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = t(open ? 'cards.conditions.derived.hide' : 'cards.conditions.derived.show');
+    button.addEventListener('click', (event) => {
+        // Inside the Conditions list a row's click opens its owner's card: this one only opens or closes the chain.
+        event.stopPropagation();
+        setDerivedOpen([key], button.getAttribute('aria-expanded') !== 'true');
+    });
+    element.append(summary, button);
+    if (!open) return;
+    const body = document.createElement('div');
+    body.className = 'derivedChain';
+    body.setAttribute('role', 'group');
+    body.setAttribute('aria-label', t('cards.conditions.derived.chainLabel'));
+    element.appendChild(body);
+    if (!chain) {
+        const waiting = document.createElement('p');
+        waiting.className = 'derivedNote';
+        waiting.textContent = t('cards.conditions.derived.pending');
+        body.appendChild(waiting);
+        return;
+    }
+    const spell = derivedSpelling(context, reader);
+    for (const row of derivedRows(chain, spell)) {
+        const line = document.createElement('div');
+        line.className = `derivedLevel${row.kept ? ' kept' : ' solved'}`;
+        line.dataset.order = String(row.order);
+        const label = document.createElement('span');
+        label.className = 'derivedLevelName';
+        label.textContent = row.order === 0 ? t('cards.conditions.derived.asWritten')
+            : t('cards.conditions.derived.derivedLevel', { derivative: ['d/dt', 'd²/dt²', 'd³/dt³'][row.order - 1] ?? `d^${row.order}/dt^${row.order}` }); // i18n-ignore: the notation, not words
+        const math = document.createElement('span');
+        math.className = 'derivedLevelMath';
+        math.dataset.latex = row.latex;
+        math.innerHTML = latexMarkup(row.latex);
+        const tag = document.createElement('span');
+        tag.className = `derivedTag${row.kept ? ' kept' : ' solved'}`;
+        tag.textContent = row.kept ? t('cards.conditions.derived.keptTag') : t('cards.conditions.derived.solvedTag', { finds: name(chain.stateId) });
+        line.append(label, math, tag);
+        body.appendChild(line);
+    }
+    // Where each rate written with a dot comes from: its state's own equations, on its node's card.
+    for (const rate of chain.rates) {
+        const owner = context.equations.nodes.find((node) => (node.states ?? []).some((state) => Number(state.id) === rate.stateId));
+        if (!owner) continue;
+        const state = owner.states.find((candidate) => Number(candidate.id) === rate.stateId);
+        const legend = document.createElement('p');
+        legend.className = 'derivedRate';
+        legend.dataset.stateId = String(rate.stateId);
+        const symbol = document.createElement('span');
+        symbol.className = 'derivedRateSymbol';
+        symbol.innerHTML = latexMarkup(spell(`r${rate.stateId}`));
+        legend.append(symbol, ` ${t('cards.conditions.derived.rateFrom', { state: state.label || state.symbol, node: owner.title })}`);
+        body.appendChild(legend);
+    }
+    const moves = derivedChainMoves(chain);
+    const closing = document.createElement('p');
+    closing.className = 'derivedNote';
+    closing.textContent = [
+        t('cards.conditions.derived.correction', { states: shownNames(moves.map(name), 8) }),
+        ...(chain.startsNear.length ? [t('cards.conditions.derived.startsNear', { states: shownNames(chain.startsNear.map(name), 8) })] : [])
+    ].join(' ');
+    body.appendChild(closing);
+}
+
+// Every disclosure on screen filled again: the chains came in, or one was opened or closed (the same chain may show on its card and in
+// the Conditions list at once).
+function refreshDerivedDisclosures() {
+    const shown = [...document.querySelectorAll('.derivedDisclosure')];
+    if (shown.length) {
+        const context = conditionContext();
+        for (const element of shown) fillDerivedDisclosure(element, context);
+    }
+    updateDerivedShowAll();
+}
+
+// The Conditions list's "Show how each is solved": pressed while every chain the model has is open; pressing opens them all, or closes them
+// all when all are open.
+function updateDerivedShowAll() {
+    const toggle = $('#conditionsPanelShowSolved');
+    if (!toggle) return;
+    const keys = [...derivedChains.keys()];
+    toggle.hidden = keys.length === 0;
+    const open = derivedOpenKeys();
+    toggle.setAttribute('aria-pressed', String(keys.length > 0 && keys.every((key) => open.has(key))));
 }
 
 // A condition's name and two sides as typed (stored names), read and kept as one undoable step; a name typed that its owner does not have
@@ -5788,6 +5971,7 @@ function renderConditionsPanel() {
                 openConditionOwner(entry.ownerKind, entry.ownerId, entry.conditionId);
             });
             section.appendChild(row);
+            if (entry.differentiated) section.appendChild(derivedDisclosure(`condition:${entry.conditionId}`, { fallback: { times: entry.differentiated, finds: entry.finds ?? [] } }));
         }
         if (group.found.length) {
             const finds = document.createElement('p');
@@ -5797,6 +5981,7 @@ function renderConditionsPanel() {
         }
         list.appendChild(section);
     });
+    updateDerivedShowAll();
 }
 
 function toggleConditionsPanel(open = $('#conditionsPanel').hidden) {
@@ -10119,6 +10304,8 @@ function scheduleEngineValidation(projectDocument = null) {
             // A cancelled validation was superseded by a newer one, which will render its own result.
             if (result.cancelled || revision !== validationRevision) return;
             if (!result.available) {
+                derivedChains = new Map();
+                refreshDerivedDisclosures();
                 renderValidationFailure('The C++ validation engine is unavailable. Build the engine before editing or running models.');
                 releaseValidationWaiters();
                 return;
@@ -10128,11 +10315,17 @@ function scheduleEngineValidation(projectDocument = null) {
                 issues: result.report.issues,
                 executableModel: null
             };
+            // The chains of the equations differentiated in time, exactly as a run of this model keeps them: what "How it's solved" shows.
+            derivedChains = derivedChainsOf(result.report.issues);
+            refreshDerivedDisclosures();
             $('#validationSummary').dataset.validationSource = 'engine';
             renderValidationStatus();
             releaseValidationWaiters();
         } catch (error) {
             if (revision !== validationRevision) return;
+            // Nothing checked: no chain is shown as the engine's (each line falls back to the editor's own reading).
+            derivedChains = new Map();
+            refreshDerivedDisclosures();
             if (/needs to be built from its sources on this computer/.test(error.message)) {
                 await renderValidationNeedsBuild(localizedMessage(error));
                 releaseValidationWaiters();
@@ -11272,7 +11465,7 @@ function renderExecutionSummary() {
     const reduced = constraints?.reduced;
     if (reduced) {
         const tries = localizedNumber(Number(reduced.projections) > 0 ? Number(reduced.iterations) / Number(reduced.projections) : 0, { maximumFractionDigits: 1 });
-        methodLines.push(t('results.execution.reduced', { equations: Number(reduced.equations) || 0, index: Number(reduced.index) || 0, hidden: Number(reduced.hidden) || 0, projections: Number(reduced.projections) || 0, tries }));
+        methodLines.push(t('results.execution.reduced', { equations: Number(reduced.equations) || 0, index: Number(reduced.index) || 0, derived: Number(reduced.derived) || 0, projections: Number(reduced.projections) || 0, tries }));
     }
     // Starts near (Consistent initialisation): which states the start moved onto the constraints, and by how much.
     const adjusted = constraints?.startAdjusted ?? [];
@@ -16461,6 +16654,8 @@ async function loadProjectDocumentNow(document, {
     lastRunStateRanges = new Map();
     lastRunUsedFitted = false;
     lastRunFittedInstead = [];
+    // The chains shown by How it's solved are this project's, by condition id: none until its own validation brings them.
+    derivedChains = new Map();
     discardAssistantProposal();
     hideAssistantPanel();
     hideRestoredNotice();
@@ -34643,6 +34838,11 @@ $('#edgeContextAddCondition').addEventListener('click', () => {
 $('#addCondition').addEventListener('click', (event) => addConditionFromMenu(event.clientX, event.clientY));
 $('#conditionsButton').addEventListener('click', () => toggleConditionsPanel());
 $('#closeConditionsPanel').addEventListener('click', () => toggleConditionsPanel(false));
+$('#conditionsPanelShowSolved').addEventListener('click', () => {
+    const keys = [...derivedChains.keys()];
+    const open = derivedOpenKeys();
+    setDerivedOpen(keys, !keys.every((key) => open.has(key)));
+});
 $('#conditionsPanelAdd').addEventListener('click', () => {
     toggleConditionsPanel(false);
     addConditionFromMenu();

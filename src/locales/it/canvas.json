@@ -371,5 +371,7 @@
     "toolstrip.selectionActions": "Azioni sulla selezione",
     "toolstrip.statusText": "Modello pronto",
     "toolstrip.transform": "Trasforma",
-    "toolstrip.undoButtonLabel": "Annulla"
+    "toolstrip.undoButtonLabel": "Annulla",
+    "toolstrip.conditionsPanel.showSolved": "Mostra come viene risolta ciascuna",
+    "toolstrip.conditionsPanel.showSolvedTitle": "Apre ogni condizione mantenuta derivandola nel tempo fino alle equazioni che la simulazione mantiene; premuto di nuovo, le chiude"
 }

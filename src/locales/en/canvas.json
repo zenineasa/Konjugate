@@ -371,5 +371,7 @@
     "toolstrip.conditionsPanel.group": "Solved together · {index}",
     "toolstrip.conditionsPanel.finds": "finds {states}",
     "toolstrip.conditionsPanel.differentiated": "differentiated in time (index {index})",
-    "toolstrip.conditionsPanel.differentiatedTitle": "It holds only values that change through their rates, so it is kept by differentiating it in time; the run puts the states back onto it after every step."
+    "toolstrip.conditionsPanel.differentiatedTitle": "It holds only values that change through their rates, so it is kept by differentiating it in time; the run puts the states back onto it after every step.",
+    "toolstrip.conditionsPanel.showSolved": "Show how each is solved",
+    "toolstrip.conditionsPanel.showSolvedTitle": "Opens every condition kept by differentiating it in time to the equations the run keeps; pressed again, closes them"
 }

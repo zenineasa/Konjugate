@@ -70,7 +70,6 @@
     "cards.conditions.count.tooFew": "구함 {found} · 성립 {held}: 조건을 추가하거나 상태에 자체 방정식을 주십시오",
     "cards.conditions.count.tooMany": "구함 {found} · 성립 {held}: 조건을 제거하거나 다른 상태를 구함으로 표시하십시오",
     "cards.conditions.defaultName": "조건 {number}",
-    "cards.conditions.differentiated": "변화율을 통해 변하는 값만 구속하므로, 시간에 대해 {times, plural, other {#번}} 미분하여 유지합니다(지수 {index}). 이렇게 하면 {states}을(를) 구하고, 시뮬레이션은 시간 스텝마다 상태를 이 조건 위로 되돌립니다",
     "cards.conditions.form.add": "추가",
     "cards.conditions.form.cancel": "취소",
     "cards.conditions.form.holds": "성립하는 식",
@@ -1401,5 +1400,18 @@
     "units.note.cycles": "1회전을 1주기로 간주",
     "units.note.radians": "무차원 수를 라디안으로 간주",
     "units.range": "범위에는 최솟값과 최댓값, 서로 다른 원시 신호 양 끝값이 필요합니다.",
-    "units.unknown": "“{unit}”은(는) Konjugate가 아는 단위가 아닙니다."
+    "units.unknown": "“{unit}”은(는) Konjugate가 아는 단위가 아닙니다.",
+    "cards.conditions.derived.summary": "시간에 대해 {times, plural, other {#번}} 미분함(지수 {index}): {finds}을(를) 구하고, 시뮬레이션은 스텝마다 {kept}을(를) 이 조건 위에 유지합니다.",
+    "cards.conditions.derived.summaryPending": "시간에 대해 {times, plural, other {#번}} 미분함(지수 {index}): {finds}을(를) 구합니다.",
+    "cards.conditions.derived.show": "푸는 방법 ›",
+    "cards.conditions.derived.hide": "푸는 방법 ⌄",
+    "cards.conditions.derived.chainLabel": "푸는 방법: 시뮬레이션이 유지하는 모든 방정식",
+    "cards.conditions.derived.pending": "모델이 문제없이 검사되면 표시됩니다.",
+    "cards.conditions.derived.asWritten": "작성한 그대로",
+    "cards.conditions.derived.derivedLevel": "도출, {derivative}",
+    "cards.conditions.derived.keptTag": "보정으로 유지",
+    "cards.conditions.derived.solvedTag": "매 순간 {finds}을(를) 구함",
+    "cards.conditions.derived.rateFrom": "{state}의 변화율({node}의 변화율 방정식에서)",
+    "cards.conditions.derived.correction": "보정: {states}의 최소 이동(각각 허용 오차로 가중).",
+    "cards.conditions.derived.startsNear": "초기값 근처: {states}."
 }

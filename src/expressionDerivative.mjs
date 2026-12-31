@@ -206,7 +206,7 @@ export function differentiateNode(expression, symbol) {
 }
 
 // ---- Index reduction's composition (engine/src/indexReduction.cpp, stage 7): the same few shapes and the same folding, so a reduced
-// equation and its hidden constraints are the engine's trees operation for operation. Nothing here changes its arguments: a tree may be
+// equation and its derived conditions are the engine's trees operation for operation. Nothing here changes its arguments: a tree may be
 // shared (a Rate state's equation is used by every derivative reading it), where the engine's are copies.
 
 // The composed derivatives folded where that is exact (simplified in indexReduction.cpp): u^0 = 1 and u^1 = u, a product's literals

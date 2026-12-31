@@ -41,7 +41,7 @@ import { LocalizedError, messagePart } from './i18n.mjs';
 import { fittedForExport } from './fittedLowering.mjs';
 import { conditionGroups, conditionsOf, relationshipHoldsOnly } from './conditions.mjs';
 import { balanceReads } from './algebraicStates.mjs';
-import { compileInstantSystem, relatchInstant, cppChainSolveLines, cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppUpdateRingSolver, cppInstantLines, cppInstantStepEvents, heldPartsOf, instantSettingsOf, instantSymbolTexts, pythonChainSolveLines, pythonHiddenLines, pythonHiddenProjection, pythonInstantClasses, pythonUpdateRingSolver, pythonInstantLines } from './constraintExport.mjs';
+import { compileInstantSystem, relatchInstant, cppChainSolveLines, cppDerivedLines, cppDerivedProjection, cppInstantBlockView, cppUpdateRingSolver, cppInstantLines, cppInstantStepEvents, heldPartsOf, instantSettingsOf, instantSymbolTexts, pythonChainSolveLines, pythonDerivedLines, pythonDerivedProjection, pythonInstantClasses, pythonUpdateRingSolver, pythonInstantLines } from './constraintExport.mjs';
 
 // The Rosenbrock methods, Rodas4 and Rodas5P: the same machinery (Jacobian, linear algebra, controller, events), their steps apart.
 const isRosenbrock = (method) => method === 'rodas4' || method === 'rodas5p';
@@ -271,10 +271,10 @@ export function emitExpression(node, symbols, operators) {
     return (operators === cppOperators || operators.asInterpreted) && multiplies(node) ? `KONJUGATE_AS_INTERPRETED(${text})` : text;
 }
 
-// C++ as cppOperators writes it, but a power through hiddenPow (constraintExport.mjs cppHiddenProjection), std::pow called at run time as the
+// C++ as cppOperators writes it, but a power through derivedPow (constraintExport.mjs cppDerivedProjection), std::pow called at run time as the
 // engine calls it: a compiler turns std::pow(x, 2.0) into x * x, which rounds differently where the library's pow is not correctly rounded.
-// For index reduction's hidden constraints, new code whose positions are squared nearly always.
-export const cppRuntimePowerOperators = { ...cppOperators, Power: (args) => `hiddenPow(${args[0]}, ${args[1]})`, asInterpreted: true };
+// For index reduction's derived conditions, new code whose positions are squared nearly always.
+export const cppRuntimePowerOperators = { ...cppOperators, Power: (args) => `derivedPow(${args[0]}, ${args[1]})`, asInterpreted: true };
 
 // ---- event location (docs/proposals/integrators.md, Event location): as engine/src/eventLocation.cpp, every comparison by order in a
 // Which condition of a Rate term written as an equation becomes a switching function, g = left - right, and the term reads the condition's
@@ -2244,7 +2244,7 @@ const nodeStateList = (model, plan, vector) => plan.node.states.map((state) => `
 export function cppResetBoundaryLines(model, { vector = 'globalState', time = 'static_cast<double>(step) * globalTimeStep', held = (nodeIndex) => `resetHeld${nodeIndex}`,
     established = 'resetsEstablished' } = {}) {
     if (!hasResets(model)) return [];
-    // Beside algebraic states, a reset that fired is a jump: the states moved onto the hidden constraints after a reduction, then the
+    // Beside algebraic states, a reset that fired is a jump: the states moved onto the derived conditions after a reduction, then the
     // instant system found again from them, before the nodes read it through the step (simulationRunner.cpp, integrateStep).
     const jumped = model.instant ? [
         '        if (resetsFired) {',
@@ -3161,8 +3161,9 @@ export function emitCppRegularContribution(contribution) {
 // The Updates worked out once per step (oncePerStepPlan), after every node has stepped, as the engine's applyUpdates does: every one
 // reads `read` (the states as the step left them, a settling node's Updates as they were at its start) and the step's end time; each
 // state is set to 0 and then the sum of what sets it, in the engine's order. `state` names the program's state vector ("globalState" in
-// a standalone program, "state_" in an FMU), `snapshot` the step's start.
-export function cppOncePerStepLines(model, { state = 'globalState', indent = '        ' } = {}) {
+// a standalone program, "state_" in an FMU), `snapshot` the step's start, `time` the step's end: (n + 1)·h in a standalone program, as the
+// engine's stepTimeAfter takes it, and the host's time plus its step in an FMU.
+export function cppOncePerStepLines(model, { state = 'globalState', indent = '        ', time = '(step + 1) * globalTimeStep' } = {}) {
     if (!model.oncePerStep) return '';
     const { tasks, writes, settled } = model.oncePerStep;
     const inner = `${indent}    `;
@@ -3171,7 +3172,7 @@ export function cppOncePerStepLines(model, { state = 'globalState', indent = '  
         `${inner}// Updates worked out once per step: from the states the step reached, the Updates as they were at its start, at its end time.`,
         `${inner}std::vector<double> read = ${state};`,
         ...settled.map((index) => `${inner}read[${index}] = snapshot[${index}];`),
-        `${inner}const double algebraicTime = currentTime + globalTimeStep;`,
+        `${inner}const double algebraicTime = ${time};`,
         ...writes.map((index) => `${inner}${state}[${index}] = 0.0;`),
         ...tasks.flatMap((task) => [
             `${inner}{`,
@@ -3195,7 +3196,7 @@ function pythonOncePerStepLines(model) {
         `${indent}# Updates worked out once per step: from the states the step reached, the Updates as they were at its start, at its end time.`,
         `${indent}read = list(global_state)`,
         ...settled.map((index) => `${indent}read[${index}] = snapshot[${index}]`),
-        `${indent}algebraic_time = current_time + global_time_step`,
+        `${indent}algebraic_time = (step + 1) * global_time_step`,
         ...writes.map((index) => `${indent}global_state[${index}] = 0.0`),
         ...tasks.flatMap((task) => [
             ...commentLines(task.symbols, indent, '#'),
@@ -3294,11 +3295,12 @@ function emitCppUpdateRing(ring) {
 // A node's Update (setsValue) states hold their values from the step's start through all of its
 // substeps, and are worked out once after its last update, from the states the step reached at the
 // step's end time -- as the engine's applyUpdates does (docs/proposals/ratesAndUpdates.md) -- so what
-// the node hands back (and other nodes read next step) agrees with its states.
-export function cppAlgebraicLines(plan, providerInfo) {
+// the node hands back (and other nodes read next step) agrees with its states. `time` is the step's end: (n + 1)·h in a standalone program,
+// as the engine's stepTimeAfter takes it, and the host's time plus its step in an FMU.
+export function cppAlgebraicLines(plan, providerInfo, time = '(step + 1) * globalTimeStep') {
     if (!plan.algebraic.length) return '';
     const tasks = cppAlgebraicTaskLines(plan, providerInfo);
-    return ['        {', '            // After the last update: the value handed back with the states.', '            const double algebraicTime = currentTime + globalTimeStep;', tasks, '        }'].join('\n');
+    return ['        {', '            // After the last update: the value handed back with the states.', `            const double algebraicTime = ${time};`, tasks, '        }'].join('\n');
 }
 
 // Before the first step the engine computes every algebraic state once from the initial states, so
@@ -3578,25 +3580,26 @@ export function cppStageLambdas(model, providerInfo, rejection) {
 // nothing the equations read: the solve then keeps what it found). With parts whose conditions are latched (event location), found again as
 // after a jump (resolveConstraintsAfterJump, the engine's restage): a condition an Update turned read again, and each one the values found
 // turn in turn, until the latches agree with the values.
-export function cppInstantStepEndLines(model, providerInfo, whole, updates = null, { time = '(step + 1) * globalTimeStep', vector = 'globalState' } = {}) {
+export function cppInstantStepEndLines(model, providerInfo, whole, updates = null, { time = '(step + 1) * globalTimeStep', vector = 'globalState', updateTime = '(step + 1) * globalTimeStep' } = {}) {
     const relatch = whole && model.instant.blocks.some((block) => block.latched);
     return [
-        // Index reduction (stage 7): the states the step reached on the hidden constraints first.
+        // Index reduction (stage 7): the states the step reached on the derived conditions first.
         ...(model.instant.reduction ? [`        instantProject(${time}, ${vector});`] : []),
         `        instantAccept(konjugate::integrators::InstantSolve::stage, ${time}, ${vector}, true);`,
-        ...(whole ? updates ?? cppWholeModelUpdateLines(model, providerInfo) : []),
+        ...(whole ? updates ?? cppWholeModelUpdateLines(model, providerInfo, updateTime) : []),
         relatch ? `        resolveConstraintsAfterJump(${time}, ${vector});` : `        instantAccept(konjugate::integrators::InstantSolve::jump, ${time}, ${vector}, true);`
     ];
 }
 
-// After the method's steps, as after the engine's: each node's values set from the states it reached, at the step's end.
-export function cppWholeModelUpdateLines(model, providerInfo) {
+// After the method's steps, as after the engine's: each node's values set from the states it reached, at the step's end (`time`, as
+// cppAlgebraicLines takes it).
+export function cppWholeModelUpdateLines(model, providerInfo, time = '(step + 1) * globalTimeStep') {
     return model.nodePlans.filter((plan) => plan.algebraic.length).map((plan) => [
         `        // Updates: ${plan.node.name}`,
         '        {',
         `            double state[${plan.node.states.length}] = { ${plan.node.states.map((state) => `globalState[${model.stateRecord.get(state.id).globalIndex}]`).join(', ')} };`,
         '            [[maybe_unused]] const double nodeTimeStep = globalTimeStep / static_cast<double>(stepsPerGlobalStep);',
-        cppAlgebraicLines(plan, providerInfo).split('\n').map((line) => `    ${line}`).join('\n'),
+        cppAlgebraicLines(plan, providerInfo, time).split('\n').map((line) => `    ${line}`).join('\n'),
         ...plan.node.states.map((state, index) => `            globalState[${model.stateRecord.get(state.id).globalIndex}] = state[${index}];`),
         '        }'
     ].join('\n'));
@@ -4310,7 +4313,7 @@ export function cppInstantJumpLines(model) {
     }).join(', ');
     return [
         '    const auto resolveConstraintsAfterJump = [&](double time, std::vector<double>& values) {',
-        // Index reduction (stage 7): a jump of a constrained Rate state followed by projection onto the hidden constraints, as an impact is.
+        // Index reduction (stage 7): a jump of a constrained Rate state followed by projection onto the derived conditions, as an impact is.
         ...(model.instant.reduction ? ['        instantProject(time, values);'] : []),
         ...(latched ? [
             '        const bool reading = switchingReadsAsGiven;',
@@ -4437,7 +4440,7 @@ function cppFmuStepEndLines(model, providerInfo, { located, instant }) {
         '        established_ = true;',
         ...(latched ? ['        instantLatched = &latches_;'] : [])
     ] : [];
-    const end = instant ? cppInstantStepEndLines(model, providerInfo, true, null, { time: '(currentTime + globalTimeStep)' }) : cppWholeModelUpdateLines(model, providerInfo);
+    const end = instant ? cppInstantStepEndLines(model, providerInfo, true, null, { time: '(currentTime + globalTimeStep)', updateTime: 'currentTime + globalTimeStep' }) : cppWholeModelUpdateLines(model, providerInfo, 'currentTime + globalTimeStep');
     return located && latched ? [...end, ...keep] : [...keep, ...end];
 }
 
@@ -4777,7 +4780,7 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
     return { headers, members, body, memory, instantResumes: instant && located };
 }
 
-// Index reduction (stage 7): whether the method projects the states onto the hidden constraints at every step it accepts (in its own
+// Index reduction (stage 7): whether the method projects the states onto the derived conditions at every step it accepts (in its own
 // vector, the step's end evaluated again when they moved): Dormand–Prince 5(4), Tsit5 and the Rosenbrock methods outside the mass-matrix
 // form, and Runge–Kutta 4 at its internal steps; BDF and the mass-matrix form at each global step's end only, as Euler (the engine's
 // projectAtAcceptedSteps).
@@ -5297,7 +5300,7 @@ function generateCpp(model, providers, meta, document) {
         model.instant || hasUpdateRings(model) ? `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n` : null,
         hasUpdateRings(model) ? `${cppUpdateRingSolver}\n` : null,
         model.instant ? cppInstantBlockView : null,
-        model.instant?.reduction ? cppHiddenProjection : null,
+        model.instant?.reduction ? cppDerivedProjection : null,
         model.instant && meta.method !== 'nodeByNode' && meta.method !== 'rungeKutta4' ? cppInstantStepEvents : null,
         'int main(int argc, char** argv) {',
         isMpi ? '    MPI_Init(&argc, &argv);' : null,
@@ -5316,12 +5319,12 @@ function generateCpp(model, providers, meta, document) {
         providerDeclarations,
         `    std::vector<double> globalState = { ${initialStateLiterals(model)} };`,
         ...(model.instant ? cppInstantLines(model, meta.instant, { rejects: isExplicitPair(meta.method) || isRosenbrock(meta.method) || meta.method === 'bdf', emit: (node, texts) => emitExpression(node, texts, cppOperators), doubleLiteral, programs: instantProgramEmitter(model, providerInfo, 'cpp') }) : []),
-        ...(model.instant?.reduction ? cppHiddenLines(model, { emit: (node, texts) => emitExpression(node, texts, cppRuntimePowerOperators) }) : []),
+        ...(model.instant?.reduction ? cppDerivedLines(model, { emit: (node, texts) => emitExpression(node, texts, cppRuntimePowerOperators) }) : []),
         ...cppProgramStartAndInstant(model, providerInfo),
         cppSettleLines(model, providerInfo),
         ...[cppFittedStartLines(model)].filter(Boolean),
         // The algebraic states found at the start, from the states there (the start's damped search), and kept there.
-        // Index reduction (stage 7): a start on the hidden constraints first, through its states marked starts near, or refused.
+        // Index reduction (stage 7): a start on the derived conditions first, through its states marked starts near, or refused.
         model.instant?.reduction ? '    instantProjectStart(0.0, globalState);' : null,
         model.instant ? '    instantAccept(konjugate::integrators::InstantSolve::start, 0.0, globalState, true);' : null,
         outputSetupLines.join('\n'),
@@ -5908,7 +5911,7 @@ function pythonNodeBlockLines(model, providerInfo, isMpi) {
         const advanceLines = pythonProgramAdvanceLines(plan, providerInfo, model);
         // Once, after the last update, as the engine does (see cppAlgebraicLines).
         const algebraicLines = pythonAlgebraicTaskLines(plan, providerInfo);
-        const algebraicAtEnd = algebraicLines && ['    algebraic_time = current_time + global_time_step', algebraicLines.split('\n').map((line) => line.replace(/^    /, '')).join('\n')].join('\n');
+        const algebraicAtEnd = algebraicLines && ['    algebraic_time = (step + 1) * global_time_step', algebraicLines.split('\n').map((line) => line.replace(/^    /, '')).join('\n')].join('\n');
         const hasPendingAlgebraic = !plan.nodeProvider?.program && plan.nodeProvider?.outputs.some((output) => output.setsValue);
         const commitLines = plan.node.states.map((state, index) => (
             `    global_state[${model.stateRecord.get(state.id).globalIndex}] = state[${index}]`
@@ -6374,7 +6377,7 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
         `        # Updates: ${plan.node.name}`,
         `        state = [${plan.node.states.map((state) => `global_state[${model.stateRecord.get(state.id).globalIndex}]`).join(', ')}]`,
         '        node_time_step = global_time_step / steps_per_global_step',
-        '        algebraic_time = current_time + global_time_step',
+        '        algebraic_time = (step + 1) * global_time_step',
         pythonAlgebraicTaskLines(plan, providerInfo),
         ...plan.node.states.map((state, index) => `        global_state[${model.stateRecord.get(state.id).globalIndex}] = state[${index}]`)
     ].join('\n'));
@@ -6740,7 +6743,7 @@ function generatePython(model, providers, meta, document) {
         // Algebraic states: the Newton block's port (instantSolve.py, line for line instantSolve.hpp) and the block as it solves it.
         ...(model.instant ? [`${instantSolvePython}\n`, `${pythonInstantClasses}\n`] : hasUpdateRings(model) ? [`${instantSolvePython}\n`] : []),
         ...(hasUpdateRings(model) ? [`${pythonUpdateRingSolver}\n`] : []),
-        ...(model.instant?.reduction ? [`${pythonHiddenProjection}\n`] : []),
+        ...(model.instant?.reduction ? [`${pythonDerivedProjection}\n`] : []),
         'def run(target_time, output_path):',
         `    global_time_step = ${doubleLiteral(meta.globalTimeStep)}`,
         `    output_interval = ${doubleLiteral(meta.outputInterval)}`,
@@ -6754,7 +6757,7 @@ function generatePython(model, providers, meta, document) {
         ...[pythonFittedStartLines(model)].filter(Boolean),
         ...(model.instant ? [
             ...pythonInstantLines(model, meta.instant, { rejects: isExplicitPair(meta.method) || isRosenbrock(meta.method) || meta.method === 'bdf', emit: (node, texts) => emitExpression(node, texts, pythonOperators), doubleLiteral, programs: instantProgramEmitter(model, providerInfo, 'python') }),
-            ...(model.instant.reduction ? [...pythonHiddenLines(model, { emit: (node, texts) => emitExpression(node, texts, pythonOperators) }), '    instant_project_start(0.0, global_state)'] : []),
+            ...(model.instant.reduction ? [...pythonDerivedLines(model, { emit: (node, texts) => emitExpression(node, texts, pythonOperators) }), '    instant_project_start(0.0, global_state)'] : []),
             '    # The algebraic and found states at the start, found from the initial values and kept.',
             '    instant_accept(INSTANT_START, 0.0, global_state, True)'
         ] : []),

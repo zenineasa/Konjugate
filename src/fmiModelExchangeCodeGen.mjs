@@ -35,7 +35,7 @@ import {
     jacobianLayoutOf, latchConditions, programEntries, programRuntimeCpp, refuseFmuNodes, shareProgramInstances, stageReadsOf, switchingCount,
     symbolTexts, updateStateIndexes, withAsInterpretedDefinition, pythonStringContents, cppInstantJumpLines, instantProgramEmitter, cppRuntimePowerOperators, hasUpdateRings
 } from './codeExport.mjs';
-import { cppChainSolveLines, cppFmuStartProjectionLines, cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppInstantLines, cppUpdateRingSolver, instantSettingsOf, instantSymbolTexts } from './constraintExport.mjs';
+import { cppChainSolveLines, cppFmuStartProjectionLines, cppDerivedLines, cppDerivedProjection, cppInstantBlockView, cppInstantLines, cppUpdateRingSolver, instantSettingsOf, instantSymbolTexts } from './constraintExport.mjs';
 import { toleranceOf } from './integrationMethods.mjs';
 import {
     allSymbolOwners, arrayColumnMembers, assignInterfaceValueReferences, assignValueReferences, cppSettleBlocks, linkedSharedParameters,
@@ -313,17 +313,16 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
     shareProgramInstances(model, providerInfo);
     const instantMembers = model.instant ? cppInstantLines(model, instantSettingsOf(model, null, runConfiguration, { errorControlled: false, tolerance: toleranceOf(runConfiguration) }),
         { rejects: true, retryAsJump: true, rejection, emit: (node, texts) => emitExpression(node, texts, cppOperators), doubleLiteral, member: true, programs: instantProgramEmitter(model, providerInfo, 'cpp') }) : [];
-    // Index reduction (stage 7): the host integrates the states, so the FMU moves them back onto the hidden constraints only where it may
+    // Index reduction (stage 7): the host integrates the states, so the FMU moves them back onto the derived conditions only where it may
     // change them, in its event updates: at each global step's end (a time event every global step, as the engine projects after each
     // global step whatever the method), after a jump, and at the start, moving only the states marked starts near (docs/codeExport.md).
     const reduced = Boolean(model.instant?.reduction);
-    const hiddenMembers = reduced ? cppHiddenLines(model, { emit: (node, texts) => emitExpression(node, texts, cppRuntimePowerOperators), member: true }) : [];
+    const derivedMembers = reduced ? cppDerivedLines(model, { emit: (node, texts) => emitExpression(node, texts, cppRuntimePowerOperators), member: true }) : [];
 
     // Time events: a global step's end where anything happens there (an Update set, a program's clock or Update value), and a schedule's
     // corners. A model with neither has no time event.
     // The Updates at the global step's end, (n + 1) H, as the engine works out the time it sets them at (stepTimeAfter), not t_n + H.
-    const updateLines = cppWholeModelUpdateLines(model, providerInfo).map((block) => block.replaceAll(
-        'const double algebraicTime = currentTime + globalTimeStep;', 'const double algebraicTime = startTime_ + static_cast<double>(step_ + 1) * globalTimeStep;'));
+    const updateLines = cppWholeModelUpdateLines(model, providerInfo, 'startTime_ + static_cast<double>(step_ + 1) * globalTimeStep');
     // A clock's ticks counted from the run's start: a start off the clock's grid ticks every period from it.
     const programStepEnd = cppProgramInstantLines(model, providerInfo, '(startTime_ + static_cast<double>(step_ + 1) * globalTimeStep)', false, 'state_',
         '(static_cast<double>(step_ + 1) * globalTimeStep)').filter(Boolean);
@@ -577,7 +576,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
             '            if (jumped) resolveConstraintsAfterJump(time_, state_);',
             '            else if (landed) findAlgebraicStatesAtEvent(time_, state_);'
         ] : reduced ? [
-            // After a jump (an input set in Event Mode), onto the hidden constraints first and the algebraic states found there (the
+            // After a jump (an input set in Event Mode), onto the derived conditions first and the algebraic states found there (the
             // engine's resolveConstraintsAfterJump).
             '            if (jumped_ || heldCornerAt(time_)) {',
             '                instantProject(time_, state_);',
@@ -860,7 +859,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         located ? `${stepScratchCpp.replace(/^#pragma once\n/m, '')}\n${eventsCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')}\n` : '',
         resets ? `${resetsCpp.replace(/^#pragma once\n/m, '')}\n` : '',
         // The Newton block (instantSolve.hpp, on linearSolve.hpp) and the block as it solves it.
-        ...(model.instant ? [`${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`, `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`, `${cppInstantBlockView}\n`, ...(model.instant.reduction ? [`${cppHiddenProjection}\n`] : [])] : []),
+        ...(model.instant ? [`${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`, `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`, `${cppInstantBlockView}\n`, ...(model.instant.reduction ? [`${cppDerivedProjection}\n`] : [])] : []),
         // A ring of Updates solved at once (numerics.settleRings "solve"): its Newton solve, on the Newton block's linear algebra.
         ...(hasUpdateRings(model) ? [
             ...(model.instant ? [] : [`${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`, `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`]),
@@ -1084,7 +1083,7 @@ export function generateFmiModelExchangeModel(sourceDocument, { fmuInterface = n
         '    }',
         '',
         ...instantMembers,
-        ...hiddenMembers,
+        ...derivedMembers,
         ...(model.instant ? ['    std::vector<double> instantValues_;', '    bool instantFresh_ = false;'] : []),
         ...(instantLatchedMember ? ['    const std::vector<double>* instantLatched = nullptr;'] : []),
         ...(instantLocated ? [

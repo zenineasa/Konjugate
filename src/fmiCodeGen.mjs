@@ -27,8 +27,9 @@ import {
     cppInstantStepEndLines, cppInstantSubstepLines, emitExpression, cppOperators, cppRuntimePowerOperators, instantProgramEmitter
 } from './codeExport.mjs';
 import { instantSolveCpp, linearSolveCpp, resetsCpp } from './integratorSources.mjs';
-import { cppFmuStartProjectionLines, cppHiddenLines, cppHiddenProjection, cppInstantBlockView, cppInstantLines, cppInstantStepEvents, cppUpdateRingSolver, instantSettingsOf } from './constraintExport.mjs';
+import { cppFmuStartProjectionLines, cppDerivedLines, cppDerivedProjection, cppInstantBlockView, cppInstantLines, cppInstantStepEvents, cppUpdateRingSolver, instantSettingsOf } from './constraintExport.mjs';
 import { toleranceOf } from './integrationMethods.mjs';
+import { nodeConditionParameters } from './conditions.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 import { fittedForExport } from './fittedLowering.mjs';
 import { programSdkCpp } from './programSdkSources.mjs';
@@ -46,7 +47,10 @@ const resetHeldMember = (nodeIndex) => `resetHeld${nodeIndex}_`;
 // The parts of an algebraic state's equation and the conditions homed on the node (src/constraintExport.mjs) read parameters as any term does.
 const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.contributions, ...(plan.nodeProvider ? [plan.nodeProvider] : []), ...(plan.resets ?? []), ...(plan.residualParts ?? [])];
 const patternOwners = (model) => (model.patternArrays ?? []).flatMap((array) => [...(array.equationTemplate ? [array.equationTemplate] : []), ...array.resets]);
-export const allSymbolOwners = (model) => [...model.nodePlans.flatMap(symbolOwners), ...(model.relationshipResets ?? []), ...patternOwners(model)];
+// The derived conditions of a reduced model (index reduction, stage 7) read their own symbols: a parameter only the condition as written
+// reads (a pendulum's rod length, gone from the last level once differentiated) is still the model's, settable as every other.
+const derivedOwners = (model) => (model.instant?.reduction ? [{ symbols: model.instant.reduction.info }] : []);
+export const allSymbolOwners = (model) => [...model.nodePlans.flatMap(symbolOwners), ...(model.relationshipResets ?? []), ...patternOwners(model), ...derivedOwners(model)];
 
 // Assigns a stable FMI valueReference to every state (as an "output") and every parameter --
 // live (mode: "live") as causality="input"/variability="continuous", constant otherwise as
@@ -71,6 +75,11 @@ function uniqueVariableNames(document, stateVariables, parameterVariables, param
     for (const owner of [...(document.edges ?? []), ...(document.nodes ?? [])]) {
         const terms = [owner, ...(owner.sourceTerms ?? [])];
         for (const term of terms) for (const parameter of term.parameters ?? []) ownerNames.set(parameter.id, owner.name);
+        // A condition's own parameters (docs/proposals/algebraicConstraints.md) are named after its owner and the condition ("Bob.Rod length.L"),
+        // so two pendulums' rods, or a rod's L beside a term's L on one node, are told apart by name.
+        for (const condition of owner.conditions ?? []) {
+            for (const parameter of condition.parameters ?? []) ownerNames.set(parameter.id, condition.name ? `${owner.name}.${condition.name}` : owner.name);
+        }
     }
     for (const array of document.relationshipArrays ?? []) {
         const def = array.definition ?? {};
@@ -188,6 +197,9 @@ export function assignValueReferences(model, document, linkedSharedParameter) {
         }
     }
     for (const owner of patternOwners(model)) visitSymbols(owner.symbols);
+    // Every parameter of every condition, however the solver uses it: one read only by a derived condition too, after the others, so theirs
+    // keep their value references.
+    for (const owner of derivedOwners(model)) visitSymbols(owner.symbols);
     uniqueVariableNames(document, stateVariables, parameterVariables, ownerParameterIds);
 
     return { stateVariables, parameterVariables, parameterValueReferences };
@@ -238,7 +250,7 @@ export function assignInterfaceValueReferences(model, document, fmuInterface, li
     return { stateVariables, parameterVariables, exposedText, outputCount: outputs.length };
 }
 
-// Which shared parameter each relationship's or node's parameter links to, by the parameter's id, read before the export resolves
+// Which shared parameter each relationship's or node's parameter (its conditions' too) links to, by the parameter's id, read before the export resolves
 // shared parameters into the terms (which takes the link away). A program's binding to a shared parameter is resolved with the
 // shared parameter's own id, so that id names itself.
 export function linkedSharedParameters(document) {
@@ -252,6 +264,8 @@ export function linkedSharedParameters(document) {
     }
     for (const node of document.nodes ?? []) {
         for (const term of node.sourceTerms ?? []) for (const parameter of term.parameters ?? []) if (parameter.sharedParameterId != null) linked.set(parameter.id, parameter.sharedParameterId);
+        // A node's conditions' parameters are the node's (docs/proposals/algebraicConstraints.md, Conditions and found states).
+        for (const parameter of nodeConditionParameters(node)) if (parameter.sharedParameterId != null) linked.set(parameter.id, parameter.sharedParameterId);
         for (const binding of node.implementation?.bindings ?? []) if (binding.kind === 'parameter' && binding.sharedParameterId != null) linked.set(binding.sharedParameterId, binding.sharedParameterId);
     }
     return linked;
@@ -307,7 +321,7 @@ function cppNodeStepBlocks(model, providerInfo) {
             // Euler or Verlet, as codeExport.mjs writes a node's substeps.
             cppNodeSubstepLines(plan, emitContribution, { nodeLines, afterSubstep: cppProgramAdvanceLines(plan, providerInfo, model), resets,
                 atSubstepStart: cppInstantSubstepLines(model, plan, nodeIndex) }),
-            cppAlgebraicLines(plan, providerInfo),
+            cppAlgebraicLines(plan, providerInfo, 'currentTime + globalTimeStep'),
             commitLines,
             ...cppResetBeforeCommitLines(model, plan),
             '    }'
@@ -473,14 +487,14 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
     const instantMembers = model.instant ? cppInstantLines(model, instantSettingsOf(model, null, runConfiguration, {
         errorControlled, tolerance: toleranceOf(runConfiguration), massMatrix: Boolean(wholeModelPieces?.massMatrix)
     }), { rejects: errorControlled, emit: (node, texts) => emitExpression(node, texts, cppOperators), doubleLiteral, member: true, programs: instantProgramEmitter(model, providerInfo, 'cpp') }) : [];
-    // Index reduction (stage 7): the projection onto the hidden constraints, as members, at the places the engine projects.
-    const hiddenMembers = model.instant?.reduction ? cppHiddenLines(model, { emit: (node, texts) => emitExpression(node, texts, cppRuntimePowerOperators), member: true }) : [];
+    // Index reduction (stage 7): the projection onto the derived conditions, as members, at the places the engine projects.
+    const derivedMembers = model.instant?.reduction ? cppDerivedLines(model, { emit: (node, texts) => emitExpression(node, texts, cppRuntimePowerOperators), member: true }) : [];
     // The block's code, after the integrators' (it reads linearSolve.hpp, which a stiff method pastes already).
     const instantHeaders = model.instant ? [
         stiff ? '' : `${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`,
         `${instantSolveCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`,
         `${cppInstantBlockView}\n`,
-        model.instant.reduction ? `${cppHiddenProjection}\n` : '',
+        model.instant.reduction ? `${cppDerivedProjection}\n` : '',
         errorControlled ? `${cppInstantStepEvents}\n` : ''
     ].join('') : '';
     // The unknowns at their initial values, and nothing kept, before the start's solve (a host's parameter set before the first step
@@ -723,9 +737,9 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         stepBlocks,
         ...cppResetEndLines(model, { vector: 'state_', time: '(currentTime + globalTimeStep)', held: resetHeldMember }),
         // A node's Updates worked out once per step, after every node has stepped (codeExport.mjs); nothing at all in a model without.
-        ...(!wholeModel && model.instant ? cppInstantStepEndLines(model, providerInfo, true, model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ' })] : [],
+        ...(!wholeModel && model.instant ? cppInstantStepEndLines(model, providerInfo, true, model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ', time: 'currentTime + globalTimeStep' })] : [],
             { time: '(currentTime + globalTimeStep)', vector: 'state_' })
-            : !wholeModel && model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ' })] : []),
+            : !wholeModel && model.oncePerStep ? [cppOncePerStepLines(model, { state: 'state_', indent: '    ', time: 'currentTime + globalTimeStep' })] : []),
         programStepEnd,
         '    }',
         '',
@@ -759,7 +773,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
             `    std::vector<double> currentInputs() const { return { ${[...inputVariables.map((variable) => `inputValue_${variable.valueReference}`), ...parameterVariables.map(storageOf)].join(', ')} }; }`
         ] : []),
         ...instantMembers,
-        ...hiddenMembers,
+        ...derivedMembers,
         ...(instantLatched ? [
             '    // The conditions\' latches the parts with conditions read once events are located (the last step\'s), none before the first step.',
             '    const std::vector<double>* instantLatched = nullptr;'

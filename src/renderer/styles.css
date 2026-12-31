@@ -3491,6 +3491,28 @@ td > .valueSourceLine { font-size: 10px; }
 .conditionMoves { margin: 1px 0 0 2px; color: #7d939c; font-size: 8.5px; }
 .conditionIssue { margin: 1px 0 0 2px; color: var(--orange); font-size: 8.5px; }
 .conditionMoves:empty, .conditionIssue:empty { display: none; }
+/* How it's solved (stage 7): a condition or balance kept by differentiating it in time says how in one line, and opens in place to every
+   level the run keeps, read-only: amber for a level the correction holds, blue for the level that finds a value at every instant. */
+.derivedDisclosure { margin: 2px 0 0 2px; }
+.derivedSummary { margin: 0; color: #b9c8cf; font-size: 9px; line-height: 1.45; }
+.derivedToggle { padding: 2px 0; color: #7fe0d2; background: none; border: 0; font-size: 9px; font-weight: 600; cursor: pointer; }
+.derivedToggle:hover, .derivedToggle:focus-visible { color: #a8efe5; }
+.derivedChain { display: grid; margin: 2px 0 2px 2px; border-left: 2px solid #2f5f5a; }
+.derivedLevel { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 2px 8px; align-items: baseline; padding: 4px 0 4px 8px; }
+.derivedLevel + .derivedLevel { border-top: 1px dashed #263040; }
+.derivedLevelName { color: #8a9aa6; font-size: 8.5px; }
+.derivedLevelMath { min-width: 0; overflow-x: auto; color: #e6edf3; font-size: 12px; }
+.derivedTag { grid-column: 2; justify-self: start; padding: 1px 7px; border-radius: 999px; font-size: 8.5px; font-weight: 600; white-space: nowrap; }
+.derivedTag.kept { color: #f0c674; background: #2a2414; }
+.derivedTag.solved { color: #8cc4ff; background: #1a2a40; }
+.derivedRate, .derivedNote { margin: 0; padding: 4px 0 2px 8px; color: #8a9aa6; font-size: 8.5px; line-height: 1.45; }
+.derivedRate { padding-top: 2px; }
+.derivedRateSymbol { color: #e6edf3; font-size: 11px; }
+.derivedNote { border-top: 1px dashed #263040; }
+.conditionsPanel .derivedDisclosure { margin: 0 4px 4px 8px; }
+.derivedShowAll { display: block; margin: 0 0 4px; padding: 2px 8px; color: #7fe0d2; background: none; border: 1px solid #2f5f5a; border-radius: 999px; font-size: 9px; cursor: pointer; }
+.derivedShowAll[aria-pressed="true"] { color: #0b0f14; background: #7fe0d2; }
+.derivedShowAll[hidden] { display: none; }
 .conditionGroupStatus { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; font-size: 9px; }
 .conditionCount { color: #9fb4bd; }
 .conditionCount.balanced { color: #7ed6a0; }

@@ -32,6 +32,23 @@ struct AttributedParameter {
     std::string parameterId;
 };
 
+// A condition or balance kept by differentiating it in time, every level as the run keeps it (protocol DerivedChainReport).
+struct DerivedLevelView {
+    std::string mathJson;
+    std::string shownMathJson;
+    std::vector<std::string> moves;
+};
+struct DerivedChainView {
+    std::string label;
+    std::string ownerKind;
+    std::string ownerId;
+    std::string conditionId;
+    std::string stateId;
+    std::vector<DerivedLevelView> levels;
+    std::vector<std::pair<std::string, std::string>> rates;  // state id, MathJSON
+    std::vector<std::string> startsNear;
+};
+
 struct ValidationIssue {
     std::string code;
     std::string severity;
@@ -40,6 +57,8 @@ struct ValidationIssue {
     std::optional<AttributedParameter> attributedParameter;
     // The values `message` puts into its sentence, for the app to say it in the person's language.
     MessageArguments arguments;
+    // constraintIndexReduced: each equation differentiated in time.
+    std::vector<DerivedChainView> derivedChains;
 };
 
 struct ExecutionPlan;

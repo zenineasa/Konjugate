@@ -110,7 +110,7 @@
     "results.execution.reason.singleNode": "モデルにノードが 1 つしかないため、シリアル実行が選ばれました。",
     "results.execution.reason.stageTermsBatched": "モデルの項の大半がバッチでまとめて評価され、1つのスレッドで実行するのが最も速いため、シリアル実行が選ばれました。",
     "results.execution.reason.stateHandoverOutweighsWork": "ステップごとに状態をワーカーに渡す時間が、分散される処理より長くかかるため、シリアル実行が選ばれました。",
-    "results.execution.reduced": "{equations, plural, other {# 本の式}}は変化率を通じて変わる値だけを拘束するため、{equations, plural, other {時間で微分しました}}（指数 {index}）。そこから導かれる{hidden, plural, other {# 個の拘束}}の上へ、状態を{projections, plural, other {# 回}}戻しました（1 回あたり平均 {tries} 回の試行）。",
+    "results.execution.reduced": "{equations, plural, other {# 本の式}}は変化率を通じて変わる値だけを拘束するため、{equations, plural, other {時間で微分しました}}（指数 {index}）。{derived, plural, other {# 個の導出条件}}の上へ、状態を{projections, plural, other {# 回}}戻しました（1 回あたり平均 {tries} 回の試行）。",
     "results.execution.resets": "{count, plural, other {リセット # 件を、それぞれ条件が真になった瞬間に適用しました}}。",
     "results.execution.resetsAtGlobalSteps": "{count, plural, other {リセット # 件を適用しました}}。ノードのものはサブステップの終わりに、関係のものはグローバルタイムステップの終わりに適用し、最大 {late} 遅れます。Runge–Kutta 4、適応型、スティッフでは正確な時刻に特定されます。",
     "results.execution.resetsAtSubsteps": "{count, plural, other {リセット # 件をサブステップの終わりに適用しました}}（最大 {late} の遅れ）。Runge–Kutta 4、適応型、スティッフでは正確な時刻に特定されます。",

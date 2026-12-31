@@ -386,7 +386,6 @@
     "cards.conditions.leftLabel": "Left side of {condition}",
     "cards.conditions.rightLabel": "Right side of {condition}",
     "cards.conditions.moves": "moves {states}",
-    "cards.conditions.differentiated": "holds only values that change through their rates, so it is kept by differentiating it in time {times, plural, one {once} other {# times}} (index {index}): it then finds {states}, and the run puts the states back onto it after every step",
     "cards.conditions.movesNothing": "It moves no found state: mark a state it reads found.",
     "cards.conditions.issue.empty": "Write both sides: left = right.",
     "cards.conditions.issue.unreadable": "A side cannot be worked out.",
@@ -1401,5 +1400,18 @@
     "cards.node.solvedTogether": "solved together with {count, plural, one {# other} other {# others}} ›",
     "cards.node.solvedTogetherTitle": "Show on the canvas the states found together with this one",
     "cards.node.solvedTogetherShown": "{states, plural, one {# state} other {# states}} solved together: {nodes, plural, one {# node} other {# nodes}} and {relationships, plural, one {# relationship} other {# relationships}} shown on the canvas.",
-    "cards.node.solvedTogetherMore": "and {count} more"
+    "cards.node.solvedTogetherMore": "and {count} more",
+    "cards.conditions.derived.summary": "Differentiated {times, plural, one {once} =2 {twice} other {# times}} (index {index}): it finds {finds}, and the run keeps {kept} on it after every step.",
+    "cards.conditions.derived.summaryPending": "Differentiated {times, plural, one {once} =2 {twice} other {# times}} (index {index}): it finds {finds}.",
+    "cards.conditions.derived.show": "How it's solved ›",
+    "cards.conditions.derived.hide": "How it's solved ⌄",
+    "cards.conditions.derived.chainLabel": "How it's solved: every equation the run keeps",
+    "cards.conditions.derived.pending": "Shown once the model has been checked without problems.",
+    "cards.conditions.derived.asWritten": "As written",
+    "cards.conditions.derived.derivedLevel": "Derived, {derivative}",
+    "cards.conditions.derived.keptTag": "kept by correction",
+    "cards.conditions.derived.solvedTag": "finds {finds} at every instant",
+    "cards.conditions.derived.rateFrom": "the rate of {state}, from {node}'s rate equations",
+    "cards.conditions.derived.correction": "Correction: the least move of {states}, each weighted by its tolerance.",
+    "cards.conditions.derived.startsNear": "Starts near: {states}."
 }

@@ -182,7 +182,7 @@ public:
     // their sensitivities from what they read (stage 4), so a sample, an Update and the next step read them as they are.
     void stageValuesMoved(double time, const StateValues& states, const EntityValues& liveParameterValues,
                           const std::vector<ParameterSchedule>& activeSchedules);
-    // The states the run projected onto hidden constraints at `time` (index reduction, stage 7; `levels` as projectOntoHiddenConstraints
+    // The states the run projected onto derived conditions at `time` (index reduction, stage 7; `levels` as projectOntoDerivedConditions
     // applied them, `states` where they ended): each level's moved rows S <- S - W J^T (J W J^T)^-1 (J S + G_p), the projection's own
     // tangent at a point on the constraints (exact to first order in what it moved). A level whose `entry` holds where its states were before
     // it moved them (the start's projection, the nearest point on the constraints to its start) follows that point exactly instead: the

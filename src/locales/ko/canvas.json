@@ -371,5 +371,7 @@
     "toolstrip.selectionActions": "선택 항목 작업",
     "toolstrip.statusText": "모델 준비됨",
     "toolstrip.transform": "변환",
-    "toolstrip.undoButtonLabel": "실행 취소"
+    "toolstrip.undoButtonLabel": "실행 취소",
+    "toolstrip.conditionsPanel.showSolved": "각각 푸는 방법 보기",
+    "toolstrip.conditionsPanel.showSolvedTitle": "시간 미분으로 유지하는 각 조건을 열어 시뮬레이션이 유지하는 방정식을 보여 줍니다. 다시 누르면 닫습니다"
 }

@@ -1278,13 +1278,13 @@ void SensitivityTracker::projected(double time, const StateValues& states, const
         std::vector<double> rhs(rows * count, 0.0);
         std::vector<double> jacobian(rows * moved, 0.0);
         for (std::size_t row = 0; row < rows; ++row) {
-            const auto& hidden = reduction.hidden[level.constraints[row]];
-            for (const auto& [state, derivative] : hidden.byState) {
+            const auto& derived = reduction.derived[level.constraints[row]];
+            for (const auto& [state, derivative] : derived.byState) {
                 const double value = evaluateGlobal(reduction, derivative, states, values, time);
                 if (columnOf[state] != none) jacobian[row * moved + columnOf[state]] = value;
                 for (std::size_t parameter = 0; parameter < count; ++parameter) rhs[row * count + parameter] += value * sensitivities_[state * count + parameter];
             }
-            for (const auto& [slot, derivative] : hidden.byParameter) {
+            for (const auto& [slot, derivative] : derived.byParameter) {
                 const auto tuned = tunedOf[slot];
                 if (tuned == none) continue;
                 rhs[row * count + tuned] += evaluateGlobal(reduction, derivative, states, values, time);
@@ -1335,8 +1335,8 @@ void SensitivityTracker::projectedNearest(double time, const StateValues& states
     std::vector<double> jacobian(rows * moved, 0.0);
     std::vector<double> outside(rows * count, 0.0);
     for (std::size_t row = 0; row < rows; ++row) {
-        const auto& hidden = reduction.hidden[level.constraints[row]];
-        for (const auto& [state, derivative] : hidden.byState) {
+        const auto& derived = reduction.derived[level.constraints[row]];
+        for (const auto& [state, derivative] : derived.byState) {
             const double value = evaluateGlobal(reduction, derivative, states, values, time);
             if (columnOf[state] != none) {
                 jacobian[row * moved + columnOf[state]] = value;
@@ -1344,7 +1344,7 @@ void SensitivityTracker::projectedNearest(double time, const StateValues& states
             }
             for (std::size_t parameter = 0; parameter < count; ++parameter) outside[row * count + parameter] += value * sensitivities_[state * count + parameter];
         }
-        for (const auto& [slot, derivative] : hidden.byParameter) {
+        for (const auto& [slot, derivative] : derived.byParameter) {
             if (tunedOf[slot] != none) outside[row * count + tunedOf[slot]] += evaluateGlobal(reduction, derivative, states, values, time);
         }
     }
@@ -1382,7 +1382,7 @@ void SensitivityTracker::projectedNearest(double time, const StateValues& states
         for (std::size_t parameter = 0; parameter < count; ++parameter) rhs[column * count + parameter] = sensitivities_[state * count + parameter] / weights[column];
     }
     for (std::size_t row = 0; row < rows; ++row) {
-        const auto& hidden = reduction.hidden[level.constraints[row]];
+        const auto& derived = reduction.derived[level.constraints[row]];
         const double multiplier = multipliers[row];
         if (!reached[row]) {
             matrix.push_back({moved + row, moved + row, 1.0});
@@ -1396,10 +1396,10 @@ void SensitivityTracker::projectedNearest(double time, const StateValues& states
         }
         for (std::size_t parameter = 0; parameter < count; ++parameter) rhs[(moved + row) * count + parameter] = -outside[row * count + parameter];
         if (multiplier == 0.0) continue;
-        for (std::size_t entry = 0; entry < hidden.byState.size(); ++entry) {
-            const auto column = columnOf[hidden.byState[entry].first];
+        for (std::size_t entry = 0; entry < derived.byState.size(); ++entry) {
+            const auto column = columnOf[derived.byState[entry].first];
             if (column == none) continue;
-            for (const auto& [symbol, curvature] : hidden.secondByState[entry]) {
+            for (const auto& [symbol, curvature] : derived.secondByState[entry]) {
                 const double value = multiplier * evaluateGlobal(reduction, curvature, states, values, time);
                 if (value == 0.0) continue;
                 if (symbol < stateCount) {

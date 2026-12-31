@@ -256,7 +256,7 @@ When version 2's declared crossings are built, they join the same event list. A 
 
 If [algebraic constraints](algebraicConstraints.md) are built, their algebraic states are solved again after every round of resets, with the reset Rate states fixed. This is consistent re-initialisation at $t^{*+}$, the same re-solve that proposal already does after Updates, live control and restores. A reset whose values leave a constraint unsolvable stops the run by name.
 
-A reset of a state that a higher-index constraint ties down would break the hidden constraint. An example is the velocity of a rigid rod's end: it would need an impulse distributed through the constraint. Such a reset is refused until that proposal's reduction and projection exist. Ideal switches and diodes, whose structure changes at events, remain outside both proposals.
+A reset of a state that a higher-index constraint ties down would break the derived condition. An example is the velocity of a rigid rod's end: it would need an impulse distributed through the constraint. Such a reset is refused until that proposal's reduction and projection exist. Ideal switches and diodes, whose structure changes at events, remain outside both proposals.
 
 ### Stability analysis, tuning and the twin
 

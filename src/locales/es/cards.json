@@ -70,7 +70,6 @@
     "cards.conditions.count.tooFew": "{found} hallados · {held} cumplidas: añada una condición o dé a un estado su propia ecuación",
     "cards.conditions.count.tooMany": "{found} hallados · {held} cumplidas: quite una condición o marque otro estado como hallado",
     "cards.conditions.defaultName": "condición {number}",
-    "cards.conditions.differentiated": "solo contiene valores que cambian a través de sus tasas, así que se cumple derivándola respecto al tiempo {times, plural, one {una vez} many {# de veces} other {# veces}} (índice {index}): entonces halla {states}, y la simulación devuelve los estados a ella después de cada paso de tiempo",
     "cards.conditions.form.add": "Añadir",
     "cards.conditions.form.cancel": "Cancelar",
     "cards.conditions.form.holds": "Cumple",
@@ -1401,5 +1400,18 @@
     "units.note.cycles": "una revolución tomada como un ciclo",
     "units.note.radians": "un número puro tomado como radianes",
     "units.range": "Un rango necesita un mínimo y un máximo, y dos extremos brutos distintos.",
-    "units.unknown": "«{unit}» no es una unidad que Konjugate conozca."
+    "units.unknown": "«{unit}» no es una unidad que Konjugate conozca.",
+    "cards.conditions.derived.summary": "Derivada respecto al tiempo {times, plural, one {una vez} =2 {dos veces} many {# de veces} other {# veces}} (índice {index}): halla {finds}, y la simulación mantiene {kept} sobre ella después de cada paso.",
+    "cards.conditions.derived.summaryPending": "Derivada respecto al tiempo {times, plural, one {una vez} =2 {dos veces} many {# de veces} other {# veces}} (índice {index}): halla {finds}.",
+    "cards.conditions.derived.show": "Cómo se resuelve ›",
+    "cards.conditions.derived.hide": "Cómo se resuelve ⌄",
+    "cards.conditions.derived.chainLabel": "Cómo se resuelve: cada ecuación que la simulación mantiene",
+    "cards.conditions.derived.pending": "Se muestra cuando el modelo se haya comprobado sin problemas.",
+    "cards.conditions.derived.asWritten": "Tal como se escribió",
+    "cards.conditions.derived.derivedLevel": "Derivada, {derivative}",
+    "cards.conditions.derived.keptTag": "mantenida por corrección",
+    "cards.conditions.derived.solvedTag": "halla {finds} en cada instante",
+    "cards.conditions.derived.rateFrom": "la tasa de {state}, de las ecuaciones de tasa de {node}",
+    "cards.conditions.derived.correction": "Corrección: el menor movimiento de {states}, cada uno ponderado por su tolerancia.",
+    "cards.conditions.derived.startsNear": "Empieza cerca: {states}."
 }

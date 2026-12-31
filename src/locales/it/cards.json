@@ -70,7 +70,6 @@
     "cards.conditions.count.tooFew": "{found} determinati · {held} rispettate: aggiungere una condizione, o dare a uno stato un’equazione propria",
     "cards.conditions.count.tooMany": "{found} determinati · {held} rispettate: rimuovere una condizione, o contrassegnare un altro stato come determinato",
     "cards.conditions.defaultName": "condizione {number}",
-    "cards.conditions.differentiated": "vincola solo valori che cambiano attraverso i loro tassi, quindi viene mantenuta derivandola nel tempo {times, plural, one {una volta} many {# di volte} other {# volte}} (indice {index}): determina allora {states}, e la simulazione vi riporta gli stati dopo ogni passo",
     "cards.conditions.form.add": "Aggiungi",
     "cards.conditions.form.cancel": "Annulla",
     "cards.conditions.form.holds": "Vale",
@@ -1401,5 +1400,18 @@
     "units.note.cycles": "un giro considerato come un periodo",
     "units.note.radians": "un numero puro considerato in radianti",
     "units.range": "Un intervallo ha bisogno di un minimo e di un massimo, e di due estremi grezzi diversi.",
-    "units.unknown": "«{unit}» non è un’unità di misura che Konjugate conosce."
+    "units.unknown": "«{unit}» non è un’unità di misura che Konjugate conosce.",
+    "cards.conditions.derived.summary": "Derivata nel tempo {times, plural, one {una volta} =2 {due volte} many {# di volte} other {# volte}} (indice {index}): determina {finds}, e la simulazione vi mantiene {kept} dopo ogni passo.",
+    "cards.conditions.derived.summaryPending": "Derivata nel tempo {times, plural, one {una volta} =2 {due volte} many {# di volte} other {# volte}} (indice {index}): determina {finds}.",
+    "cards.conditions.derived.show": "Come viene risolta ›",
+    "cards.conditions.derived.hide": "Come viene risolta ⌄",
+    "cards.conditions.derived.chainLabel": "Come viene risolta: ogni equazione che la simulazione mantiene",
+    "cards.conditions.derived.pending": "Mostrato una volta che il modello è stato verificato senza problemi.",
+    "cards.conditions.derived.asWritten": "Come scritta",
+    "cards.conditions.derived.derivedLevel": "Derivata, {derivative}",
+    "cards.conditions.derived.keptTag": "mantenuta per correzione",
+    "cards.conditions.derived.solvedTag": "determina {finds} in ogni istante",
+    "cards.conditions.derived.rateFrom": "il tasso di {state}, dalle equazioni dei tassi di {node}",
+    "cards.conditions.derived.correction": "Correzione: lo spostamento minimo di {states}, ciascuno pesato con la sua tolleranza.",
+    "cards.conditions.derived.startsNear": "Parte vicino a: {states}."
 }

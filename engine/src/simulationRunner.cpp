@@ -62,6 +62,14 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+// The per-step functions of every run start on a cache line of their own, as executionPlan.cpp's do, so code added elsewhere in the engine
+// never moves their loops across fetch boundaries (2-3% on node-by-node Lotka-Volterra from layout alone, measured 2026-12-31).
+#if defined(__GNUC__) || defined(__clang__)
+#define KONJUGATE_HOT_PATH __attribute__((aligned(64)))
+#else
+#define KONJUGATE_HOT_PATH
+#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -298,7 +306,7 @@ struct SensitivityStepEvents {
             inner.fire(time);
         }
     }
-    // Whether what the next step reads changed: only when the accepted step was projected onto hidden constraints (index reduction), as a
+    // Whether what the next step reads changed: only when the accepted step was projected onto derived conditions (index reduction), as a
     // run without sensitivities says it; a program's memory changing is not said here, as it never was.
     bool accepted(double time, double step, const std::vector<double>& states) {
         if constexpr (std::is_same_v<decltype(onAccepted(time, step, states)), bool>) return onAccepted(time, step, states);
@@ -1754,21 +1762,21 @@ private:
     // advance() for the programs of the nodes taking part in the stages, after a step an adaptive or stiff method accepted, at `time`
     // with its size, reading the states it reached; whether any program's memory changed.
     bool advanceProgramsAfter(double time, double step, const Values& accepted) {
-        // Index reduction (stage 7): the Rate states the step reached moved back onto the hidden constraints first, in the method's own
+        // Index reduction (stage 7): the Rate states the step reached moved back onto the derived conditions first, in the method's own
         // vector (whose next step then starts from them, its first stage evaluated again), and the algebraic states found from them.
-        lastStepProjected = projectAtAcceptedSteps && projectHidden(time, const_cast<Values&>(accepted));
+        lastStepProjected = projectAtAcceptedSteps && projectDerived(time, const_cast<Values&>(accepted));
         if (lastStepProjected) {
             const bool changed = advanceProgramsWithin(time, step, accepted);
             return changed || true;
         }
         return advanceProgramsWithin(time, step, accepted);
     }
-    // Index reduction (indexReduction.hpp): `values` projected onto the hidden constraints, the sensitivities following; whether it moved.
+    // Index reduction (indexReduction.hpp): `values` projected onto the derived conditions, the sensitivities following; whether it moved.
     // Out of line and cold, so a run without reduction keeps its code as it was; its members are at the class's end.
-    [[gnu::noinline, gnu::cold]] bool projectHidden(double time, Values& values, const std::vector<unsigned char>* allowed = nullptr,
+    [[gnu::noinline, gnu::cold]] bool projectDerived(double time, Values& values, const std::vector<unsigned char>* allowed = nullptr,
                                                     const std::vector<unsigned char>* fixed = nullptr);
     // Whether it moved anything.
-    bool startOntoHiddenConstraints(double time);
+    bool startOntoDerivedConditions(double time);
     bool advanceProgramsWithin(double time, double step, const Values& accepted) {
         if (!providerRuntime) {
             acceptedStageValues(accepted, time);
@@ -2123,12 +2131,12 @@ private:
     // again (their functions reading the algebraic states as solved with the latches they hold), the algebraic states solved with them,
     // and again, until the latches agree with the values; each latch that changed recorded as a change at `time` (`record`: not at a run's
     // first reading), so the relatch that follows a round finds nothing more to change.
-    // `fixed` (by plan state): states the projection onto hidden constraints keeps where they are (a twin's measured states).
+    // `fixed` (by plan state): states the projection onto derived conditions keeps where they are (a twin's measured states).
     void resolveConstraintsAfterJump(double time, Values& values, bool record = true, const std::vector<unsigned char>* fixed = nullptr) {
         if (!executionPlan.instantSystem || !executionPlan.instantSystem->implicit) return;
-        // After reduction (stage 7), a jump of a constrained Rate state (a pendulum's speed) is followed by projection onto the hidden
-        // constraints, as an impact is; a state restored as it was kept is on them already, and is not moved.
-        projectHidden(time, values, nullptr, fixed);
+        // After reduction (stage 7), a jump of a constrained Rate state (a pendulum's speed) is followed by projection onto the derived
+        // conditions, as an impact is; a state restored as it was kept is on them already, and is not moved.
+        projectDerived(time, values, nullptr, fixed);
         if (!switching || !executionPlan.instantSystem->latchedResidualNodes) {
             acceptStageValues(values, time, InstantSolve::jump);
             return;
@@ -2551,7 +2559,7 @@ public:
     // Rings of settling Updates solved at once by Newton (numerics.settleRings "solve"): solves and iterations, for the result's summary.
     UpdateRingStatistics updateRingStatistics;
     // Index reduction: what the projections did, whether the method projects at its accepted steps and whether the last one moved
-    // anything, the levels it moved (for the sensitivities), and what the start moved onto the hidden constraints (each state and how far).
+    // anything, the levels it moved (for the sensitivities), and what the start moved onto the derived conditions (each state and how far).
     ProjectionStatistics projectionStatistics;
     bool projectAtAcceptedSteps = false;
     bool lastStepProjected = false;
@@ -2561,11 +2569,11 @@ public:
     std::vector<ProjectionLevel> startProjection;
 };
 
-bool Simulation::projectHidden(double time, Values& values, const std::vector<unsigned char>* allowed, const std::vector<unsigned char>* fixed) {
+bool Simulation::projectDerived(double time, Values& values, const std::vector<unsigned char>* allowed, const std::vector<unsigned char>* fixed) {
     if (!executionPlan.indexReduction || !executionPlan.instantSystem) return false;
     if (!runControl.activeSchedules.empty()) refuseVaryingReducedParameters(*executionPlan.indexReduction, runControl.activeSchedules, time);
     // The start's projection is kept (its levels and where each began) for the sensitivities, which follow it once they start.
-    const bool moved = projectOntoHiddenConstraints(executionPlan, values, runControl.parameterValues, runControl.activeSchedules, time,
+    const bool moved = projectOntoDerivedConditions(executionPlan, values, runControl.parameterValues, runControl.activeSchedules, time,
         executionPlan.instantSystem->settings, &projectionStatistics, allowed, sensitivityTracker || allowed ? &projectionApplied : nullptr, fixed);
     if (moved && sensitivityTracker) {
         trackSensitivities([&](SensitivityTracker& tracker) {
@@ -3022,10 +3030,10 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     }
     // A run continued from a checkpoint keeps the ring's values it holds, which are the uninterrupted run's, solving nothing: its first
     // solves then start where the uninterrupted run's did.
-    // Index reduction (stage 7): a fresh start on the hidden constraints, moving only the states marked starts near.
+    // Index reduction (stage 7): a fresh start on the derived conditions, moving only the states marked starts near.
     if (executionPlan.indexReduction && !configuration.get_child_optional("startCheckpoint")) {
         // States it moves are read by the found states: with the nodes' start outputs already solved for above, solved again from them.
-        if (startOntoHiddenConstraints(startTime)) instantStarted = false;
+        if (startOntoDerivedConditions(startTime)) instantStarted = false;
         stepExecutor->restore(states);
     }
     if (executionPlan.instantSystem && !instantStarted) {
@@ -3874,7 +3882,7 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
         if (executionPlan.indexReduction) {
             const auto& reduction = *executionPlan.indexReduction;
             json << ",\"reduced\":{\"equations\":" << reduction.equationLabels.size() << ",\"index\":" << reduction.index
-                 << ",\"hidden\":" << reduction.hidden.size() << ",\"projections\":" << projectionStatistics.projections
+                 << ",\"derived\":" << reduction.derived.size() << ",\"projections\":" << projectionStatistics.projections
                  << ",\"iterations\":" << projectionStatistics.iterations << ",\"stateIds\":[";
             for (std::size_t index = 0; index < reduction.equationStates.size(); ++index) json << (index ? "," : "") << executionPlan.stateIds.at(reduction.equationStates[index]);
             json << "]}";
@@ -4316,10 +4324,10 @@ void Simulation::startPrograms(double time) {
 // The end of a global step: the clocks that tick at it, then the update phase, version 2 programs' values into Update states read from
 // the states as the update phase reads them (Rate states at the step's end, Update states at its start); between them, once the Updates
 // have settled, the memory of the programs that settle.
-void Simulation::afterGlobalStep(double time, double stepSize) {
-    // Index reduction (stage 7): the Rate states the step reached on the hidden constraints. A method projecting at its accepted steps has
+KONJUGATE_HOT_PATH void Simulation::afterGlobalStep(double time, double stepSize) {
+    // Index reduction (stage 7): the Rate states the step reached on the derived conditions. A method projecting at its accepted steps has
     // left them there; BDF, whose table its accepted steps cannot move, and Euler, node by node, are projected here once a global step.
-    if (executionPlan.indexReduction) [[unlikely]] projectHidden(time, states);
+    if (executionPlan.indexReduction) [[unlikely]] projectDerived(time, states);
     // The nodes with events' outputs worked out at the stages, at the step's end from the states it reached, before anything reads them.
     if (hasInstantValues(executionPlan)) {
         acceptStageValues(states, time, InstantSolve::stage);
@@ -4964,16 +4972,16 @@ void Simulation::floorAlgebraicTolerances(const boost::property_tree::ptree& doc
 // How the instant system's Newton solves stop (docs/proposals/algebraicConstraints.md, Newton blocks): under Adaptive and Stiff at the
 // run's tolerances, two orders under the step's; under Euler and Runge–Kutta 4 at relative 1e-10 and each state's own absolute
 // tolerance; a run configuration's `constraints: { tolerance, iterationLimit }` instead, when it says them.
-// Index reduction (docs/proposals/algebraicConstraints.md, Consistent initialisation, stage 7): hidden constraints restrict Rate states too
+// Index reduction (docs/proposals/algebraicConstraints.md, Consistent initialisation, stage 7): derived conditions restrict Rate states too
 // (a pendulum's speed along its rod), so a fresh start that does not meet them moves the states marked starts near (initialValueFixed:
 // false) the least distance that does, saying how far (constraintStartAdjusted, the result's startAdjusted); fixed values that cannot
 // meet them are refused (constraintStartInconsistent), never quietly moved.
-bool Simulation::startOntoHiddenConstraints(double time) {
+bool Simulation::startOntoDerivedConditions(double time) {
     if (!executionPlan.indexReduction || !executionPlan.instantSystem) return false;
     const auto& settings = executionPlan.instantSystem->settings;
     const double threshold = instantThreshold(settings);
     const auto violation = [&] {
-        return hiddenConstraintViolation(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, settings);
+        return derivedConditionViolation(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, settings);
     };
     if (violation() <= threshold) return false;
     const auto before = states;
@@ -4982,7 +4990,7 @@ bool Simulation::startOntoHiddenConstraints(double time) {
         std::vector<unsigned char> allowed(states.size(), 0);
         for (const auto state : executionPlan.startsNear) if (state < allowed.size()) allowed[state] = 1;
         try {
-            projectHidden(time, states, &allowed);
+            projectDerived(time, states, &allowed);
             met = violation() <= threshold;
             startProjection = projectionApplied;
         } catch (const CodedError&) {
@@ -5890,8 +5898,8 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         // Algebraic states found again from the states the resets left (docs/proposals/algebraicConstraints.md, Consistent reinitialisation),
         // before the nodes read them through the step; with FMUs, applyEulerFmuInstant does it after their events.
         if (resetsThisGlobalStep > 0 && eventNodes.empty()) {
-            // After reduction, onto the hidden constraints first, as after any jump (a kick along a rod taken off before the step).
-            const bool projected = executionPlan.indexReduction && projectHidden(currentTime, states);
+            // After reduction, onto the derived conditions first, as after any jump (a kick along a rod taken off before the step).
+            const bool projected = executionPlan.indexReduction && projectDerived(currentTime, states);
             if (projected || (executionPlan.instantSystem && executionPlan.instantSystem->implicit)) acceptStageValues(states, currentTime, InstantSolve::jump);
         }
     }
@@ -6616,7 +6624,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 const double end = step + 1 == std::max<std::size_t>(1, steps) ? elapsed : currentTime + static_cast<double>(step + 1) * internal;
                 if (executionPlan.indexReduction) {
                     trackSensitivities([&](SensitivityTracker& tracker) { tracker.endWholeModelStep(end, reached); });
-                    projectHidden(end, reached);
+                    projectDerived(end, reached);
                 }
                 advancePlanPrograms(executionPlan, acceptedStageValues(reached, end), runControl.parameterValues, runControl.activeSchedules, end, internal, false,
                     providerRuntime.get(), stageNodeMask);
@@ -6774,7 +6782,7 @@ long long Simulation::checkpointKey(double time) const {
     return static_cast<long long>(rounded);
 }
 
-void Simulation::updateStates(double time, bool afterStep, double stepSize) {
+KONJUGATE_HOT_PATH void Simulation::updateStates(double time, bool afterStep, double stepSize) {
     // What the settling reads that the step's end changes: kept after a step, or the first time; put back to settle again at the instant.
     const bool again = !afterStep && !settledFromIndexes.empty() && settledFrom.size() == settledFromIndexes.size();
     Values kept;
@@ -7049,7 +7057,7 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
         // Without FMUs to take that event, algebraic states found again from the states replaced, as after any jump, with the conditions as
         // they hold there (the next step reads them afresh).
         if (!overrides.empty() && eventNodes.empty() && executionPlan.instantSystem) {
-            // The states replaced are measured: the projection onto hidden constraints moves the others, never them.
+            // The states replaced are measured: the projection onto derived conditions moves the others, never them.
             std::vector<unsigned char> measured(states.size(), 0);
             for (const auto& [index, value] : overrides) measured[index] = 1;
             if (executionPlan.instantSystem->implicit) resolveConstraintsAfterJump(checkpoint.time, states, false, &measured);
@@ -7129,9 +7137,9 @@ ProviderCheckpointStates Simulation::restoreState(const protocol::RestoreState& 
                     InstantSolve::jump, solve);
             };
             if (executionPlan.instantSystem->implicit) {
-                // Onto the hidden constraints first (index reduction): a state given back off them (a position set by hand) is moved the
+                // Onto the derived conditions first (index reduction): a state given back off them (a position set by hand) is moved the
                 // least distance, as after a jump; one read from a session is on them already and stays to the bit.
-                projectHidden(command.time(), states);
+                projectDerived(command.time(), states);
                 const auto given = states;
                 // The trial solve starts from the values given, not from the session's kept point: a consistent state on another root (a
                 // linkage in its other assembly, a loop between FMU outputs with two solutions) stays on it. Every block it solves: the algebraic

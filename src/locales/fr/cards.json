@@ -70,7 +70,6 @@
     "cards.conditions.count.tooFew": "{found} déterminés · {held} vérifiées : ajoutez une condition ou donnez à un état sa propre équation",
     "cards.conditions.count.tooMany": "{found} déterminés · {held} vérifiées : supprimez une condition ou marquez un autre état comme déterminé",
     "cards.conditions.defaultName": "condition {number}",
-    "cards.conditions.differentiated": "ne porte que sur des valeurs qui varient par leurs taux de variation : elle est donc maintenue en la dérivant par rapport au temps {times, plural, one {une fois} many {# de fois} other {# fois}} (indice {index}) ; elle détermine alors {states}, et la simulation y ramène les états après chaque pas de temps",
     "cards.conditions.form.add": "Ajouter",
     "cards.conditions.form.cancel": "Annuler",
     "cards.conditions.form.holds": "Vérifie",
@@ -1401,5 +1400,18 @@
     "units.note.cycles": "un tour compté comme une période",
     "units.note.radians": "un nombre pur compté en radians",
     "units.range": "Une plage a besoin d’un bas et d’un haut, et de deux extrémités brutes différentes.",
-    "units.unknown": "« {unit} » n’est pas une unité que Konjugate connaît."
+    "units.unknown": "« {unit} » n’est pas une unité que Konjugate connaît.",
+    "cards.conditions.derived.summary": "Dérivée par rapport au temps {times, plural, one {une fois} =2 {deux fois} many {# de fois} other {# fois}} (indice {index}) : elle détermine {finds}, et la simulation y maintient {kept} après chaque pas.",
+    "cards.conditions.derived.summaryPending": "Dérivée par rapport au temps {times, plural, one {une fois} =2 {deux fois} many {# de fois} other {# fois}} (indice {index}) : elle détermine {finds}.",
+    "cards.conditions.derived.show": "Comment elle est résolue ›",
+    "cards.conditions.derived.hide": "Comment elle est résolue ⌄",
+    "cards.conditions.derived.chainLabel": "Comment elle est résolue : chaque équation que la simulation maintient",
+    "cards.conditions.derived.pending": "Affiché une fois le modèle vérifié sans problème.",
+    "cards.conditions.derived.asWritten": "Telle qu’écrite",
+    "cards.conditions.derived.derivedLevel": "Dérivée, {derivative}",
+    "cards.conditions.derived.keptTag": "maintenue par correction",
+    "cards.conditions.derived.solvedTag": "détermine {finds} à chaque instant",
+    "cards.conditions.derived.rateFrom": "le taux de variation de {state}, d’après les équations de taux de {node}",
+    "cards.conditions.derived.correction": "Correction : le plus petit déplacement de {states}, chacun pondéré par sa tolérance.",
+    "cards.conditions.derived.startsNear": "Part d’environ : {states}."
 }

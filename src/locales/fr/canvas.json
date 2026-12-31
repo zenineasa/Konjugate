@@ -371,5 +371,7 @@
     "toolstrip.selectionActions": "Actions sur la sélection",
     "toolstrip.statusText": "Modèle prêt",
     "toolstrip.transform": "Transformer",
-    "toolstrip.undoButtonLabel": "Annuler"
+    "toolstrip.undoButtonLabel": "Annuler",
+    "toolstrip.conditionsPanel.showSolved": "Montrer comment chacune est résolue",
+    "toolstrip.conditionsPanel.showSolvedTitle": "Ouvre chaque condition maintenue par dérivation dans le temps jusqu’aux équations que la simulation maintient ; pressé à nouveau, les referme"
 }

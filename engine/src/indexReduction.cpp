@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <set>
 #include <stdexcept>
@@ -135,6 +137,39 @@ double parameterValue(const CompiledParameter& parameter, const EntityValues& li
     if (active) return evaluateParameterSchedule(*active, time);
     const auto found = liveParameterValues.find(control);
     return found != liveParameterValues.end() ? found->second : own;
+}
+
+// Whether two expressions are the same tree: the same operations, numbers and symbols, in the same order.
+bool sameExpression(const CompiledExpression& left, const CompiledExpression& right) {
+    if (left.operation != right.operation || left.arguments.size() != right.arguments.size()) return false;
+    if (left.operation == Operation::symbol && left.symbolIndex != right.symbolIndex) return false;
+    if (left.operation == Operation::literal && !(left.literal == right.literal && std::signbit(left.literal) == std::signbit(right.literal))) return false;
+    if ((left.operation == Operation::equal || left.operation == Operation::notEqual) && left.literal != right.literal) return false;
+    for (std::size_t index = 0; index < left.arguments.size(); ++index) if (!sameExpression(left.arguments[index], right.arguments[index])) return false;
+    return true;
+}
+
+// `expression` with each rate symbol (derivedRateSymbol + state) replaced by that state's rate in `rates`. A level whose first term was a
+// rate itself (a factor 1 times it) took that rate's terms into its own sum as it was composed (plus): put back the same way, at the top
+// (`top`).
+const CompiledExpression* rateWritten(const CompiledExpression& expression, const std::vector<std::pair<std::size_t, CompiledExpression>>& rates) {
+    if (expression.operation != Operation::symbol || expression.symbolIndex == none || expression.symbolIndex < derivedRateSymbol) return nullptr;
+    for (const auto& [state, rate] : rates) if (state + derivedRateSymbol == expression.symbolIndex) return &rate;
+    return nullptr;
+}
+CompiledExpression withRates(CompiledExpression expression, const std::vector<std::pair<std::size_t, CompiledExpression>>& rates, bool top = false) {
+    if (const auto* rate = rateWritten(expression, rates)) return *rate;
+    if (top && expression.operation == Operation::add && !expression.arguments.empty()) {
+        const auto* first = rateWritten(expression.arguments.front(), rates);
+        if (first && first->operation == Operation::add) {
+            std::vector<CompiledExpression> arguments = first->arguments;
+            for (std::size_t index = 1; index < expression.arguments.size(); ++index) arguments.push_back(withRates(expression.arguments[index], rates));
+            expression.arguments = std::move(arguments);
+            return expression;
+        }
+    }
+    for (auto& argument : expression.arguments) argument = withRates(std::move(argument), rates);
+    return expression;
 }
 
 std::string ownerName(const ExecutionPlan& plan, std::size_t node) {
@@ -327,23 +362,24 @@ std::optional<std::vector<CompiledExpression>> IndexReducer::differentiate(const
     return std::nullopt;
 }
 
-void IndexReducer::keep(const std::vector<CompiledExpression>& levels, const std::string& label, std::size_t state) {
+void IndexReducer::keep(const std::vector<CompiledExpression>& levels, const std::string& label, std::size_t state, const DerivedSource& source) {
     if (!reduction_) reduction_ = std::make_shared<IndexReduction>();
     const auto equation = reduction_->equationLabels.size();
+    reduction_->chains.push_back(chainOf(levels, state, source));
     reduction_->equationLabels.push_back(label);
     reduction_->equationStates.push_back(state);
     reduction_->equationDifferentiations.push_back(levels.size() - 1);
     reduction_->index = std::max(reduction_->index, levels.size());
     for (std::size_t level = 0; level + 1 < levels.size(); ++level) {
-        HiddenConstraint hidden;
-        hidden.value = levels[level];
-        hidden.level = level;
-        hidden.equation = equation;
+        DerivedCondition derived;
+        derived.value = levels[level];
+        derived.level = level;
+        derived.equation = equation;
         std::set<std::size_t> symbols;
-        collectSymbols(hidden.value, symbols);
+        collectSymbols(derived.value, symbols);
         for (const auto symbol : symbols) {
             if (symbol == stateCount_) continue;
-            auto derivative = differentiateExpression(hidden.value, symbol);
+            auto derivative = differentiateExpression(derived.value, symbol);
             if (!derivative) continue;
             derivative = simplified(std::move(*derivative));
             if (symbol < stateCount_) {
@@ -355,14 +391,70 @@ void IndexReducer::keep(const std::vector<CompiledExpression>& levels, const std
                     auto curvature = differentiateExpression(*derivative, read);
                     if (curvature) second.emplace_back(read, simplified(std::move(*curvature)));
                 }
-                hidden.secondByState.push_back(std::move(second));
-                hidden.byState.emplace_back(symbol, std::move(*derivative));
+                derived.secondByState.push_back(std::move(second));
+                derived.byState.emplace_back(symbol, std::move(*derivative));
             } else {
-                hidden.byParameter.emplace_back(symbol - stateCount_ - 1, std::move(*derivative));
+                derived.byParameter.emplace_back(symbol - stateCount_ - 1, std::move(*derivative));
             }
         }
-        reduction_->hidden.push_back(std::move(hidden));
+        reduction_->derived.push_back(std::move(derived));
     }
+}
+
+// The chain as the person reads it: each level after the first worked out again from the level before, as differentiate composed it, but
+// with a Rate state's rate that is more than one value or symbol written as its rate symbol. Where that, with the rates put back, is not
+// the level the run keeps, operation for operation, the level itself is shown.
+DerivedChain IndexReducer::chainOf(const std::vector<CompiledExpression>& levels, std::size_t state, const DerivedSource& source) {
+    DerivedChain chain;
+    chain.source = source;
+    chain.state = state;
+    chain.levels = levels;
+    chain.shown.push_back(levels.front());
+    for (std::size_t level = 0; level + 1 < levels.size(); ++level) {
+        const auto& last = levels[level];
+        std::set<std::size_t> symbols;
+        collectSymbols(last, symbols);
+        std::optional<CompiledExpression> total;
+        std::vector<std::pair<std::size_t, CompiledExpression>> rates;
+        bool readable = true;
+        for (const auto symbol : symbols) {
+            if (symbol > stateCount_) continue;
+            std::optional<CompiledExpression> partial;
+            try {
+                partial = differentiateExpression(last, symbol);
+            } catch (const std::runtime_error&) {
+                readable = false;
+                break;
+            }
+            if (!partial) continue;
+            if (symbol == stateCount_) {
+                total = plus(std::move(total), std::move(*partial));
+                continue;
+            }
+            const auto& rate = rateOf(symbol);
+            if (!rate.expression) continue;
+            auto composed = simplified(*rate.expression);
+            if (composed.operation == Operation::literal || composed.operation == Operation::symbol) {
+                total = plus(std::move(total), product(std::move(*partial), *rate.expression));
+                continue;
+            }
+            CompiledExpression written;
+            written.operation = Operation::symbol;
+            written.symbolIndex = derivedRateSymbol + symbol;
+            rates.emplace_back(symbol, std::move(composed));
+            total = plus(std::move(total), product(std::move(*partial), std::move(written)));
+        }
+        auto shown = total ? simplified(std::move(*total)) : literal(0.0);
+        if (!readable || !sameExpression(withRates(shown, rates, true), levels[level + 1])) {
+            chain.shown.push_back(levels[level + 1]);
+            continue;
+        }
+        for (auto& entry : rates) {
+            if (std::none_of(chain.rates.begin(), chain.rates.end(), [&](const auto& kept) { return kept.first == entry.first; })) chain.rates.push_back(std::move(entry));
+        }
+        chain.shown.push_back(std::move(shown));
+    }
+    return chain;
 }
 
 ContributionTask IndexReducer::homeTask(const CompiledExpression& expression, const ExecutionPlan& plan, std::size_t home,
@@ -411,15 +503,15 @@ std::shared_ptr<const IndexReduction> IndexReducer::finish() {
     reduction.stateCount = stateCount_;
     reduction.parameters = parameters_;
     std::size_t levels = 0;
-    for (const auto& hidden : reduction.hidden) levels = std::max(levels, hidden.level + 1);
+    for (const auto& derived : reduction.derived) levels = std::max(levels, derived.level + 1);
     reduction.levelConstraints.assign(levels, {});
     reduction.levelMoves.assign(levels, {});
-    for (std::size_t index = 0; index < reduction.hidden.size(); ++index) reduction.levelConstraints[reduction.hidden[index].level].push_back(index);
-    // The Rate states a hidden constraint can move. A Rate state with no rate (a fixed pivot's position) is a constant of the motion: the
+    for (std::size_t index = 0; index < reduction.derived.size(); ++index) reduction.levelConstraints[reduction.derived[index].level].push_back(index);
+    // The Rate states a derived condition can move. A Rate state with no rate (a fixed pivot's position) is a constant of the motion: the
     // projection never moves it.
     const auto movable = [&](std::size_t index) {
         std::set<std::size_t> read;
-        for (const auto& [state, derivative] : reduction.hidden[index].byState) {
+        for (const auto& [state, derivative] : reduction.derived[index].byState) {
             if (!algebraic_[state] && !update_[state] && !stageValue_[state] && !held_[state] && rateOf(state).expression) read.insert(state);
         }
         return read;
@@ -442,8 +534,8 @@ std::shared_ptr<const IndexReduction> IndexReducer::finish() {
         std::vector<std::size_t> held;
         for (bool grew = true; grew;) {
             grew = false;
-            for (std::size_t index = 0; index < reduction.hidden.size(); ++index) {
-                if (reduction.hidden[index].level >= level || std::find(held.begin(), held.end(), index) != held.end()) continue;
+            for (std::size_t index = 0; index < reduction.derived.size(); ++index) {
+                if (reduction.derived[index].level >= level || std::find(held.begin(), held.end(), index) != held.end()) continue;
                 const auto own = movable(index);
                 if (std::none_of(own.begin(), own.end(), [&](std::size_t state) { return moves.count(state) != 0; })) continue;
                 held.push_back(index);
@@ -514,7 +606,7 @@ void reduceBalances(ExecutionPlan& plan, IndexReducer& reducer, const std::unord
         if (reducer.statesRead(*sum).empty()) continue;
         const auto levels = reducer.differentiate(*sum, label, state);
         if (!levels) continue;
-        reducer.keep(*levels, label, state);
+        reducer.keep(*levels, label, state, DerivedSource{"state", node.nodeId, 0});
         auto& list = plan.residualTasks[node.nodeId];
         const auto firstSource = std::find_if(list.begin(), list.end(), [&](const auto& task) { return node.stateIndexes.at(task.outputStateIndex) == state; });
         const EntityId source = firstSource != list.end() ? firstSource->sourceId : 0;
@@ -553,11 +645,11 @@ void refuseVaryingReducedParameters(const IndexReduction& reduction, const std::
             if (control != schedule.parameterId) continue;
             // A step, a pulse or a staircase on a value that is not live does not reach it (parameterValue); an input stream always does.
             if (!schedule.input && !parameter.live) continue;
-            // Only a hidden level was differentiated, so only a parameter one reads needs its rate: the most-differentiated level, which the
+            // Only a derived level was differentiated, so only a parameter one reads needs its rate: the most-differentiated level, which the
             // instant system keeps at zero at every instant, reads it as any equation does. The equation named is the one whose level reads it.
             std::string label;
-            for (const auto& hidden : reduction.hidden) {
-                for (const auto& entry : hidden.byParameter) if (entry.first == slot && label.empty()) label = reduction.equationLabels[hidden.equation];
+            for (const auto& derived : reduction.derived) {
+                for (const auto& entry : derived.byParameter) if (entry.first == slot && label.empty()) label = reduction.equationLabels[derived.equation];
             }
             if (label.empty()) continue;
             const std::string why = schedule.input
@@ -592,9 +684,9 @@ bool levelCorrection(const IndexReduction& reduction, std::size_t level, const s
     std::vector<double> jacobian(rows * moves.size(), 0.0);
     std::vector<double> residual(rows);
     for (std::size_t row = 0; row < rows; ++row) {
-        const auto& hidden = reduction.hidden[constraints[row]];
-        residual[row] = evaluateGlobal(reduction, hidden.value, states, parameters, time);
-        for (const auto& [state, derivative] : hidden.byState) {
+        const auto& derived = reduction.derived[constraints[row]];
+        residual[row] = evaluateGlobal(reduction, derived.value, states, parameters, time);
+        for (const auto& [state, derivative] : derived.byState) {
             const auto column = columnOf[state];
             if (column == none) continue;
             jacobian[row * moves.size() + column] = evaluateGlobal(reduction, derivative, states, parameters, time);
@@ -658,7 +750,7 @@ std::vector<std::size_t> movesAt(const IndexReduction& reduction, std::size_t le
 [[noreturn]] void projectionFailed(const ExecutionPlan& plan, const IndexReduction& reduction, std::size_t level, double time, bool singular) {
     std::vector<std::string> labels;
     for (const auto index : reduction.levelConstraints[level]) {
-        const auto& label = reduction.equationLabels[reduction.hidden[index].equation];
+        const auto& label = reduction.equationLabels[reduction.derived[index].equation];
         if (std::find(labels.begin(), labels.end(), label) == labels.end()) labels.push_back(label);
     }
     std::string names;
@@ -672,7 +764,7 @@ std::vector<std::size_t> movesAt(const IndexReduction& reduction, std::size_t le
 
 }
 
-bool projectOntoHiddenConstraints(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
+bool projectOntoDerivedConditions(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
                                   const std::vector<ParameterSchedule>& activeSchedules, double time, const InstantSettings& settings,
                                   ProjectionStatistics* statistics, const std::vector<unsigned char>* allowed,
                                   std::vector<ProjectionLevel>* applied, const std::vector<unsigned char>* fixed) {
@@ -739,7 +831,7 @@ std::vector<ProjectionLevel> projectionLevels(const ExecutionPlan& plan, const S
     return levels;
 }
 
-double hiddenConstraintViolation(const ExecutionPlan& plan, const StateValues& states, const EntityValues& liveParameterValues,
+double derivedConditionViolation(const ExecutionPlan& plan, const StateValues& states, const EntityValues& liveParameterValues,
                                  const std::vector<ParameterSchedule>& activeSchedules, double time, const InstantSettings& settings) {
     if (!plan.indexReduction) return 0;
     const auto& reduction = *plan.indexReduction;
@@ -756,6 +848,104 @@ double hiddenConstraintViolation(const ExecutionPlan& plan, const StateValues& s
         largest = std::max(largest, size);
     }
     return largest;
+}
+
+
+namespace {
+
+// The shortest decimal text that reads back as `value` (finite: an expression's numbers are).
+std::string numberText(double value) {
+    char text[40];
+    for (int digits = 1; digits <= 17; ++digits) {
+        std::snprintf(text, sizeof text, "%.*g", digits, value);
+        if (std::strtod(text, nullptr) == value) break;
+    }
+    return text;
+}
+
+const char* mathJsonName(ExpressionOperation operation) {
+    switch (operation) {
+        case Operation::add: return "Add";
+        case Operation::multiply: return "Multiply";
+        case Operation::negate: return "Negate";
+        case Operation::divide: return "Divide";
+        case Operation::power: return "Power";
+        case Operation::squareRoot: return "Sqrt";
+        case Operation::absolute: return "Abs";
+        case Operation::exponential: return "Exp";
+        case Operation::logarithm: return "Ln";
+        case Operation::sine: return "Sin";
+        case Operation::cosine: return "Cos";
+        case Operation::tangent: return "Tan";
+        case Operation::arcsine: return "Arcsin";
+        case Operation::arccosine: return "Arccos";
+        case Operation::arctangent: return "Arctan";
+        case Operation::arctangent2: return "Arctan2";
+        case Operation::hyperbolicTangent: return "Tanh";
+        case Operation::hyperbolicSine: return "Sinh";
+        case Operation::hyperbolicCosine: return "Cosh";
+        case Operation::inverseHyperbolicSine: return "Arsinh";
+        case Operation::inverseHyperbolicCosine: return "Arcosh";
+        case Operation::inverseHyperbolicTangent: return "Artanh";
+        case Operation::sign: return "Sign";
+        case Operation::floor: return "Floor";
+        case Operation::ceiling: return "Ceil";
+        case Operation::errorFunction: return "Erf";
+        case Operation::minimum: return "Min";
+        case Operation::maximum: return "Max";
+        case Operation::conditional: return "Which";
+        case Operation::less: return "Less";
+        case Operation::lessEqual: return "LessEqual";
+        case Operation::greater: return "Greater";
+        case Operation::greaterEqual: return "GreaterEqual";
+        case Operation::equal: return "Equal";
+        case Operation::notEqual: return "NotEqual";
+        case Operation::logicalAnd: return "And";
+        case Operation::logicalOr: return "Or";
+        case Operation::logicalNot: return "Not";
+        default: return "";
+    }
+}
+
+void writeMathJson(const ExecutionPlan& plan, const IndexReduction& reduction, const CompiledExpression& expression, std::string& into) {
+    if (expression.operation == Operation::literal) {
+        into += numberText(expression.literal);
+        return;
+    }
+    if (expression.operation == Operation::symbol) {
+        const auto symbol = expression.symbolIndex;
+        std::string name;
+        if (symbol >= derivedRateSymbol && symbol != none) name = "r" + std::to_string(plan.stateIds.at(symbol - derivedRateSymbol));
+        else if (symbol < reduction.stateCount) name = "s" + std::to_string(plan.stateIds.at(symbol));
+        else if (symbol == reduction.stateCount) name = "t";
+        else name = "p" + std::to_string(reduction.parameters.at(symbol - reduction.stateCount - 1).id);
+        into += "\"" + name + "\"";
+        return;
+    }
+    const bool within = (expression.operation == Operation::equal || expression.operation == Operation::notEqual) && expression.literal != defaultEqualityTolerance;
+    into += "[\"";
+    into += within ? (expression.operation == Operation::equal ? "EqualWithin" : "NotEqualWithin") : mathJsonName(expression.operation);
+    into += "\"";
+    for (std::size_t index = 0; index < expression.arguments.size(); ++index) {
+        into += ',';
+        const auto& argument = expression.arguments[index];
+        // A case's condition that always holds, as MathJSON writes it.
+        if (expression.operation == Operation::conditional && index % 2 == 0 && argument.operation == Operation::literal && argument.literal == 1.0) {
+            into += "\"True\"";
+            continue;
+        }
+        writeMathJson(plan, reduction, argument, into);
+    }
+    if (within) into += "," + numberText(expression.literal);
+    into += ']';
+}
+
+}
+
+std::string derivedMathJson(const ExecutionPlan& plan, const IndexReduction& reduction, const CompiledExpression& expression) {
+    std::string text;
+    writeMathJson(plan, reduction, expression, text);
+    return text;
 }
 
 }

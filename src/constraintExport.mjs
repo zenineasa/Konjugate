@@ -179,7 +179,7 @@ function homeConditions({ nodePlans, stateRecord, unknowns, foundIndexes, condit
         let part = build(entry, plan, record.state.id);
         if (levels) {
             reducer.keep(levels, labelOf(entry), home);
-            part = reducer.homePart(levels.at(-1), plan, record.state.id, labelOf(entry));
+            part = reducer.homePart(levels, plan, record.state.id, labelOf(entry));
         }
         plan.residualParts.push(part);
     }
@@ -188,12 +188,43 @@ function homeConditions({ nodePlans, stateRecord, unknowns, foundIndexes, condit
 // ---- Index reduction (docs/proposals/algebraicConstraints.md, Higher index: refuse first, then reduce; stage 7), as engine/src/indexReduction.cpp
 // reduces: an equation of the instant system reaching no unknown -- a balance whose parts read Rate states only, or a condition on positions
 // alone -- differentiated in time until it does, from the export's own parts, in the engine's global symbols and their order (each state its
-// place in the state vector, then the time, then the parameters in the order first met), so the reduced residual and the hidden
-// constraints are the engine's trees operation for operation. A model with no such equation never reaches it.
+// place in the state vector, then the time, then the parameters in the order first met), so the reduced residual and the derived
+// conditions are the engine's trees operation for operation. A model with no such equation never reaches it.
 
 const stateKey = (index) => `g${index}`;
 const timeKey = 'gt';
 const parameterKey = (slot) => `gp${slot}`;
+
+// An equation of the index reduction written for a person to read in the exported code's comments, with the model's own names (`names`, by
+// global symbol): sums and products without the brackets the code needs, a power as ^, a function by its name. Comments only: nothing
+// computes from it.
+const readablePrecedence = { Add: 1, Negate: 2, Multiply: 3, Divide: 3, Power: 4 };
+function readableEquation(node, names) {
+    const write = (item) => {
+        if ('literal' in item) return { text: String(item.literal), precedence: item.literal < 0 ? 2 : 9 };
+        if ('boolean' in item) return { text: item.boolean ? 'true' : 'false', precedence: 9 };
+        if ('symbol' in item) return { text: names.get(item.symbol) ?? item.symbol, precedence: 9 };
+        const args = item.args.map(write);
+        const wrap = (arg, below) => (arg.precedence < below ? `(${arg.text})` : arg.text);
+        switch (item.op) {
+        case 'Add': {
+            const text = args.map((arg, index) => {
+                if (index === 0) return arg.text;
+                if (item.args[index].op === 'Negate') return `- ${wrap(write(item.args[index].args[0]), 2)}`;
+                if (arg.text.startsWith('-')) return `- ${arg.text.slice(1)}`;
+                return `+ ${arg.text}`;
+            }).join(' ');
+            return { text: text || '0', precedence: 1 };
+        }
+        case 'Multiply': return { text: args.map((arg) => wrap(arg, 3)).join('*') || '1', precedence: 3 };
+        case 'Negate': return { text: `-${wrap(args[0], 3)}`, precedence: 2 };
+        case 'Divide': return { text: `${wrap(args[0], 3)}/${wrap(args[1], 4)}`, precedence: 3 };
+        case 'Power': return { text: `${wrap(args[0], 5)}^${wrap(args[1], 5)}`, precedence: 4 };
+        default: return { text: `${item.op.toLowerCase()}(${args.map((arg) => arg.text).join(', ')})`, precedence: 9 };
+        }
+    };
+    return write(node).text;
+}
 // A global symbol's place in the engine's order (indexReduction.hpp): states, the time, then parameters.
 function globalOrder(key, stateCount) {
     if (key === timeKey) return stateCount;
@@ -336,9 +367,27 @@ export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, u
         }
         return null;
     };
-    // A reduced equation's hidden levels kept (keep): each with its derivative by every state it reads, in their order.
+    // The model's names for the global symbols, as the comments write them: a state its node's name and its symbol, a parameter its symbol, t.
+    const readableName = (key) => {
+        const symbol = info.get(key);
+        if (key === timeKey) return 't';
+        if (symbol?.globalIndex !== undefined && !symbol.parameter) return `${recordOf[symbol.globalIndex].node.name}.${recordOf[symbol.globalIndex].state.symbol ?? recordOf[symbol.globalIndex].state.name}`;
+        return symbol?.parameter?.symbol ?? symbol?.symbol ?? symbol?.text ?? key;
+    };
+    // A reduced equation's levels as comment lines (derivedComments), written beside its residual part in the exported code: each level as an
+    // equation in the model's names, the levels before the last kept by correction after every step, the last finding `state` at every instant.
+    const derivedComments = (levels, state) => {
+        const names = new Map([...new Set(levels.flatMap((level) => [...collectKeys(level)]))].map((key) => [key, readableName(key).replace(/\s+/g, ' ')]));
+        const order = ['as written', 'd/dt', 'd²/dt²', 'd³/dt³'];
+        const found = `${recordOf[state].node.name}.${recordOf[state].state.symbol ?? recordOf[state].state.name}`.replace(/\s+/g, ' ');
+        return [
+            `differentiated ${['', 'once', 'twice', 'three times'][levels.length - 1]} (index ${levels.length}), each level below:`,
+            ...levels.map((level, index) => `  ${`${order[index]}:`.padEnd(14)}${readableEquation(level, names)} = 0   (${index + 1 < levels.length ? 'kept by correction after every step' : `finds ${found} at every instant`})`)
+        ];
+    };
+    // A reduced equation's derived levels kept (keep): each with its derivative by every state it reads, in their order.
     const keep = (levels, label, state) => {
-        reduction ??= { hidden: [], equationLabels: [], equationStates: [], equationDifferentiations: [], index: 0 };
+        reduction ??= { derived: [], equationLabels: [], equationStates: [], equationDifferentiations: [], index: 0 };
         const equation = reduction.equationLabels.length;
         reduction.equationLabels.push(label);
         reduction.equationStates.push(state);
@@ -353,14 +402,16 @@ export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, u
                 const derivative = differentiateNode(value, key);
                 if (derivative) byState.push([index, simplifiedNode(derivative)]);
             }
-            reduction.hidden.push({ value, byState, level, equation });
+            reduction.derived.push({ value, byState, level, equation });
         }
     };
-    // The reduced equation as a part of its home node, kept on `outputStateId` (homeTask): its symbols the global ones it reads.
-    const homePart = (expression, plan, outputStateId, label) => {
+    // The reduced equation (its last level) as a part of its home node, kept on `outputStateId` (homeTask): its symbols the global ones it
+    // reads; every level written in its comments.
+    const homePart = (levels, plan, outputStateId, label) => {
+        const expression = levels.at(-1);
         const symbols = new Map(sortedKeys(expression).map((key) => [key, info.get(key)]));
         return {
-            entityLabel: `${label}, reduced`, entity: null, outputStateId, outputLocalIndex: plan.localIndexByStateId.get(outputStateId), negate: false, symbols, // i18n-ignore: names the part in the exported code's comments
+            entityLabel: `${label}, reduced`, derivedComments: derivedComments(levels, stateRecord.get(outputStateId).globalIndex), entity: null, outputStateId, outputLocalIndex: plan.localIndexByStateId.get(outputStateId), negate: false, symbols, // i18n-ignore: names the part in the exported code's comments
             mathJson: mathJsonOfNode(expression), implementation: null, boundStateIds: statesRead(expression).map((index) => recordOf[index].state.id), algebraic: false,
             stateBindings: [], outputUnit: '', programOwner: null, plan, editorTarget: null, arrayId: null, reduced: true
         };
@@ -368,12 +419,12 @@ export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, u
     // The levels and the states each moves (finish): a level's constraints, and the Rate states it reads that no lower level reads.
     const finish = () => {
         if (!reduction) return null;
-        const levelCount = Math.max(0, ...reduction.hidden.map((hidden) => hidden.level + 1));
+        const levelCount = Math.max(0, ...reduction.derived.map((derived) => derived.level + 1));
         reduction.levelConstraints = Array.from({ length: levelCount }, () => []);
         reduction.levelMoves = Array.from({ length: levelCount }, () => []);
-        reduction.hidden.forEach((hidden, index) => reduction.levelConstraints[hidden.level].push(index));
-        // The Rate states a hidden constraint can move. A Rate state with no rate (a fixed pivot's position) is a constant of the motion: never moved.
-        const movable = (index) => reduction.hidden[index].byState.map(([state]) => state).filter((state) => !algebraic.has(state) && !update.has(state) && !held.has(state) && rateOf(state).expression);
+        reduction.derived.forEach((derived, index) => reduction.levelConstraints[derived.level].push(index));
+        // The Rate states a derived condition can move. A Rate state with no rate (a fixed pivot's position) is a constant of the motion: never moved.
+        const movable = (index) => reduction.derived[index].byState.map(([state]) => state).filter((state) => !algebraic.has(state) && !update.has(state) && !held.has(state) && rateOf(state).expression);
         const lower = new Set();
         for (let level = 0; level < levelCount; level += 1) {
             const read = new Set();
@@ -388,8 +439,8 @@ export function createIndexReducer({ nodePlans, stateRecord, globalStateCount, u
             const kept = [];
             for (let grew = true; grew;) {
                 grew = false;
-                reduction.hidden.forEach((hidden, index) => {
-                    if (hidden.level >= level || kept.includes(index)) return;
+                reduction.derived.forEach((derived, index) => {
+                    if (derived.level >= level || kept.includes(index)) return;
                     const own = movable(index);
                     if (!own.some((state) => moves.has(state))) return;
                     kept.push(index);
@@ -440,7 +491,7 @@ function reduceBalances({ nodePlans, stateRecord, unknowns, foundIndexes, reduce
         if (!levels) continue;
         reducer.keep(levels, label, state);
         const stateId = [...stateRecord.values()].find((record) => record.globalIndex === state).state.id;
-        plan.residualParts = [...plan.residualParts.filter((part) => !isHere(part)), reducer.homePart(levels.at(-1), plan, stateId, label)];
+        plan.residualParts = [...plan.residualParts.filter((part) => !isHere(part)), reducer.homePart(levels, plan, stateId, label)];
     }
 }
 
@@ -775,6 +826,7 @@ export function cppInstantLines(model, settings, { rejects, emit, doubleLiteral,
         ...block.rowParts.flatMap((parts, row) => parts.flatMap((part, position) => [
             `${indent}            {`,
             `${indent}                // ${part.entityLabel}`,
+            ...(part.derivedComments ?? []).map((line) => `${indent}                // ${line}`),
             ...(part.implementation ? [`${indent}                double part = 0.0;`, ...programs.residual(part, `${indent}                `)] : [`${indent}                double part = ${cppPartValue(part, emit)};`]),
             part.negate ? `${indent}                part = -part;` : null,
             `${indent}                if (!std::isfinite(part)) throw InstantPartNonFinite(${quoted(`A part of ${stateLabel(model, block.rows[row])}'s equation gave a value that is not a number at t = `)} + std::to_string(instantTime) + " s.");`,
@@ -1162,6 +1214,7 @@ export function pythonInstantLines(model, settings, { rejects, emit, doubleLiter
         ...block.unknowns.map((index, unknown) => `${indent}        values[${index}] = y[${unknown}]`),
         ...block.rowParts.flatMap((parts, row) => parts.flatMap((part, position) => [
             `${indent}        # ${part.entityLabel}`,
+            ...(part.derivedComments ?? []).map((line) => `${indent}        # ${line}`),
             // math.exp, math.log, math.sqrt and math.pow raise where C++ gives an infinity or NaN: taken as NaN, so the part is refused as
             // C++ refuses it (a trial point halved, a stage's step rejected) rather than ending the program.
             ...(part.implementation ? programs.residual(part, `${indent}        `) : [
@@ -1249,24 +1302,24 @@ export function pythonInstantLines(model, settings, { rejects, emit, doubleLiter
 
 // ---- Index reduction's projection written into a program (engine/src/indexReduction.cpp, stage 7) ----
 
-// Written once, after the Newton block (instantSolve.hpp), into a C++ program whose model was reduced: projectOntoHiddenConstraints,
-// levelCorrection and hiddenConstraintViolation as the engine works them out, the same statements in the same order, over a view of the
-// model's hidden constraints (HiddenView: the constraints at each level, the states each level moves, each constraint's states it is
+// Written once, after the Newton block (instantSolve.hpp), into a C++ program whose model was reduced: projectOntoDerivedConditions,
+// levelCorrection and derivedConditionViolation as the engine works them out, the same statements in the same order, over a view of the
+// model's derived conditions (DerivedView: the constraints at each level, the states each level moves, each constraint's states it is
 // differentiated by, its value and its derivatives as the program's own functions).
-export const cppHiddenProjection = `// Index reduction (docs/proposals/algebraicConstraints.md, Higher index: refuse first, then reduce): the hidden constraints the Rate states
+export const cppDerivedProjection = `// Index reduction (docs/proposals/algebraicConstraints.md, Higher index: refuse first, then reduce): the derived conditions the Rate states
 // are projected onto, level by level, each moving its states the least distance weighted by the instant system's scale rule
-// (engine/src/indexReduction.cpp, projectOntoHiddenConstraints).
-struct HiddenProjectionFailed : std::runtime_error { using std::runtime_error::runtime_error; };
+// (engine/src/indexReduction.cpp, projectOntoDerivedConditions).
+struct DerivedProjectionFailed : std::runtime_error { using std::runtime_error::runtime_error; };
 
 // std::pow called at run time, as the engine's evaluation calls it: a literal exponent 2 kept from the compiler, which would multiply instead
 // and round differently where the library's pow is not correctly rounded.
-inline double hiddenPow(double base, double exponent) {
+inline double derivedPow(double base, double exponent) {
     volatile double kept = exponent;
     return std::pow(base, kept);
 }
 
 template <typename Value, typename Derivative>
-struct HiddenView {
+struct DerivedView {
     const std::vector<std::vector<std::size_t>>& levelConstraints;
     const std::vector<std::vector<std::size_t>>& levelMoves;
     const std::vector<std::vector<std::size_t>>& byState;
@@ -1278,14 +1331,14 @@ struct HiddenView {
 
 // One level's minimum-norm correction at \`states\`: dx = -W J^T (J W J^T)^-1 G over \`moves\` (W the weights squared). False when J W J^T is
 // singular. \`size\` receives the largest |dx| / scale.
-template <typename Hidden>
-bool hiddenLevelCorrection(Hidden& hidden, std::size_t level, const std::vector<std::size_t>& moves, const std::vector<double>& states, double time,
+template <typename Derived>
+bool derivedLevelCorrection(Derived& derived, std::size_t level, const std::vector<std::size_t>& moves, const std::vector<double>& states, double time,
                            const konjugate::integrators::InstantSettings& settings, std::vector<double>& correction, std::vector<double>& weights,
                            double& size, bool absoluteOnly, const std::vector<double>* anchor = nullptr) {
     constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
-    const auto& constraints = hidden.levelConstraints[level];
+    const auto& constraints = derived.levelConstraints[level];
     const auto rows = constraints.size();
-    std::vector<std::size_t> columnOf(hidden.stateCount, none);
+    std::vector<std::size_t> columnOf(derived.stateCount, none);
     for (std::size_t column = 0; column < moves.size(); ++column) columnOf[moves[column]] = column;
     weights.resize(moves.size());
     std::vector<double> scales(moves.size());
@@ -1298,12 +1351,12 @@ bool hiddenLevelCorrection(Hidden& hidden, std::size_t level, const std::vector<
     std::vector<double> residual(rows);
     for (std::size_t row = 0; row < rows; ++row) {
         const auto constraint = constraints[row];
-        residual[row] = hidden.value(constraint, states, time);
-        const auto& byState = hidden.byState[constraint];
+        residual[row] = derived.value(constraint, states, time);
+        const auto& byState = derived.byState[constraint];
         for (std::size_t at = 0; at < byState.size(); ++at) {
             const auto column = columnOf[byState[at]];
             if (column == none) continue;
-            jacobian[row * moves.size() + column] = hidden.derivative(constraint, at, states, time);
+            jacobian[row * moves.size() + column] = derived.derivative(constraint, at, states, time);
         }
     }
     std::vector<konjugate::integrators::RowDerivative> matrix;
@@ -1347,30 +1400,30 @@ bool hiddenLevelCorrection(Hidden& hidden, std::size_t level, const std::vector<
     return true;
 }
 
-template <typename Hidden>
-std::vector<std::size_t> hiddenMovesAt(const Hidden& hidden, std::size_t level, const std::vector<unsigned char>* allowed) {
+template <typename Derived>
+std::vector<std::size_t> derivedMovesAt(const Derived& derived, std::size_t level, const std::vector<unsigned char>* allowed) {
     std::vector<std::size_t> moves;
-    for (const auto state : hidden.levelMoves[level]) if (!allowed || (state < allowed->size() && (*allowed)[state])) moves.push_back(state);
+    for (const auto state : derived.levelMoves[level]) if (!allowed || (state < allowed->size() && (*allowed)[state])) moves.push_back(state);
     return moves;
 }
 
-template <typename Hidden>
-[[noreturn]] void hiddenProjectionFailed(const Hidden& hidden, std::size_t level, double time, bool singular) {
-    throw HiddenProjectionFailed("At t = " + std::to_string(time) + ", the states could not be moved back onto " + hidden.levelNames[level] +
+template <typename Derived>
+[[noreturn]] void derivedProjectionFailed(const Derived& derived, std::size_t level, double time, bool singular) {
+    throw DerivedProjectionFailed("At t = " + std::to_string(time) + ", the states could not be moved back onto " + derived.levelNames[level] +
         (singular ? ": at this point the constraints do not decide which way to move them (a rod of zero length, or two that coincide)."
                   : ": moving them the least distance did not settle.") + " Check the start values and the constraints' lengths.");
 }
 
-// \`states\` projected onto every hidden constraint, level by level; \`allowed\` (by state), when given, limits what may move (the start's
+// \`states\` projected onto every derived condition, level by level; \`allowed\` (by state), when given, limits what may move (the start's
 // states marked starts near). Whether anything moved.
-template <typename Hidden>
-bool projectOntoHidden(Hidden& hidden, std::vector<double>& states, double time, const konjugate::integrators::InstantSettings& settings,
+template <typename Derived>
+bool projectOntoDerived(Derived& derived, std::vector<double>& states, double time, const konjugate::integrators::InstantSettings& settings,
                        const std::vector<unsigned char>* allowed = nullptr) {
     const double threshold = konjugate::integrators::instantThreshold(settings);
     bool moved = false;
     std::vector<double> correction, weights;
-    for (std::size_t level = 0; level < hidden.levelConstraints.size(); ++level) {
-        const auto moves = hiddenMovesAt(hidden, level, allowed);
+    for (std::size_t level = 0; level < derived.levelConstraints.size(); ++level) {
+        const auto moves = derivedMovesAt(derived, level, allowed);
         if (moves.empty()) continue;
         bool levelMoved = false;
         // At the start, where the level began: each correction is taken from it.
@@ -1378,49 +1431,49 @@ bool projectOntoHidden(Hidden& hidden, std::vector<double>& states, double time,
         if (allowed) for (const auto state : moves) entry.push_back(states[state]);
         for (std::size_t iteration = 0;; ++iteration) {
             double size = 0;
-            if (!hiddenLevelCorrection(hidden, level, moves, states, time, settings, correction, weights, size, allowed != nullptr, allowed ? &entry : nullptr)) {
-                hiddenProjectionFailed(hidden, level, time, true);
+            if (!derivedLevelCorrection(derived, level, moves, states, time, settings, correction, weights, size, allowed != nullptr, allowed ? &entry : nullptr)) {
+                derivedProjectionFailed(derived, level, time, true);
             }
             if (iteration == 0 && size <= threshold) break;
             for (std::size_t column = 0; column < moves.size(); ++column) states[moves[column]] += correction[column];
             levelMoved = true;
             if (size <= threshold) break;
-            if (iteration + 1 >= 20) hiddenProjectionFailed(hidden, level, time, false);
+            if (iteration + 1 >= 20) derivedProjectionFailed(derived, level, time, false);
         }
         if (levelMoved) moved = true;
     }
     return moved;
 }
 
-// The largest weighted violation of the hidden constraints at \`states\` (hiddenConstraintViolation).
-template <typename Hidden>
-double hiddenViolation(Hidden& hidden, const std::vector<double>& states, double time, const konjugate::integrators::InstantSettings& settings) {
+// The largest weighted violation of the derived conditions at \`states\` (derivedConditionViolation).
+template <typename Derived>
+double derivedViolation(Derived& derived, const std::vector<double>& states, double time, const konjugate::integrators::InstantSettings& settings) {
     double largest = 0;
     std::vector<double> correction, weights;
-    for (std::size_t level = 0; level < hidden.levelConstraints.size(); ++level) {
-        const auto moves = hiddenMovesAt(hidden, level, nullptr);
+    for (std::size_t level = 0; level < derived.levelConstraints.size(); ++level) {
+        const auto moves = derivedMovesAt(derived, level, nullptr);
         if (moves.empty()) continue;
         double size = 0;
-        if (!hiddenLevelCorrection(hidden, level, moves, states, time, settings, correction, weights, size, false)) return std::numeric_limits<double>::infinity();
+        if (!derivedLevelCorrection(derived, level, moves, states, time, settings, correction, weights, size, false)) return std::numeric_limits<double>::infinity();
         largest = std::max(largest, size);
     }
     return largest;
 }
 
-// A fresh start on the hidden constraints (startOntoHiddenConstraints): left as it is when it meets them, else the states marked starts near
+// A fresh start on the derived conditions (startOntoDerivedConditions): left as it is when it meets them, else the states marked starts near
 // (\`startsNear\`, by state; empty when none is) moved the least distance that does; refused (\`refusal\`) when they cannot be.
-template <typename Hidden>
-void hiddenStart(Hidden& hidden, std::vector<double>& states, double time, const konjugate::integrators::InstantSettings& settings,
+template <typename Derived>
+void derivedStart(Derived& derived, std::vector<double>& states, double time, const konjugate::integrators::InstantSettings& settings,
                  const std::vector<unsigned char>& startsNear, const char* refusal) {
     const double threshold = konjugate::integrators::instantThreshold(settings);
-    if (hiddenViolation(hidden, states, time, settings) <= threshold) return;
+    if (derivedViolation(derived, states, time, settings) <= threshold) return;
     const auto before = states;
     bool met = false;
     if (!startsNear.empty()) {
         try {
-            projectOntoHidden(hidden, states, time, settings, &startsNear);
-            met = hiddenViolation(hidden, states, time, settings) <= threshold;
-        } catch (const HiddenProjectionFailed&) {
+            projectOntoDerived(derived, states, time, settings, &startsNear);
+            met = derivedViolation(derived, states, time, settings) <= threshold;
+        } catch (const DerivedProjectionFailed&) {
             met = false;
         }
     }
@@ -1432,12 +1485,12 @@ void hiddenStart(Hidden& hidden, std::vector<double>& states, double time, const
 `;
 
 // i18n-ignore-start: Python of the exported program, its messages in the program's own English
-export const pythonHiddenProjection = `class HiddenProjectionFailed(RuntimeError):
-    """The Rate states could not be moved back onto a level of the hidden constraints (index reduction)."""
+export const pythonDerivedProjection = `class DerivedProjectionFailed(RuntimeError):
+    """The Rate states could not be moved back onto a level of the derived conditions (index reduction)."""
 
 
-class HiddenView:
-    """A reduced model's hidden constraints: the constraints at each level, the states each level moves, each constraint's states it is
+class DerivedView:
+    """A reduced model's derived conditions: the constraints at each level, the states each level moves, each constraint's states it is
     differentiated by, its value and its derivatives (the program's own functions), the levels' names for a failure."""
 
     def __init__(self, level_constraints, level_moves, by_state, level_names, state_count, value, derivative):
@@ -1450,9 +1503,9 @@ class HiddenView:
         self.derivative = derivative
 
 
-def hidden_level_correction(hidden, level, moves, states, time, settings, absolute_only, anchor=None):
+def derived_level_correction(derived, level, moves, states, time, settings, absolute_only, anchor=None):
     """One level's minimum-norm correction at \`states\` (levelCorrection): (correction, weights, size), or None when J W J^T is singular."""
-    constraints = hidden.level_constraints[level]
+    constraints = derived.level_constraints[level]
     rows = len(constraints)
     width = len(moves)
     column_of = {state: column for column, state in enumerate(moves)}
@@ -1464,12 +1517,12 @@ def hidden_level_correction(hidden, level, moves, states, time, settings, absolu
     jacobian = [0.0] * (rows * width)
     residual = [0.0] * rows
     for row, constraint in enumerate(constraints):
-        residual[row] = hidden.value(constraint, states, time)
-        for at, state in enumerate(hidden.by_state[constraint]):
+        residual[row] = derived.value(constraint, states, time)
+        for at, state in enumerate(derived.by_state[constraint]):
             column = column_of.get(state)
             if column is None:
                 continue
-            jacobian[row * width + column] = hidden.derivative(constraint, at, states, time)
+            jacobian[row * width + column] = derived.derivative(constraint, at, states, time)
     matrix = []
     for a in range(rows):
         for b in range(rows):
@@ -1504,30 +1557,30 @@ def hidden_level_correction(hidden, level, moves, states, time, settings, absolu
     return correction, weights, size
 
 
-def hidden_moves_at(hidden, level, allowed):
-    return [state for state in hidden.level_moves[level] if allowed is None or (state < len(allowed) and allowed[state])]
+def derived_moves_at(derived, level, allowed):
+    return [state for state in derived.level_moves[level] if allowed is None or (state < len(allowed) and allowed[state])]
 
 
-def hidden_projection_failed(hidden, level, time, singular):
+def derived_projection_failed(derived, level, time, singular):
     why = (": at this point the constraints do not decide which way to move them (a rod of zero length, or two that coincide)." if singular
            else ": moving them the least distance did not settle.")
-    raise HiddenProjectionFailed(f"At t = {time:f}, the states could not be moved back onto {hidden.level_names[level]}{why} Check the start values and the constraints' lengths.")
+    raise DerivedProjectionFailed(f"At t = {time:f}, the states could not be moved back onto {derived.level_names[level]}{why} Check the start values and the constraints' lengths.")
 
 
-def project_onto_hidden(hidden, states, time, settings, allowed=None):
-    """\`states\` projected onto every hidden constraint, level by level (projectOntoHiddenConstraints); whether anything moved."""
+def project_onto_derived(derived, states, time, settings, allowed=None):
+    """\`states\` projected onto every derived condition, level by level (projectOntoDerivedConditions); whether anything moved."""
     threshold = instant_threshold(settings)
     moved = False
-    for level in range(len(hidden.level_constraints)):
-        moves = hidden_moves_at(hidden, level, allowed)
+    for level in range(len(derived.level_constraints)):
+        moves = derived_moves_at(derived, level, allowed)
         if not moves:
             continue
         iteration = 0
         entry = [states[state] for state in moves] if allowed is not None else None
         while True:
-            found = hidden_level_correction(hidden, level, moves, states, time, settings, allowed is not None, entry)
+            found = derived_level_correction(derived, level, moves, states, time, settings, allowed is not None, entry)
             if found is None:
-                hidden_projection_failed(hidden, level, time, True)
+                derived_projection_failed(derived, level, time, True)
             correction, _weights, size = found
             if iteration == 0 and size <= threshold:
                 break
@@ -1537,37 +1590,37 @@ def project_onto_hidden(hidden, states, time, settings, allowed=None):
             if size <= threshold:
                 break
             if iteration + 1 >= 20:
-                hidden_projection_failed(hidden, level, time, False)
+                derived_projection_failed(derived, level, time, False)
             iteration += 1
     return moved
 
 
-def hidden_violation(hidden, states, time, settings):
-    """The largest weighted violation of the hidden constraints at \`states\` (hiddenConstraintViolation)."""
+def derived_violation(derived, states, time, settings):
+    """The largest weighted violation of the derived conditions at \`states\` (derivedConditionViolation)."""
     largest = 0.0
-    for level in range(len(hidden.level_constraints)):
-        moves = hidden_moves_at(hidden, level, None)
+    for level in range(len(derived.level_constraints)):
+        moves = derived_moves_at(derived, level, None)
         if not moves:
             continue
-        found = hidden_level_correction(hidden, level, moves, states, time, settings, False)
+        found = derived_level_correction(derived, level, moves, states, time, settings, False)
         if found is None:
             return math.inf
         largest = max(largest, found[2])
     return largest
 
 
-def hidden_start(hidden, states, time, settings, starts_near, refusal):
-    """A fresh start on the hidden constraints (startOntoHiddenConstraints): the states marked starts near moved, or the start refused."""
+def derived_start(derived, states, time, settings, starts_near, refusal):
+    """A fresh start on the derived conditions (startOntoDerivedConditions): the states marked starts near moved, or the start refused."""
     threshold = instant_threshold(settings)
-    if hidden_violation(hidden, states, time, settings) <= threshold:
+    if derived_violation(derived, states, time, settings) <= threshold:
         return
     before = list(states)
     met = False
     if starts_near:
         try:
-            project_onto_hidden(hidden, states, time, settings, starts_near)
-            met = hidden_violation(hidden, states, time, settings) <= threshold
-        except HiddenProjectionFailed:
+            project_onto_derived(derived, states, time, settings, starts_near)
+            met = derived_violation(derived, states, time, settings) <= threshold
+        except DerivedProjectionFailed:
             met = False
     if not met:
         states[:] = before
@@ -1583,12 +1636,12 @@ function joinedNames(names) {
 
 // What a reduced model's projection needs, worked out once: per level its constraints, the states it moves and its name (its equations',
 // the first three), each constraint's states it is differentiated by, which states start near, and the start's refusal.
-export function hiddenTables(model) {
+export function derivedTables(model) {
     const reduction = model.instant.reduction;
     const levelNames = reduction.levelConstraints.map((constraints) => {
         const labels = [];
         for (const index of constraints) {
-            const label = reduction.equationLabels[reduction.hidden[index].equation];
+            const label = reduction.equationLabels[reduction.derived[index].equation];
             if (!labels.includes(label)) labels.push(label);
         }
         return joinedNames(labels.slice(0, 3));
@@ -1610,9 +1663,9 @@ export function hiddenTables(model) {
     return { reduction, levelNames, startsNear: anyNear ? startsNear : [], refusal };
 }
 
-// A reduced model's hidden constraints in a C++ program's main (after the instant system's declarations), or as an FMU model's members
+// A reduced model's derived conditions in a C++ program's main (after the instant system's declarations), or as an FMU model's members
 // (`member`): the tables, each constraint's value and derivatives as functions of the states and the time, and
-//   instantProject(time, values)       the states projected onto the hidden constraints (whether any moved),
+//   instantProject(time, values)       the states projected onto the derived conditions (whether any moved),
 //   instantProjectStart(time, values)  a fresh start moved onto them through its states marked starts near, or refused.
 // An FMU's start projection run again (settle(), before the first step, after a host sets a value): every state marked starts near put back
 // at the file's start first, so the start moves from the file's values under the new parameters, as the engine's run with them would; the
@@ -1636,16 +1689,16 @@ export function cppFmuStartProjectionLines(model, { hostSet = new Set(), indent 
     ];
 }
 
-export function cppHiddenLines(model, { emit, member = false }) {
-    const { reduction, levelNames, startsNear, refusal } = hiddenTables(model);
+export function cppDerivedLines(model, { emit, member = false }) {
+    const { reduction, levelNames, startsNear, refusal } = derivedTables(model);
     const indent = '    ';
     const texts = instantSymbolTexts(reduction.info, 'cpp', 'values', 'time');
     const list = (rows) => `{ ${rows.map((row) => `{ ${row.join(', ')} }`).join(', ')} }`;
-    const valueCases = reduction.hidden.flatMap((hidden, index) => [`${indent}        case ${index}: return ${emit(hidden.value, texts)};`]);
-    const derivativeCases = reduction.hidden.flatMap((hidden, index) => [
+    const valueCases = reduction.derived.flatMap((derived, index) => [`${indent}        case ${index}: return ${emit(derived.value, texts)};`]);
+    const derivativeCases = reduction.derived.flatMap((derived, index) => [
         `${indent}        case ${index}:`,
         `${indent}            switch (at) {`,
-        ...hidden.byState.map(([, derivative], at) => `${indent}                case ${at}: return ${emit(derivative, texts)};`),
+        ...derived.byState.map(([, derivative], at) => `${indent}                case ${at}: return ${emit(derivative, texts)};`),
         `${indent}                default: return 0.0;`,
         `${indent}            }`
     ]);
@@ -1653,25 +1706,25 @@ export function cppHiddenLines(model, { emit, member = false }) {
         ? [`${indent}${type} ${name}(${args}) {`, ...body, `${indent}}`]
         : [`${indent}const auto ${name} = [&](${args}) -> ${type} {`, ...body, `${indent}};`]);
     const view = member ? [
-        `${indent}    auto value = [this](std::size_t constraint, const std::vector<double>& values, double time) { return hiddenValue(constraint, values, time); };`,
-        `${indent}    auto derivative = [this](std::size_t constraint, std::size_t at, const std::vector<double>& values, double time) { return hiddenDerivative(constraint, at, values, time); };`,
-        `${indent}    HiddenView<decltype(value), decltype(derivative)> hidden{hiddenLevelConstraints, hiddenLevelMoves, hiddenByState, hiddenLevelNames, ${model.globalStateCount}, value, derivative};`
+        `${indent}    auto value = [this](std::size_t constraint, const std::vector<double>& values, double time) { return derivedValue(constraint, values, time); };`,
+        `${indent}    auto derivative = [this](std::size_t constraint, std::size_t at, const std::vector<double>& values, double time) { return derivedDerivative(constraint, at, values, time); };`,
+        `${indent}    DerivedView<decltype(value), decltype(derivative)> derived{derivedLevelConstraints, derivedLevelMoves, derivedByState, derivedLevelNames, ${model.globalStateCount}, value, derivative};`
     ] : [];
     return [
         `${indent}// Index reduction: ${reduction.equationLabels.length} equation${reduction.equationLabels.length === 1 ? '' : 's'} differentiated until ${reduction.equationLabels.length === 1 ? 'it reaches' : 'they reach'} an unknown, the states projected onto the`,
-        `${indent}// ${reduction.hidden.length} hidden constraint${reduction.hidden.length === 1 ? '' : 's'} below, level by level, as the engine projects them.`,
-        `${indent}const std::vector<std::vector<std::size_t>> hiddenLevelConstraints = ${list(reduction.levelConstraints)};`,
-        `${indent}const std::vector<std::vector<std::size_t>> hiddenLevelMoves = ${list(reduction.levelMoves)};`,
-        `${indent}const std::vector<std::vector<std::size_t>> hiddenByState = ${list(reduction.hidden.map((hidden) => hidden.byState.map(([state]) => state)))};`,
-        `${indent}const char* const hiddenLevelNames[${levelNames.length}] = { ${levelNames.map(quoted).join(', ')} };`,
-        `${indent}const std::vector<unsigned char> hiddenStartsNear = { ${startsNear.join(', ')} };`,
-        ...fn('hiddenValue', 'double', 'std::size_t constraint, const std::vector<double>& values, double time', [
+        `${indent}// ${reduction.derived.length} derived condition${reduction.derived.length === 1 ? '' : 's'} below, level by level, as the engine projects them.`,
+        `${indent}const std::vector<std::vector<std::size_t>> derivedLevelConstraints = ${list(reduction.levelConstraints)};`,
+        `${indent}const std::vector<std::vector<std::size_t>> derivedLevelMoves = ${list(reduction.levelMoves)};`,
+        `${indent}const std::vector<std::vector<std::size_t>> derivedByState = ${list(reduction.derived.map((derived) => derived.byState.map(([state]) => state)))};`,
+        `${indent}const char* const derivedLevelNames[${levelNames.length}] = { ${levelNames.map(quoted).join(', ')} };`,
+        `${indent}const std::vector<unsigned char> derivedStartsNear = { ${startsNear.join(', ')} };`,
+        ...fn('derivedValue', 'double', 'std::size_t constraint, const std::vector<double>& values, double time', [
             `${indent}    switch (constraint) {`,
             ...valueCases,
             `${indent}        default: return 0.0;`,
             `${indent}    }`
         ]),
-        ...fn('hiddenDerivative', 'double', 'std::size_t constraint, std::size_t at, const std::vector<double>& values, double time', [
+        ...fn('derivedDerivative', 'double', 'std::size_t constraint, std::size_t at, const std::vector<double>& values, double time', [
             `${indent}    switch (constraint) {`,
             ...derivativeCases,
             `${indent}        default: return 0.0;`,
@@ -1680,56 +1733,56 @@ export function cppHiddenLines(model, { emit, member = false }) {
         ...(member ? [
             `${indent}bool instantProject(double time, std::vector<double>& values) {`,
             ...view,
-            `${indent}    return projectOntoHidden(hidden, values, time, instantSettings);`,
+            `${indent}    return projectOntoDerived(derived, values, time, instantSettings);`,
             `${indent}}`,
             `${indent}double instantViolation(double time, const std::vector<double>& values) {`,
             ...view,
-            `${indent}    return hiddenViolation(hidden, values, time, instantSettings);`,
+            `${indent}    return derivedViolation(derived, values, time, instantSettings);`,
             `${indent}}`,
             `${indent}void instantProjectStart(double time, std::vector<double>& values) {`,
             ...view,
-            `${indent}    hiddenStart(hidden, values, time, instantSettings, hiddenStartsNear, ${quoted(refusal)});`,
+            `${indent}    derivedStart(derived, values, time, instantSettings, derivedStartsNear, ${quoted(refusal)});`,
             `${indent}}`
         ] : [
-            `${indent}HiddenView<decltype(hiddenValue), decltype(hiddenDerivative)> hidden{hiddenLevelConstraints, hiddenLevelMoves, hiddenByState, hiddenLevelNames, ${model.globalStateCount}, hiddenValue, hiddenDerivative};`,
-            `${indent}const auto instantProject = [&](double time, std::vector<double>& values) { return projectOntoHidden(hidden, values, time, instantSettings); };`,
-            `${indent}const auto instantProjectStart = [&](double time, std::vector<double>& values) { hiddenStart(hidden, values, time, instantSettings, hiddenStartsNear, ${quoted(refusal)}); };`
+            `${indent}DerivedView<decltype(derivedValue), decltype(derivedDerivative)> derived{derivedLevelConstraints, derivedLevelMoves, derivedByState, derivedLevelNames, ${model.globalStateCount}, derivedValue, derivedDerivative};`,
+            `${indent}const auto instantProject = [&](double time, std::vector<double>& values) { return projectOntoDerived(derived, values, time, instantSettings); };`,
+            `${indent}const auto instantProjectStart = [&](double time, std::vector<double>& values) { derivedStart(derived, values, time, instantSettings, derivedStartsNear, ${quoted(refusal)}); };`
         ])
     ];
 }
 
 // The same in a Python program's run() (after the instant system's declarations): instant_project(time, values) and
 // instant_project_start(time, values).
-export function pythonHiddenLines(model, { emit }) {
-    const { reduction, levelNames, startsNear, refusal } = hiddenTables(model);
+export function pythonDerivedLines(model, { emit }) {
+    const { reduction, levelNames, startsNear, refusal } = derivedTables(model);
     const indent = '    ';
     const texts = instantSymbolTexts(reduction.info, 'python', 'values', 'time');
     const list = (rows) => `[${rows.map((row) => `[${row.join(', ')}]`).join(', ')}]`;
     // math raising where C++ gives an infinity or NaN: NaN, as C++ carries it into the projection's solve.
     const guarded = (expression, at) => [`${at}try:`, `${at}    return ${emit(expression, texts)}`, `${at}except (OverflowError, ValueError):`, `${at}    return math.nan`];
     return [
-        `${indent}# Index reduction: the states projected onto the ${reduction.hidden.length} hidden constraint${reduction.hidden.length === 1 ? '' : 's'} below, level by level, as the engine projects them.`,
-        `${indent}def hidden_value(constraint, values, time):`,
-        ...reduction.hidden.flatMap((hidden, index) => [`${indent}    ${index === 0 ? 'if' : 'elif'} constraint == ${index}:`, ...guarded(hidden.value, `${indent}        `)]),
+        `${indent}# Index reduction: the states projected onto the ${reduction.derived.length} derived condition${reduction.derived.length === 1 ? '' : 's'} below, level by level, as the engine projects them.`,
+        `${indent}def derived_value(constraint, values, time):`,
+        ...reduction.derived.flatMap((derived, index) => [`${indent}    ${index === 0 ? 'if' : 'elif'} constraint == ${index}:`, ...guarded(derived.value, `${indent}        `)]),
         `${indent}    return 0.0`,
         '',
-        `${indent}def hidden_derivative(constraint, at, values, time):`,
-        ...reduction.hidden.flatMap((hidden, index) => [
+        `${indent}def derived_derivative(constraint, at, values, time):`,
+        ...reduction.derived.flatMap((derived, index) => [
             `${indent}    ${index === 0 ? 'if' : 'elif'} constraint == ${index}:`,
-            ...(hidden.byState.length ? hidden.byState.flatMap(([, derivative], at) => [`${indent}        ${at === 0 ? 'if' : 'elif'} at == ${at}:`, ...guarded(derivative, `${indent}            `)]) : [`${indent}        pass`])
+            ...(derived.byState.length ? derived.byState.flatMap(([, derivative], at) => [`${indent}        ${at === 0 ? 'if' : 'elif'} at == ${at}:`, ...guarded(derivative, `${indent}            `)]) : [`${indent}        pass`])
         ]),
         `${indent}    return 0.0`,
         '',
-        `${indent}hidden = HiddenView(${list(reduction.levelConstraints)}, ${list(reduction.levelMoves)},`,
-        `${indent}                    ${list(reduction.hidden.map((hidden) => hidden.byState.map(([state]) => state)))},`,
-        `${indent}                    [${levelNames.map(quoted).join(', ')}], ${model.globalStateCount}, hidden_value, hidden_derivative)`,
-        `${indent}hidden_starts_near = [${startsNear.join(', ')}]`,
+        `${indent}derived = DerivedView(${list(reduction.levelConstraints)}, ${list(reduction.levelMoves)},`,
+        `${indent}                    ${list(reduction.derived.map((derived) => derived.byState.map(([state]) => state)))},`,
+        `${indent}                    [${levelNames.map(quoted).join(', ')}], ${model.globalStateCount}, derived_value, derived_derivative)`,
+        `${indent}derived_starts_near = [${startsNear.join(', ')}]`,
         '',
         `${indent}def instant_project(time, values):`,
-        `${indent}    return project_onto_hidden(hidden, values, time, instant_settings)`,
+        `${indent}    return project_onto_derived(derived, values, time, instant_settings)`,
         '',
         `${indent}def instant_project_start(time, values):`,
-        `${indent}    hidden_start(hidden, values, time, instant_settings, hidden_starts_near, ${quoted(refusal)})`,
+        `${indent}    derived_start(derived, values, time, instant_settings, derived_starts_near, ${quoted(refusal)})`,
         ''
     ];
 }

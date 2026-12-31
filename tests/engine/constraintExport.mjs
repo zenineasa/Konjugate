@@ -46,7 +46,7 @@
 //   6. Conditions on Rate states alone, reduced (fixtures/constraintExport/reducedAndRings.mjs; stage 7): the reduced pendulum under every
 //      method and the mass-matrix form, its speeds or its positions starting near, with a reset, pushed by a relationship array, and the
 //      examples cartesianPendulum.kjt and sliderCrank.kjt, the C++ to the bit, the Python as in 1 (the slider crank under Euler within 1e-8:
-//      its forces carry a thousand steps of multiply-adds the Python rounds twice); a start off the hidden constraints refused by both, as by
+//      its forces carry a thousand steps of multiply-adds the Python rounds twice); a start off the derived conditions refused by both, as by
 //      the engine. Co-Simulation FMUs (runFmu) to the bit at fixed steps, within 1e-9 under Adaptive and Stiff (BDF 1e-5), FMPy (FMI 2.0 and
 //      3.0) within 1e-9. Model Exchange FMUs valid by FMPy, the FMI 3.0 XSD and VDMCheck, added back under Runge–Kutta 4, Tsit5 and Rodas4
 //      within 1e-9 and on the rod within 1e-8, and on it under FMPy's CVODE within 1e-6. SSP: a reduced condition reaching across
@@ -952,7 +952,7 @@ try {
                 programs += 2;
             }
         }
-        // A start off the hidden constraints with nothing marked as starting near: the engine refuses it, and so does each program.
+        // A start off the derived conditions with nothing marked as starting near: the engine refuses it, and so does each program.
         const inconsistent = configured(() => reducedPendulum({ start: speeds }), 'dormandPrince54', 1, settings('dormandPrince54'));
         let refusal = '';
         await assert.rejects(engineRun(inconsistent), (error) => { refusal = error.message; return true; });
@@ -960,7 +960,7 @@ try {
             await assert.rejects(programRows(inconsistent, language), (error) => {
                 assert.match(error.message, /start/i, `The inconsistent start refused by the ${language} program: ${error.message}`);
                 return true;
-            }, `The ${language} program refuses a start off the hidden constraints as the engine does (${refusal}).`);
+            }, `The ${language} program refuses a start off the derived conditions as the engine does (${refusal}).`);
         }
         lines.push(`reduced conditions, C++ and Python: ${programs} runs (the reduced pendulum under every method and the mass-matrix form, starting near by its speeds and by its positions, beside a fixed pendulum and at the bottom, with a reset, pushed by a relationship array; cartesianPendulum.kjt and sliderCrank.kjt), the C++ ${appleSilicon ? 'to the bit' : 'within 1e-12'}, the Python within ${pythonWorst.explicit.toExponential(1)} (explicit) and ${pythonWorst.stiff.toExponential(1)} (stiff); an inconsistent start refused by both as by the engine`);
 

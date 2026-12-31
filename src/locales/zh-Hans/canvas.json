@@ -371,5 +371,7 @@
     "toolstrip.selectionActions": "所选内容操作",
     "toolstrip.statusText": "模型就绪",
     "toolstrip.transform": "变换",
-    "toolstrip.undoButtonLabel": "撤销"
+    "toolstrip.undoButtonLabel": "撤销",
+    "toolstrip.conditionsPanel.showSolved": "显示每个如何求解",
+    "toolstrip.conditionsPanel.showSolvedTitle": "展开每个通过对时间求导保持的条件，显示仿真保持成立的方程；再按一次则全部收起"
 }

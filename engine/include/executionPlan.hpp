@@ -983,10 +983,10 @@ struct ExecutionPlan {
     // condition's residual is kept on (a found state the matching gives it), the condition's name in words ("Coupler rod's length condition"),
     // so a message about that residual names the condition. Empty for every model without conditions.
     std::unordered_map<std::size_t, std::string> conditionLabels;
-    // Index reduction (engine/include/indexReduction.hpp, stage 7): the hidden constraints the Rate states are projected onto, when an
+    // Index reduction (engine/include/indexReduction.hpp, stage 7): the derived conditions the Rate states are projected onto, when an
     // equation reaching no unknown was differentiated until it did. Null for every model without one, which then runs as it did.
     std::shared_ptr<const IndexReduction> indexReduction;
-    // The Rate states marked starts near (initialValueFixed: false), as plan indexes: the start may move them onto the hidden constraints.
+    // The Rate states marked starts near (initialValueFixed: false), as plan indexes: the start may move them onto the derived conditions.
     std::vector<std::size_t> startsNear;
 };
 

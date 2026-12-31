@@ -7,8 +7,8 @@
 // inertial pipes) or a condition on positions alone (a pendulum's rod) -- cannot be solved at index 1. Pantelides' algorithm, specialised
 // to the semi-explicit form, differentiates it in time until it does: the total derivative dE/dt = sum over what it reads of dE/dx · x'
 // + dE/dt, built from differentiateExpression's partial derivatives and the Rate states' own equations (expression composition, no new
-// differentiation). The most-differentiated equation becomes the residual the instant system keeps at zero; every lower one is a hidden
-// constraint, onto which the Rate states are projected after each accepted step, after a jump, and at the start (differentiate and
+// differentiation). The most-differentiated equation becomes the residual the instant system keeps at zero; every lower one is a derived
+// condition, onto which the Rate states are projected after each accepted step, after a jump, and at the start (differentiate and
 // project; coordinate projection, weighted by the states' tolerances). An equation reaching an unknown, or any model whose equations
 // all do, never reaches this file, so every model that ran before runs exactly as it did.
 //
@@ -28,9 +28,9 @@
 
 namespace konjugate {
 
-// One hidden constraint: an equation differentiated `level` times (0 for the equation as written) that must stay zero, with its derivative
+// One derived condition: an equation differentiated `level` times (0 for the equation as written) that must stay zero, with its derivative
 // by every state and parameter it reads.
-struct HiddenConstraint {
+struct DerivedCondition {
     CompiledExpression value;
     std::vector<std::pair<std::size_t, CompiledExpression>> byState;      // plan state, derivative
     std::vector<std::pair<std::size_t, CompiledExpression>> byParameter;  // IndexReduction::parameters slot, derivative
@@ -41,11 +41,36 @@ struct HiddenConstraint {
     std::size_t equation = 0;  // IndexReduction::equationLabels
 };
 
+// Where a reduced equation comes from: a condition (its owner, "node" or "edge", and ids) or a balance ("state", its node's id).
+struct DerivedSource {
+    std::string ownerKind;
+    EntityId ownerId = 0;
+    EntityId conditionId = 0;
+};
+
+// The symbol a derived chain's `shown` levels write a Rate state's rate as: past every global symbol (a quarter of the index range,
+// on a 32-bit build too), plus the state.
+inline constexpr std::size_t derivedRateSymbol = std::size_t(1) << (sizeof(std::size_t) * 8 - 2);
+
+// A reduced equation as the person reads it (the card's "How it's solved", docs/proposals/algebraicConstraints.md, stage 7): nothing is
+// solved that the person cannot read. `levels` are exactly what the run keeps at zero, the equation as written first and the residual the
+// instant system solves last; `shown` the same levels with each Rate state's rate that is more than a single value or symbol written as
+// derivedRateSymbol + state (a pendulum's speed's rate, written as such, rather than the Bob's whole rate equation), `rates` those rates as composed
+// into `levels`. Substituting `rates` into `shown` gives `levels` operation for operation (keep checks it, and shows `levels` themselves
+// where it would not).
+struct DerivedChain {
+    DerivedSource source;
+    std::size_t state = 0;  // the plan state it is kept on: the found state it finds, or the balance's own
+    std::vector<CompiledExpression> levels;
+    std::vector<CompiledExpression> shown;
+    std::vector<std::pair<std::size_t, CompiledExpression>> rates;
+};
+
 struct IndexReduction {
     std::size_t stateCount = 0;
     std::vector<CompiledParameter> parameters;
-    std::vector<HiddenConstraint> hidden;
-    // Per level, the hidden constraints at it and the Rate states it moves: those it reads that no lower level reads (a pendulum's
+    std::vector<DerivedCondition> derived;
+    // Per level, the derived conditions at it and the Rate states it moves: those it reads that no lower level reads (a pendulum's
     // positions at level 0, its speeds at level 1), so a projection sets positions onto the rod and speeds along it, as an impact does.
     // A level reading only states lower levels read also holds, after its own, the lower constraints reaching what it moves (and what
     // those read, until none join), and moves every state they read: projected, it keeps them met.
@@ -58,6 +83,8 @@ struct IndexReduction {
     std::vector<std::size_t> equationDifferentiations;
     // The largest index reduced from (differentiations + 1).
     std::size_t index = 0;
+    // Per reduced equation, its levels as the person reads them.
+    std::vector<DerivedChain> chains;
 };
 
 // Throws CodedError constraintNotDifferentiable when a parameter a reduced equation reads changes over time while the run goes on: a run
@@ -93,8 +120,9 @@ public:
     // constraintIndexTooHigh naming it; otherwise such an equation, like one reaching an instant value directly, gives nothing.
     std::optional<std::vector<CompiledExpression>> differentiate(const CompiledExpression& equation, const std::string& label,
         std::optional<std::size_t> state = std::nullopt);
-    // Records a reduced equation's hidden levels (all but the last of `levels`), kept on plan state `state`.
-    void keep(const std::vector<CompiledExpression>& levels, const std::string& label, std::size_t state);
+    // Records a reduced equation's derived levels (all but the last of `levels`), kept on plan state `state`, and its chain as the person
+    // reads it, from `source`.
+    void keep(const std::vector<CompiledExpression>& levels, const std::string& label, std::size_t state, const DerivedSource& source);
     // A global expression as a residual part of plan node `home`, written into `outputStateId`: its own states read locally, others from
     // the whole vector, as a relationship's term reads its other end.
     ContributionTask homeTask(const CompiledExpression& expression, const ExecutionPlan& plan, std::size_t home, EntityId outputStateId,
@@ -122,6 +150,7 @@ private:
 
     std::size_t slotOf(const CompiledParameter& parameter);
     const Rate& rateOf(std::size_t state);
+    DerivedChain chainOf(const std::vector<CompiledExpression>& levels, std::size_t state, const DerivedSource& source);
 };
 
 // Reduces the plan's balances that reach no unknown (their parts replaced by the reduced residual, kept on the same state); called before
@@ -140,32 +169,36 @@ struct ProjectionLevel {
     std::size_t level = 0;
     std::vector<std::size_t> moves;          // plan states moved
     std::vector<double> weights;             // their weights squared
-    std::vector<std::size_t> constraints;    // IndexReduction::hidden
+    std::vector<std::size_t> constraints;    // IndexReduction::derived
     std::vector<double> entry;               // at the start, the moved states' values before the level moved them (empty otherwise)
 };
 
-// Projects `states` onto every hidden constraint, level by level, moving each level's states the least distance weighted by the instant
+// Projects `states` onto every derived condition, level by level, moving each level's states the least distance weighted by the instant
 // system's scale rule (InstantSettings): a level is left as it is when its correction is within the solve's threshold. `allowed` (by plan
 // state), when given, limits what may move (the start's states marked starts near): the start's projection is then the nearest point on the
 // constraints to where the level started (each correction taken from that point, not from the last iterate), so its sensitivity is that of
 // the minimum it converges to. `fixed` (by plan state), when given, keeps those states where they are (a twin's measured states). Returns
 // whether anything moved; `applied`, when given, receives each level that moved. Throws CodedError constraintProjectionFailed when a level
 // cannot be met.
-bool projectOntoHiddenConstraints(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
+bool projectOntoDerivedConditions(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
                                   const std::vector<ParameterSchedule>& activeSchedules, double time, const InstantSettings& settings,
                                   ProjectionStatistics* statistics, const std::vector<unsigned char>* allowed = nullptr,
                                   std::vector<ProjectionLevel>* applied = nullptr, const std::vector<unsigned char>* fixed = nullptr);
 
-// Each level's projection at `states` as projectOntoHiddenConstraints would set it up (moving only what `allowed` allows, weighed as at the
+// Each level's projection at `states` as projectOntoDerivedConditions would set it up (moving only what `allowed` allows, weighed as at the
 // start when `allowed` is given), whether or not it would move anything: the start's projection for the sensitivities, which follow how
 // the start would move with a parameter even where it meets the constraints already.
 std::vector<ProjectionLevel> projectionLevels(const ExecutionPlan& plan, const StateValues& states, const InstantSettings& settings,
                                               const std::vector<unsigned char>* allowed);
 
-// The largest weighted violation of the hidden constraints at `states` (each level's minimum-norm correction over every state it moves,
+// The largest weighted violation of the derived conditions at `states` (each level's minimum-norm correction over every state it moves,
 // over the scale), and the states that correction would move: how far a start is from meeting them.
-double hiddenConstraintViolation(const ExecutionPlan& plan, const StateValues& states, const EntityValues& liveParameterValues,
+double derivedConditionViolation(const ExecutionPlan& plan, const StateValues& states, const EntityValues& liveParameterValues,
                                  const std::vector<ParameterSchedule>& activeSchedules, double time, const InstantSettings& settings);
+
+// A derived chain's expression as MathJSON text, for the app to typeset: a state as "s<state id>", the time "t", a parameter "p<parameter id>",
+// a Rate state's rate (derivedRateSymbol) "r<state id>", a number as the shortest text that reads back as it.
+std::string derivedMathJson(const ExecutionPlan& plan, const IndexReduction& reduction, const CompiledExpression& expression);
 
 // A state's scale and the threshold under which a correction is not applied are the instant system's own (integrators::instantScale and
 // instantThreshold, konjugate/integrators/instantSolve.hpp).

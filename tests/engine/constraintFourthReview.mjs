@@ -55,7 +55,7 @@ const stateIds = (document) => document.nodes.flatMap((node) => node.states.map(
 const rowsOf = (result, document) => result.samples.map((sample) => [sample.time, ...stateIds(document).map((id) => valueAt(sample, id))]);
 
 // The exported program's rows at every output time: the C++ built with the engine's flags and every digit printed, the Python with repr.
-async function programRows(document, language) {
+export async function programRows(document, language) {
     built += 1;
     const base = join(work, `program${built}`);
     const targetTime = String(document.runConfigurations[0].targetTime);
@@ -77,7 +77,7 @@ async function programRows(document, language) {
 }
 
 // The largest gap between the engine's rows and `rows`, each column measured against its largest size, and whether every value is the same.
-function compareRows(engineRows, rows, floor = 1e-300) {
+export function compareRows(engineRows, rows, floor = 1e-300) {
     const sizes = engineRows[0].map((_, column) => Math.max(floor, ...engineRows.map((row) => Math.abs(row[column]))));
     let worst = 0;
     let same = true;
@@ -480,7 +480,7 @@ async function rampedSolvedLevel() {
     crankLength.mode = 'live';
     const crankRefused = await sessionAdvance(crank, configuration, (session) => session.run([parameterScheduleCommand(crankLength.id, { mode: 'ramp', startTime: 0, duration: 0.5, baseValue: 0.1, targetValue: 0.11 })]), 0.6);
     assert.match(crankRefused.error?.message ?? 'ran', /Crank's length condition .*follows a schedule/, `A ramp on the crank's length: ${crankRefused.error?.message ?? 'it ran'}`);
-    return `6. Slider Crank with its drive torque ramped from 1 to 3 N m runs (t = ${last.time}); a ramp on the connecting rod's or the crank's length, which a hidden level reads, is refused naming that rod.`;
+    return `6. Slider Crank with its drive torque ramped from 1 to 3 N m runs (t = ${last.time}); a ramp on the connecting rod's or the crank's length, which a derived level reads, is refused naming that rod.`;
 }
 
 // ---- 7. The start projection's gradient --------------------------------------------------------------------------------------------------
@@ -534,7 +534,7 @@ export function ellipsePendulum({ c = 1, d = 1 } = {}) {
     return document;
 }
 const meFixtures = join(import.meta.dirname, 'fixtures', 'modelExchange');
-async function pythonJob(script, job, interpreter = python) {
+export async function pythonJob(script, job, interpreter = python) {
     built += 1;
     const jobPath = join(work, `job${built}.json`);
     const outPath = join(work, `out${built}.json`);

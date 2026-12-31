@@ -2634,6 +2634,37 @@ ValidationResult validateModel(const ModelSource& source) {
             "until a value found at every instant keeps " + (labels.size() == 1 ? "it" : "them") + ", and the states are moved back onto " +
             (labels.size() == 1 ? "it" : "them") + " after every step.", "model", "");
         issue.arguments.text("equations", names).number("equationsCount", static_cast<double>(labels.size())).number("index", static_cast<double>(reduction.index));
+        // Every level of each, exactly as the run keeps it, for the card to show (nothing is solved that the person cannot read).
+        const auto idOf = [&](std::size_t state) { return std::to_string(compiledPlan->stateIds.at(state)); };
+        for (std::size_t equation = 0; equation < reduction.chains.size(); ++equation) {
+            const auto& chain = reduction.chains[equation];
+            DerivedChainView view;
+            view.label = reduction.equationLabels.at(equation);
+            view.ownerKind = chain.source.ownerKind;
+            view.ownerId = std::to_string(chain.source.ownerId);
+            view.conditionId = chain.source.conditionId ? std::to_string(chain.source.conditionId) : std::string();
+            view.stateId = idOf(chain.state);
+            std::set<std::size_t> moved;
+            for (std::size_t level = 0; level < chain.levels.size(); ++level) {
+                DerivedLevelView written;
+                written.mathJson = derivedMathJson(*compiledPlan, reduction, chain.levels[level]);
+                written.shownMathJson = derivedMathJson(*compiledPlan, reduction, chain.shown.at(level));
+                // The states the level's correction moves: those its own derived condition reads among the ones the level moves.
+                for (const auto& derived : reduction.derived) {
+                    if (derived.equation != equation || derived.level != level) continue;
+                    const auto& moves = reduction.levelMoves.at(level);
+                    for (const auto& [state, derivative] : derived.byState) {
+                        if (std::find(moves.begin(), moves.end(), state) == moves.end()) continue;
+                        written.moves.push_back(idOf(state));
+                        moved.insert(state);
+                    }
+                }
+                view.levels.push_back(std::move(written));
+            }
+            for (const auto& [state, rate] : chain.rates) view.rates.emplace_back(idOf(state), derivedMathJson(*compiledPlan, reduction, rate));
+            for (const auto state : compiledPlan->startsNear) if (moved.count(state)) view.startsNear.push_back(idOf(state));
+            issue.derivedChains.push_back(std::move(view));
+        }
     }
     if (compiledPlan) {
         for (auto& [message, arguments] : largeConstraintBlocks(*compiledPlan, 300)) add(result, "constraintBlockLarge", "note", message, "model", "").arguments = std::move(arguments);

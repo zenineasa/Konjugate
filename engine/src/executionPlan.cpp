@@ -3005,7 +3005,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             compiledNode.stateIndexes.push_back(plan.initialStates.size());
             plan.stateIndexes[stateId] = plan.initialStates.size();
             plan.initialStates.push_back(stateItem.second.get<double>("initialValue", 0));
-            // initialValueFixed: false (stage 7, written only when false): a Rate state the start may move onto the hidden constraints.
+            // initialValueFixed: false (stage 7, written only when false): a Rate state the start may move onto the derived conditions.
             if (const auto fixed = stateItem.second.get_optional<std::string>("initialValueFixed"); fixed && *fixed == "false") {
                 plan.startsNear.push_back(plan.initialStates.size() - 1);
             }

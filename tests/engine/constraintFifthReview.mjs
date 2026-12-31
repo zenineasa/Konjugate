@@ -227,8 +227,8 @@ async function parameterFlipMassMatrix() {
 }
 
 // ---- 4. A level whose states every lower level moves already ---------------------------------------------------------------------------
-// Rate states x, y, w and found states u, m: x' = y, y' = u, w' = m, with x = sin t (index 3: x - sin t and y - cos t hidden, u = -sin t
-// kept) and y - w = 0 (index 2: y - w hidden, u - m = 0 kept). Level 0 holds x - sin t and y - w and moves x, y, w; level 1 holds y - cos t
+// Rate states x, y, w and found states u, m: x' = y, y' = u, w' = m, with x = sin t (index 3: x - sin t and y - cos t derived, u = -sin t
+// kept) and y - w = 0 (index 2: y - w derived, u - m = 0 kept). Level 0 holds x - sin t and y - w and moves x, y, w; level 1 holds y - cos t
 // alone, reading only y, which level 0 reads already. Moved on its own, y goes onto cos t and y - w, met at level 0, is broken. Projected with
 // the lower level held (y and w moved together along y - w = 0), both are met: from (0, 1.5, 1.5), y and w starting near, the start (0, 1, 1);
 // after a kick y += 0.1 once a clock k (k' = 1) passes 0.025, back on both. (The review's model, x = 1 and w' = 2u with u the only found state, has two conditions for

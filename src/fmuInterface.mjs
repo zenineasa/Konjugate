@@ -9,10 +9,14 @@
 import { rootPorts } from './components.mjs';
 import { joinList, t } from './i18n.mjs';
 import { modelRelationships } from './modelRelationships.mjs';
+import { nodeConditionParameters } from './conditions.mjs';
 
 const everyParameter = (document) => [
     ...(document.edges ?? []).flatMap((edge) => (edge.parameters ?? []).map((parameter) => ({ parameter, owner: edge.name }))),
-    ...(document.nodes ?? []).flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).map((parameter) => ({ parameter, owner: node.name }))))
+    ...(document.nodes ?? []).flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? []).map((parameter) => ({ parameter, owner: node.name })))),
+    // A node's conditions' parameters are the node's (docs/proposals/algebraicConstraints.md, Conditions and found states), a derived
+    // condition's too: the model as written is what a host sets.
+    ...(document.nodes ?? []).flatMap((node) => nodeConditionParameters(node).map((parameter) => ({ parameter, owner: node.name })))
 ];
 
 // `{ inputs, outputs, parameters, bothWays, problems, baked }`, or null when the project declares no ports. Inputs and outputs are

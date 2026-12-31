@@ -470,7 +470,7 @@ void planConditions(ExecutionPlan& plan, const std::vector<PendingCondition>& co
         const auto& homeNode = plan.nodes[nodeOfState[home]];
         auto task = build(condition, homeNode, idOfState[home]);
         if (const auto levels = reduced.find(equations[index].index); levels != reduced.end()) {
-            reducer->keep(levels->second, conditionLabel(condition), home);
+            reducer->keep(levels->second, conditionLabel(condition), home, DerivedSource{condition.relationship ? "edge" : "node", condition.ownerId, condition.id});
             task = reducer->homeTask(levels->second.back(), plan, nodeOfState[home], idOfState[home], condition.id);
         }
         auto& tasks = plan.residualTasks[homeNode.nodeId];

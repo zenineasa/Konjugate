@@ -34,6 +34,7 @@
  },
  "source": {
   "konjugateVersion": "3.1.3",
+  "currentVersion": "3.1.4",
   "gitCommit": "b22d1856",
   "fullCommit": "b22d18563f1379970469fd55da3b5f766297a18c",
   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/b22d18563f1379970469fd55da3b5f766297a18c"

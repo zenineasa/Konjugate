@@ -238,7 +238,10 @@ export class FittedVersionDialog {
         const runs = Number($('#fittedVersionRuns').value) || 0;
         const left = Math.max(0, runs - session.samples.length);
         const atOnce = this.atOnce();
-        $('#fittedVersionEstimate').textContent = t('cards.fitted.dialog.estimate', { run: seconds(session.secondsPerRun), runs: left, total: seconds(estimatedSeconds(session.secondsPerRun, left, atOnce)), atOnce });
+        // Every run asked for has been made: said so, rather than "0 more at 8 at once".
+        $('#fittedVersionEstimate').textContent = left === 0 && session.samples.length
+            ? t('cards.fitted.dialog.estimateDone', { run: seconds(session.secondsPerRun), runs: session.samples.length })
+            : t('cards.fitted.dialog.estimate', { run: seconds(session.secondsPerRun), runs: left, total: seconds(estimatedSeconds(session.secondsPerRun, left, atOnce)), atOnce });
     }
 
     // How many runs go at once: the field's, else one per core.

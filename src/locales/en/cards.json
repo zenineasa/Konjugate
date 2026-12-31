@@ -1330,6 +1330,7 @@
     "cards.fitted.dialog.trial": "Time a run",
     "cards.fitted.dialog.timing": "Timing a run…",
     "cards.fitted.dialog.estimate": "A run takes {run}; {runs} more at {atOnce} at once: about {total}.",
+    "cards.fitted.dialog.estimateDone": "A run takes {run}; {runs, plural, one {the run asked for is done} other {all # runs asked for are done}}.",
     "cards.fitted.dialog.seconds": "{seconds} s",
     "cards.fitted.dialog.minutes": "{minutes} min",
     "cards.fitted.dialog.hours": "{hours} h",

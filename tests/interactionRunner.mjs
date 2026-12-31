@@ -15419,6 +15419,8 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#fittedVersionStart').click()`);
         await waitFor(window, `!document.querySelector('#fittedVersionResults').hidden && document.querySelectorAll('#fittedVersionCandidates tr').length > 0`, 'The runs were not fitted.', 180000);
         assert.equal(await evaluate(window, `document.querySelector('#fittedVersionProgress').value`), 12);
+        // Every run asked for made: the estimate says so, not "0 more".
+        assert.match(await evaluate(window, `document.querySelector('#fittedVersionEstimate').textContent`), trPattern('cards.fitted.dialog.estimateDone', { run: ANY, runs: 12 }));
         const chosen = await evaluate(window, `(() => { const row = document.querySelector('#fittedVersionCandidates tr.chosen'); return { tags: row.querySelector('.fittedVersionTags').textContent, coefficients: row.children[2].textContent }; })()`);
         assert.ok(chosen.tags.includes(tr('cards.fitted.dialog.preselected')), 'The chosen candidate is the preselected one.');
         assert.equal(chosen.coefficients, '2', 'The straight line, with two coefficients, is preselected.');

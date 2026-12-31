@@ -608,6 +608,7 @@
     "cards.fitted.dialog.trial": "Button: runs the part twice at the middle of the ranges (the first builds the program) to estimate how long the runs will take.",
     "cards.fitted.dialog.timing": "Shown beside Time a run while it goes.",
     "cards.fitted.dialog.estimate": "Beside Time a run once it is done. {run} and {total} are durations (cards.fitted.dialog.seconds/minutes/hours), {runs} the runs still to make, {atOnce} how many run at the same time.",
+    "cards.fitted.dialog.estimateDone": "In place of cards.fitted.dialog.estimate once every run asked for has been made. {run} is a duration (cards.fitted.dialog.seconds/minutes/hours), {runs} the runs made.",
     "cards.fitted.dialog.seconds": "A duration in seconds in the estimate.",
     "cards.fitted.dialog.minutes": "A duration in minutes in the estimate.",
     "cards.fitted.dialog.hours": "A duration in hours in the estimate.",

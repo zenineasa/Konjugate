@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {
-    checkReadmes, englishSections, languageLine, readmePath, readmeState, rewriteLinks, rootDirectory, tourPaths, translatedReadme, translatedSections
+    checkReadmes, englishSections, languageLine, readmePath, readmeState, rewriteLinks, rootDirectory, speedSection, stampReadmeVersion, tourPaths, translatedReadme,
+    translatedSections
 } from '../scripts/readmeTranslations.mjs';
 
 const read = (path) => readFile(join(rootDirectory, path), 'utf8');
@@ -142,3 +143,34 @@ test('a translation behind the English says so in one line, linking to it, and s
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test('a version bump whose timings stand names the new version in the speed table, in every language, keeping each translation as current as it was', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'konjugate-readme-'));
+    try {
+        const { languages } = JSON.parse(await read('src/locales/languages.json'));
+        const codes = languages.filter(({ code }) => code !== 'en').map(({ code }) => code);
+        const paths = ['ReadMe.md', 'readme', 'src/locales/languages.json', ...codes.map((code) => `src/locales/${code}/app.json`)];
+        for (const path of paths) await cp(join(rootDirectory, path), join(root, path), { recursive: true });
+        // French already behind the English in that section: it stays behind.
+        const frData = join(root, 'readme/translations/fr.json');
+        const fr = JSON.parse(await readFile(frData, 'utf8'));
+        await writeFile(frData, JSON.stringify({ ...fr, drafted: { ...fr.drafted, [speedSection]: 'stale' } }, null, 4));
+        const changed = await stampReadmeVersion('9.9.9', root);
+        assert.ok(changed.includes('ReadMe.md') && changed.includes('readme/ReadMe.de.md'), JSON.stringify(changed));
+        for (const path of ['ReadMe.md', ...codes.map((code) => `readme/translations/${code}.md`)]) {
+            const footnote = (await readFile(join(root, path), 'utf8')).split('\n').find((line) => line.startsWith('<sub>') && /\bKonjugate \d+\.\d+\.\d+/.test(line));
+            assert.match(footnote, /\bKonjugate 9\.9\.9\b/, path);
+        }
+        const state = await readmeState(root);
+        assert.deepEqual(state.translations.filter((translation) => translation.behind.includes(speedSection)).map((translation) => translation.code), ['fr']);
+        assert.deepEqual((await checkReadmes(root)).problems, []);
+        // Done twice, nothing more changes.
+        assert.deepEqual(await stampReadmeVersion('9.9.9', root), []);
+        // A footnote naming no version is left alone.
+        await writeFile(join(root, 'ReadMe.md'), (await readFile(join(root, 'ReadMe.md'), 'utf8')).replace('Konjugate 9.9.9', 'Konjugate'));
+        assert.equal(await stampReadmeVersion('9.9.10', root), null);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+

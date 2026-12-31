@@ -188,6 +188,50 @@ export async function checkReadmes(root = rootDirectory) {
     return { state, problems, files };
 }
 
+// The section with the speed table, and the version its footnote names ("Konjugate 3.1.4", in every language) on its <sub> line.
+export const speedSection = 'accuracy-and-speed';
+const footnoteVersion = /(?<=^<sub>.*\bKonjugate )\d+\.\d+\.\d+\b/m;
+
+// The footnote's version made `version` in ReadMe.md and every translation, then the files written (scripts/bumpVersion.mjs, when the
+// timings stand for the new version). A translation whose section was up to date stays so (only the number changed); one already
+// behind stays behind. Returns the files changed, or null when the English footnote names no version.
+export async function stampReadmeVersion(version, root = rootDirectory) {
+    const before = await readmeState(root);
+    const englishSection = before.sections.find((section) => section.id === speedSection);
+    if (!englishSection || !footnoteVersion.test(englishSection.text)) return null;
+    const changed = [];
+    const restamp = async (path, sectionText) => {
+        const text = await readFile(join(root, path), 'utf8');
+        const stamped = sectionText.replace(footnoteVersion, version);
+        if (stamped === sectionText || !text.includes(sectionText)) return;
+        await writeFile(join(root, path), text.replace(sectionText, stamped));
+        changed.push(path);
+    };
+    await restamp('ReadMe.md', englishSection.text);
+    const current = new Set(before.translations.filter((translation) => !translation.behind.includes(speedSection)).map((translation) => translation.code));
+    for (const translation of before.translations) {
+        const section = translation.byId.get(speedSection);
+        if (section) await restamp(`readme/translations/${translation.code}.md`, section.text);
+    }
+    const after = await readmeState(root);
+    const englishNow = after.sections.find((section) => section.id === speedSection).text;
+    for (const translation of after.translations.filter((entry) => current.has(entry.code))) {
+        const dataPath = join(root, 'readme/translations', `${translation.code}.json`);
+        const drafted = { ...translation.drafted, [speedSection]: fingerprint(englishNow) };
+        if (drafted[speedSection] === translation.drafted[speedSection]) continue;
+        await writeFile(dataPath, `${JSON.stringify({ ...translation.data, drafted }, null, 4)}\n`);
+        changed.push(`readme/translations/${translation.code}.json`);
+    }
+    const { files } = await checkReadmes(root);
+    for (const [path, text] of files) {
+        const existing = await readFile(join(root, path), 'utf8').catch(() => null);
+        if (existing === text) continue;
+        await writeFile(join(root, path), text);
+        if (!changed.includes(path)) changed.push(path);
+    }
+    return changed;
+}
+
 async function main() {
     const argv = process.argv.slice(2);
     const draftedAt = argv.indexOf('--drafted');

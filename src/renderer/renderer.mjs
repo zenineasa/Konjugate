@@ -13176,6 +13176,8 @@ async function exportFmu(fmiVersion = '2.0', { modelExchange = false } = {}) {
                     });
                 }
             } catch { original = null; }
+            // How the original ran goes with it: the new window runs the FMU so (a Model Exchange FMU is integrated by the run's method).
+            if (original) original.runSettings = activeResult ? runSettingsOf(activeResult) : keptComparison?.runSettings ?? null;
             releaseComparisonHandle(lastExportedFmu?.original);
             lastExportedFmu = { path: outcome.path, original };
             showExportFmuNotice(outcome, original);
@@ -13252,6 +13254,7 @@ async function closeResultPlayback({ confirm = true } = {}) {
                 samples: structuredClone(activeResult.samples)
             };
         }
+        if (keptComparison) keptComparison.runSettings = runSettingsOf(activeResult);
         keptComparisonJustNow = keptComparison !== null;
     }
     const showedKept = keptComparison !== null && keptComparisonJustNow;
@@ -13734,7 +13737,32 @@ async function tryExportedFmuHere() {
     return node;
 }
 
-// A window opened by Try it as a node: the FMU placed, and its run to be compared with the original.
+// How a result was run, for the FMU made from it to be run the same way (Try it as a node): its length, steps and method.
+function runSettingsOf(result) {
+    if (!result || !(Number(result.globalTimeStep) > 0)) return null;
+    const integration = result.integration ?? {};
+    return {
+        targetTime: result.targetTime, globalTimeStep: result.globalTimeStep, outputInterval: result.outputInterval,
+        method: integration.method ?? 'nodeByNode', stepsPerGlobalStep: integration.stepsPerGlobalStep ?? 1,
+        tolerance: integration.tolerance ?? null, jacobian: integration.jacobian ?? null
+    };
+}
+// The new project's run configuration set to run as the original did, so Compare with original compares the FMU, not two methods.
+function applyOriginalRunSettings(settings) {
+    const saved = activeRunConfiguration();
+    if (!saved || !settings || !(Number(settings.globalTimeStep) > 0)) return false;
+    const lengths = {
+        targetTime: Number(settings.targetTime) > 0 ? settings.targetTime : saved.targetTime,
+        globalTimeStep: settings.globalTimeStep,
+        outputInterval: Number(settings.outputInterval) > 0 ? settings.outputInterval : saved.outputInterval
+    };
+    const method = integrationMethod(settings.method) ? settings.method : 'nodeByNode';
+    applyRunConfiguration(withIntegrationMethod({ ...saved, ...lengths }, method, settings.stepsPerGlobalStep ?? 1,
+        settings.tolerance ?? undefined, settings.jacobian ?? undefined));
+    return true;
+}
+
+// A window opened by Try it as a node: the FMU placed, run as the original was, and its run to be compared with the original.
 async function startTryFmu({ path, original }) {
     const node = await addFmuToModel({ path });
     if (originalComparison?.comparisonId && originalComparison.comparisonId !== original?.comparisonId) {
@@ -13743,7 +13771,10 @@ async function startTryFmu({ path, original }) {
     originalComparison = node && original ? { ...original, nodeId: node.userData.id } : null;
     if (!originalComparison && original?.comparisonId) releaseComparisonHandle(original);
     if (!node) return;
-    $('#statusText').textContent = originalComparison
+    const settings = originalComparison && applyOriginalRunSettings(original.runSettings) ? original.runSettings : null;
+    $('#statusText').textContent = settings
+        ? t('notices.exportFmu.addedCompareSettings', { node: node.userData.definition.title, method: methodName(integrationMethod(settings.method) ? settings.method : 'nodeByNode'), step: settings.globalTimeStep })
+        : originalComparison
         ? t('notices.exportFmu.addedCompare', { node: node.userData.definition.title })
         : t('notices.exportFmu.added', { node: node.userData.definition.title });
 }

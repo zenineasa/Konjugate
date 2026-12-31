@@ -1198,6 +1198,7 @@
     "nodeProgram.connection.transformHint": "0d2ca53e798e326da3b45fc8332b54eb",
     "nodeProgram.connection.transformUnits": "c35dd3f7a2c71b08929eff071afca7d9",
     "nodeProgram.error.choosePlugin": "576bba51e46ee1f61a0b6749320c32f6",
+    "notices.exportFmu.addedCompareSettings": "e681ec240c72487f02746eda8374d529",
     "notices.exportFmu.everyPlatform": "721c3c4fa77f1f80204b7e83b7cea3b8",
     "notices.exportSsp.compare": "cb272f2c549781d181c9f8596c2ec413",
     "notices.exportSsp.compareGone": "1124c8421c4c7cc822759a9a772812c9",

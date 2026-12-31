@@ -257,6 +257,7 @@
     "main.window.results": "{project} — 結果",
     "notices.exportFmu.added": "{node} を追加しました",
     "notices.exportFmu.addedCompare": "{node} を追加しました。シミュレーションして元のモデルと比較できます",
+    "notices.exportFmu.addedCompareSettings": "{node} を元のモデルと同じ設定 ({method}、タイムステップ {step} s) で追加しました。シミュレーションして元のモデルと比較できます",
     "notices.exportFmu.compared": "そこでのシミュレーションは、このモデルのシミュレーション（{count, plural, other {データ点 # 個}}）と出力ごとに比較されます。",
     "notices.exportFmu.everyPlatform": "{platforms} 向けのバイナリが入っています。",
     "notices.exportFmu.exportFmuNotice": "FMU をエクスポートしました",

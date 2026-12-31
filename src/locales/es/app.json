@@ -257,6 +257,7 @@
     "main.window.results": "{project} — Resultados",
     "notices.exportFmu.added": "Se añadió {node}",
     "notices.exportFmu.addedCompare": "Se añadió {node}: ejecútelo para compararlo con el original",
+    "notices.exportFmu.addedCompareSettings": "Se añadió {node}, configurado para ejecutarse como el original ({method}, paso de tiempo {step} s): ejecútelo para compararlo con el original",
     "notices.exportFmu.compared": "Allí su simulación se compara con la de este modelo ({count, plural, one {# punto} many {# puntos} other {# puntos}}), salida por salida.",
     "notices.exportFmu.everyPlatform": "Incluye un binario para {platforms}.",
     "notices.exportFmu.exportFmuNotice": "FMU exportada",

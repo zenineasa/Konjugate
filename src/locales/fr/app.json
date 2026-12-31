@@ -257,6 +257,7 @@
     "main.window.results": "{project} — Résultats",
     "notices.exportFmu.added": "{node} ajouté",
     "notices.exportFmu.addedCompare": "{node} ajouté : exécutez-le pour le comparer à l’original",
+    "notices.exportFmu.addedCompareSettings": "{node} ajouté, réglé pour s’exécuter comme l’original ({method}, pas de temps {step} s) : exécutez-le pour le comparer à l’original",
     "notices.exportFmu.compared": "Sa simulation y est comparée à celle de ce modèle ({count, plural, one {# point} many {# points} other {# points}}), sortie par sortie.",
     "notices.exportFmu.everyPlatform": "Elle contient un binaire pour {platforms}.",
     "notices.exportFmu.exportFmuNotice": "FMU exportée",

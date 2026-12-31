@@ -257,6 +257,7 @@
     "main.window.results": "{project} — Resultados",
     "notices.exportFmu.added": "{node} adicionado",
     "notices.exportFmu.addedCompare": "{node} adicionado: execute-o para comparar com o original",
+    "notices.exportFmu.addedCompareSettings": "{node} adicionado, configurado para executar como o original ({method}, passo de tempo {step} s): execute-o para comparar com o original",
     "notices.exportFmu.compared": "A simulação dela ali é comparada com a simulação deste modelo ({count, plural, one {# ponto} many {# de pontos} other {# pontos}}), saída por saída.",
     "notices.exportFmu.everyPlatform": "Ela traz um binário para {platforms}.",
     "notices.exportFmu.exportFmuNotice": "FMU exportada",

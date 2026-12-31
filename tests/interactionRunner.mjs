@@ -20293,6 +20293,7 @@ class Heater(Node):
             });
             await openRunDialog(window);
             await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '10'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+            const originalStep = Number(await evaluate(window, `document.querySelector('#runGlobalTimeStep').value`));
             await evaluate(window, `document.querySelector('#startRun').click()`);
             await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The example did not run.', 120000);
             const original = await evaluate(window, `window.__debugSteering.result().samples.length`);
@@ -20333,10 +20334,14 @@ class Heater(Node):
             await evaluate(window, `document.querySelector('#exportFmuTry').click()`);
             tried = await driver.waitForNewHandle(before, {}, 20000);
             await waitFor(tried, `window.__debugProject?.serialize().nodes[0]?.implementation?.kind === 'fmi'`, 'The FMU was not placed in the new window.', 30000);
-            assert.equal(await evaluate(tried, `document.querySelector('#statusText').textContent`), tr('notices.exportFmu.addedCompare', { node: 'springMassDamper' }));
+            // Set to run as the original did (its method, length and step), and saying so: a Model Exchange FMU is integrated by the run's method.
+            assert.equal(await evaluate(tried, `document.querySelector('#statusText').textContent`),
+                tr('notices.exportFmu.addedCompareSettings', { node: 'springMassDamper', method: tr('codeExport.method.nodeByNode'), step: originalStep }));
             assert.equal(path.endsWith('springMassDamper.fmu'), true);
-            // Run as the FMU suggests (to 10 s in steps of 0.1 s).
             await openRunDialog(tried);
+            assert.deepEqual(await evaluate(tried, `({ method: document.querySelector('#runMethod').value, until: Number(document.querySelector('#runTargetTime').value), step: Number(document.querySelector('#runGlobalTimeStep').value) })`),
+                { method: 'nodeByNode', until: 10, step: originalStep }, 'The new window does not run as the original did.');
+            // Run as the FMU suggests (to 10 s in steps of 0.1 s).
             await waitFor(tried, `!document.querySelector('#runFmuSuggestion').hidden`, 'The FMU\'s run was not suggested.', 10000);
             assert.equal(await evaluate(tried, `document.querySelector('#runFmuSuggestionText').textContent`), tr('run.fmu.suggests', { which: 'both', fmu: 'springMassDamper', stop: 10, step: 0.1 }));
             await evaluate(tried, `document.querySelector('#runFmuSuggestionUse').click()`);

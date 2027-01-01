@@ -244,4 +244,4 @@ npm run dev     # build the engine, start the app
 
 Konjugate 采用 [Mozilla Public License 2.0](LICENSE) 许可。`examples/` 中附带的示例项目及其指南以 [Zero-Clause BSD license](examples/LICENSE) 发布，因此你可以出于任何目的使用、修改和分享它们。
 
-Copyright © 2026 Zenin Easa Panthakkalakath
+Copyright © 2026-2027 Zenin Easa Panthakkalakath

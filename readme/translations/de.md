@@ -244,4 +244,4 @@ Fragen, Ideen und Modelle sind in der [WhatsApp-Community](https://chat.whatsapp
 
 Konjugate steht unter der [Mozilla Public License 2.0](LICENSE). Die mitgelieferten Beispielprojekte in `examples/` und ihre Anleitungen stehen unter der [Zero-Clause BSD license](examples/LICENSE), sodass Sie sie für jeden Zweck verwenden, ändern und weitergeben dürfen.
 
-Copyright © 2026 Zenin Easa Panthakkalakath
+Copyright © 2026-2027 Zenin Easa Panthakkalakath

@@ -237,4 +237,4 @@ Las preguntas, ideas y modelos son bienvenidos en la [comunidad de WhatsApp](htt
 
 Konjugate se distribuye bajo la [Mozilla Public License 2.0](../LICENSE). Los proyectos de ejemplo incluidos en `examples/` y sus guías se publican bajo la [Zero-Clause BSD license](../examples/LICENSE), así que puede usarlos, cambiarlos y compartirlos con cualquier fin.
 
-Copyright © 2026 Zenin Easa Panthakkalakath
+Copyright © 2026-2027 Zenin Easa Panthakkalakath

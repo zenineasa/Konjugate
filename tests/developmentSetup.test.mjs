@@ -1,4 +1,4 @@
-// Copyright © 2026 Zenin Easa Panthakkalakath
+// Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 import assert from 'node:assert/strict';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -15,7 +15,10 @@ const rootDirectory = join(import.meta.dirname, '..');
 test('development dependencies and bootstrap use the same pinned vcpkg baseline', async () => {
     const manifest = JSON.parse(await readFile(join(rootDirectory, 'vcpkg.json'), 'utf8'));
     assert.equal(manifest['builtin-baseline'], vcpkgCommit);
-    assert.deepEqual(manifest.dependencies.toSorted(), ['boost-property-tree', 'eigen3', 'metis', 'nlopt', 'openssl', 'protobuf', 'zlib']);
+    const names = manifest.dependencies.map((dependency) => (typeof dependency === 'string' ? dependency : dependency.name));
+    assert.deepEqual(names.toSorted(), ['boost-property-tree', 'eigen3', 'metis', 'nlopt', 'openssl', 'protobuf', 'zlib', 'zstd']);
+    // zstd unpacks the toolchain archives (engine/src/toolchains.cpp); the web edition installs no toolchains.
+    assert.deepEqual(manifest.dependencies.find((dependency) => dependency.name === 'zstd'), { name: 'zstd', platform: '!emscripten' });
 });
 
 // A configure preset's cache variables with those it inherits.

@@ -237,4 +237,4 @@ Konjugate が研究の一部であれば、引用をお願いします。[CITATI
 
 Konjugate は [Mozilla Public License 2.0](../LICENSE) でライセンスされています。`examples/` に同梱の例題プロジェクトとそのガイドは [Zero-Clause BSD license](../examples/LICENSE) で公開しているので、どんな目的でも使い、変え、共有できます。
 
-Copyright © 2026 Zenin Easa Panthakkalakath
+Copyright © 2026-2027 Zenin Easa Panthakkalakath

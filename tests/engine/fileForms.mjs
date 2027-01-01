@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -325,14 +325,21 @@ try {
     await writeFile(tamperedUnencPath, tamperedUnenc);
     assert.equal((await runCli(['validate', tamperedUnencPath, '--report', join(directory, 'tamp-f3.bin')])).code, 3);
 
-    // Unknown app-only requirement still refused when running chunked model.
+    // Running a chunked model: a requirement the engine meets while preparing the document (rootPortSignals, applied by the engine
+    // itself since docs/proposals/engineCommandLine.md, stage 2) runs; a requirement no version of it knows is still refused.
     const appReqModel = structuredClone(model);
     appReqModel.requires = ['rootPortSignals'];
     const appReqPath = join(directory, 'app-req-f3.kjt');
     await writeFile(appReqPath, await encodeProjectFile(appReqModel, { formLimits: form3Limits }));
     const appReqRun = await runCli(['run', appReqPath, '--configuration', configPath, '--output', join(directory, 'app-req-out.bin')]);
-    assert.equal(appReqRun.code, 5);
-    assert.match(appReqRun.stderr, /rootPortSignals/);
+    assert.equal(appReqRun.code, 0, appReqRun.stderr);
+    const unknownReqModel = structuredClone(model);
+    unknownReqModel.requires = ['futureModelRequirement'];
+    const unknownReqPath = join(directory, 'unknown-req-f3.kjt');
+    await writeFile(unknownReqPath, await encodeProjectFile(unknownReqModel, { formLimits: form3Limits }));
+    const unknownReqRun = await runCli(['run', unknownReqPath, '--configuration', configPath, '--output', join(directory, 'unknown-req-out.bin')]);
+    assert.equal(unknownReqRun.code, 5);
+    assert.match(unknownReqRun.stderr, /futureModelRequirement/);
 
     console.log('Engine file-forms contract checks passed.');
 } finally {

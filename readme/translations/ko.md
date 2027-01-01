@@ -244,4 +244,4 @@ Konjugate가 연구의 일부라면 인용해 주세요. [CITATION.cff](CITATION
 
 Konjugate는 [Mozilla Public License 2.0](LICENSE)으로 배포됩니다. `examples/`에 포함된 예제 프로젝트와 그 가이드는 [Zero-Clause BSD license](examples/LICENSE)로 공개되므로 어떤 목적으로든 사용하고, 바꾸고, 공유할 수 있습니다.
 
-Copyright © 2026 Zenin Easa Panthakkalakath
+Copyright © 2026-2027 Zenin Easa Panthakkalakath

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Algebraic states (docs/proposals/algebraicConstraints.md, stage 2): a state with kind "algebraic" is never integrated; it is found at
 // every instant so that the sum of its parts is zero, by Newton in the instant system (engine/src/instantSystem.cpp), wherever the model's
@@ -780,7 +780,11 @@ const exp = (value) => value.toExponential(1);
             const engine = await resolveEnginePath(options);
             const directory = await mkdtemp(join(tmpdir(), 'konjugate-peak-'));
             const wrapper = join(directory, 'engine.sh');
-            await writeFile(wrapper, `#!/bin/sh\nexec ${timeTool} ${platformFlag} -o "${directory}/time-$$.txt" "${engine}" "$@"\n`);
+            // On macOS, MallocSpaceEfficient has malloc give freed pages back as it frees them, so the peak is the memory in use rather than
+            // what malloc kept after a free, which moves with the order of allocations alone: the same check measured 753 MB or 883 MB after a
+            // change to how the engine reads a project's text (4d539496) and 745 MB or 726 MB with it set. The run and the check both.
+            const environment = process.platform === 'darwin' ? 'export MallocSpaceEfficient=1\n' : '';
+            await writeFile(wrapper, `#!/bin/sh\n${environment}exec ${timeTool} ${platformFlag} -o "${directory}/time-$$.txt" "${engine}" "$@"\n`);
             await chmod(wrapper, 0o755);
             // The largest peak among the engine processes since the last call, in MB.
             const peak = async () => {

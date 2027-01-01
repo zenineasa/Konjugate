@@ -1,22 +1,19 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Test signals for in ports (docs/proposals/rootPorts.md, stage 6), checked against the real engine: a document that carries one says
-// rootPortSignals in its `requires`, which an engine that does not apply signals itself (every 2.0.x engine; this one too, since the host
-// applies them) refuses by name, so a Konjugate from before never runs it differently; and with the host's transform applied, the
-// setpoint follows its step schedule, the measurement holds its constant, and the controller integrates gain × (setpoint −
-// measurement) from those values, step by step.
+// rootPortSignals in its `requires`, and since docs/proposals/engineCommandLine.md, stage 2, the engine applies the signals itself, as it
+// prepares the document (engine/src/documentPreparation.cpp). Given the document as saved it gives the same result, bit for bit, as the app's own transform applied first; and in that result the setpoint follows its step schedule, the measurement holds
+// its constant, and the controller integrates gain × (setpoint − measurement) from those values, step by step.
 //
 //   node tests/engine/rootPortSignals.mjs [engine executable]
 
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyRootPortSignals, rootPortRequires, setRootPortSignal } from '../../src/components.mjs';
 import { executionProjectDocument } from '../../src/subsystems.mjs';
 import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
-import { encodeProjectFile } from '../../src/projectFile.mjs';
-import { spawn } from 'node:child_process';
 import { runRealEngine } from './fixtures/fmuFidelityFixture.mjs';
 import { portsDocument, portsStateIds } from './fixtures/fmuPortsFixture.mjs';
 
@@ -28,25 +25,7 @@ try {
     document.requires = rootPortRequires(document.requires, document.component);
     assert.deepEqual(document.requires, ['rootPortSignals']);
 
-    // As a Konjugate from before would give it to its engine: flattened, the signals not applied, the requirement still there. The
-    // engine refuses it as it compiles the run, naming what it does not know.
-    const olderPath = join(directory, 'older.kjt');
-    const configurationPath = join(directory, 'older.json');
-    await writeFile(olderPath, await encodeProjectFile(JSON.stringify(stripEdgeGroups(executionProjectDocument(document)))));
-    await writeFile(configurationPath, JSON.stringify({ name: 'older', targetTime: 1, globalTimeStep: 0.1, outputInterval: 0.1 }));
-    const refused = await new Promise((resolve, reject) => {
-        const child = spawn(executable, ['run', olderPath, '--configuration', configurationPath, '--output', join(directory, 'older.bin')], { stdio: ['ignore', 'pipe', 'pipe'] });
-        let diagnostics = '';
-        child.stdout.on('data', (chunk) => { diagnostics += chunk; });
-        child.stderr.on('data', (chunk) => { diagnostics += chunk; });
-        child.once('error', reject);
-        child.once('exit', (code) => resolve({ code, diagnostics }));
-    });
-    assert.notEqual(refused.code, 0, 'An engine that does not apply port signals must refuse the document.');
-    assert.match(refused.diagnostics, /requires "rootPortSignals", which this version of Konjugate does not know/, `The refusal must name the requirement: ${refused.diagnostics.slice(0, 400)}`);
-    console.log('✓ An engine that does not apply port signals refuses a document carrying one, naming rootPortSignals.');
-
-    // As this Konjugate runs it: the host's transform applied, the requirement taken off.
+    // As the app prepared it before the engine did: the transform applied, the requirement taken off.
     const result = await runRealEngine(executable, directory, stripEdgeGroups(executionProjectDocument(applyRootPortSignals(document))), 'signals');
     const value = (sample, stateId) => sample.states.find((state) => state.stateId === stateId).value;
     const gain = portsDocument.sharedParameters[0].value;
@@ -64,7 +43,14 @@ try {
         }
         previous = sample;
     }
-    console.log(`✓ Run on its own, the setpoint follows its step and the measurement its constant at ${result.samples.length} samples, and the controller integrates them.`);
+    console.log(`✓ With the signals applied, the setpoint follows its step and the measurement its constant at ${result.samples.length} samples, and the controller integrates them.`);
+
+    // As saved: the signals in the root component, not applied, and rootPortSignals still required. The engine applies the signals
+    // itself and gives the same samples, bit for bit.
+    const samplesOf = (run) => run.samples.map((sample) => [sample.time, ...sample.states.map((state) => [state.stateId, state.value])]);
+    const own = await runRealEngine(executable, directory, document, 'saved');
+    assert.deepEqual(samplesOf(own), samplesOf(result), 'The engine applies the signals of the saved document as the app did.');
+    console.log('✓ Given the document as saved, the engine applies the signals itself and gives the same samples, bit for bit.');
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

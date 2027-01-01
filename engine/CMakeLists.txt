@@ -125,7 +125,7 @@ endif()
 
 
 # Every dependency documented here (boost-property-tree, eigen3, nlopt, openssl, protobuf, zlib,
-# and their transitive deps) is a core, always-present dependency, not a METIS-conditional one --
+# zstd off the web, and their transitive deps) is a core, always-present dependency, not a METIS-conditional one --
 # this used to be gated behind KONJUGATE_HAS_METIS back when METIS was the only documented
 # dependency, which silently dropped ThirdPartyNotices.md entirely from a --no-metis build.
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/thirdPartyLicenses")

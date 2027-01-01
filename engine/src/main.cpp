@@ -1,7 +1,8 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #include "causalInference.hpp"
 #include "causalInferenceReport.hpp"
+#include "commandLine.hpp"
 #include "cppToolchain.hpp"
 #include "fmiImport.hpp"
 #include "modelValidator.hpp"
@@ -540,8 +541,14 @@ int main(int argc, char** argv) {
             konjugate::exitImmediately(1);
         }
     }
+    // The command line as a person or a script uses it (docs/engineCli.md; docs/proposals/engineCommandLine.md, stage 1): `run` without
+    // --output, writing a CSV or the project with its result, and `validate` printing its report as JSON or writing it to a .json file.
+    // The low-level forms below stay as the app's live runs and validations use them.
+    if (konjugate::isPortableCommand(argc, argv)) konjugate::runPortableCommand(argc, argv);
     if (argc < 3) {
-        std::cerr << "Usage: konjugateEngine capabilities | <inspect|validate|run> <project.kjt> [--report report.json] [--configuration run.json --output result.bin --control-stream protobuf]\n"
+        std::cerr << "Usage: konjugateEngine run <project.kjt> [--configuration <name|id|file.json>] [--target-time <seconds>] [--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]\n"
+                      "       konjugateEngine validate <project.kjt> [--report <file.json>]\n"
+                      "       konjugateEngine capabilities | <inspect|validate|run> <project.kjt> [--report report.bin] [--configuration run.json --output result.bin --control-stream protobuf]\n"
                       "       konjugateEngine session <project.kjt> --configuration session.json   (protobuf commands on stdin, events on stdout)\n"
                       "       konjugateEngine convert <result> --output <result>   (a result written as it grew, as a project keeps it)\n"
                       "       konjugateEngine infer <series.csv> --report report.json [--skeleton-threshold X] [--coefficient-threshold X] [--validation-fraction X] [--lags 1] [--ridge-penalties 0.01,0.1,1.0,10.0] [--degrees 1,3]\n"

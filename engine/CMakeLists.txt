@@ -1,4 +1,4 @@
-# Copyright © 2026 Zenin Easa Panthakkalakath
+# Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -159,7 +159,9 @@ add_library(konjugateCore STATIC
     src/indexReduction.cpp
     src/causalInference.cpp
     src/causalInferenceReport.cpp
+    src/commandLine.cpp
     src/finiteDifferenceGradient.cpp
+    src/jsonText.cpp
     src/modelValidator.cpp
     src/relationshipArrays.cpp
     src/nloptBackend.cpp
@@ -188,6 +190,15 @@ add_library(konjugateCore STATIC
 target_include_directories(konjugateCore PUBLIC include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(konjugateCore PUBLIC ZLIB::ZLIB OpenSSL::Crypto protobuf::libprotobuf Threads::Threads Eigen3::Eigen NLopt::nlopt ${CMAKE_DL_LIBS})
 target_compile_definitions(konjugateCore PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS})
+# The Konjugate release the engine belongs to, which a project its command line writes names as saved with (src/commandLine.cpp): the
+# app's version in package.json, read again whenever that file changes.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../package.json" KONJUGATE_PACKAGE_JSON)
+string(JSON KONJUGATE_RELEASE_VERSION ERROR_VARIABLE KONJUGATE_PACKAGE_JSON_ERROR GET "${KONJUGATE_PACKAGE_JSON}" version)
+if(KONJUGATE_PACKAGE_JSON_ERROR)
+    set(KONJUGATE_RELEASE_VERSION "")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../package.json")
+set_source_files_properties(src/commandLine.cpp PROPERTIES COMPILE_DEFINITIONS "KONJUGATE_VERSION=\"${KONJUGATE_RELEASE_VERSION}\"")
 # METIS is linked only by the targets that use partitionPlan.cpp (here and executionPlanTests, parameterFittingTests), not every test.
 if(KONJUGATE_HAS_METIS)
     target_include_directories(konjugateCore PRIVATE ${METIS_INCLUDE_DIR})

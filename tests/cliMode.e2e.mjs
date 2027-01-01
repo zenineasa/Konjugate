@@ -1,7 +1,9 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
-// The command line (konjugate --cli, src/main.mjs's runCliMode), run as a person or a script runs it: the app itself, started
-// with --cli, its exit code and what it prints. It needs the native engine built (npm run build:engine), so it is not part of
+// The command line (konjugate --cli), run as a person or a script runs it: the app itself, started with --cli, its exit code and what it
+// prints. `run` and `validate` are the engine's own commands, which the app hands to it (src/cliLauncher.mjs), falling back to its own
+// path (src/main.mjs's runCliMode) for a project it still prepares itself (docs/proposals/engineCommandLine.md, stage 1); the tests below
+// hold both paths to the same bytes. KONJUGATE_CLI_PREPARE_IN_APP=1 makes the app take every project itself, as it did before. It needs the native engine built (npm run build:engine), so it is not part of
 // `npm test`: `npm run test:cli` runs it, and so do `npm run test:all` and `npm run coverage` (through `coverage:js`). Each
 // run has a profile folder of its own, so nothing here reads or writes the person's own.
 //
@@ -12,10 +14,11 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { after, before, test } from 'node:test';
 import electronPath from 'electron';
-import { decodeResultFile } from '../src/engineProtocol.mjs';
+import { decodeResultColumns, decodeResultFile } from '../src/engineProtocol.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
 import { conductionGroup } from './fixtures/relationshipArrayModels.mjs';
 
@@ -30,11 +33,13 @@ let folder;
 before(async () => { folder = await mkdtemp(join(tmpdir(), 'konjugate-cli-')); });
 after(async () => { await rm(folder, { recursive: true, force: true }); });
 
-function konjugate(args, { password, timeout = 60000 } = {}) {
+function konjugate(args, { password, timeout = 60000, inApp = false } = {}) {
     const environment = { ...process.env, KONJUGATE_INTERACTION_USER_DATA: join(folder, 'profile') };
     delete environment.ELECTRON_RUN_AS_NODE;
     delete environment.KONJUGATE_PASSWORD;
+    delete environment.KONJUGATE_CLI_PREPARE_IN_APP;
     if (password !== undefined) environment.KONJUGATE_PASSWORD = password;
+    if (inApp) environment.KONJUGATE_CLI_PREPARE_IN_APP = '1';
     return new Promise((resolve, reject) => {
         const child = spawn(...app(args), { cwd: root, env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
         let stdout = '';
@@ -59,7 +64,7 @@ async function projectFrom(name, change, options = {}) {
 test('with nothing to do, it says how it is used, and exits 2', async () => {
     const { code, stderr } = await konjugate([]);
     assert.equal(code, 2);
-    assert.match(stderr, /Usage: konjugate --cli run <project\.kjt> --target-time <seconds>/);
+    assert.match(stderr, /Usage: konjugate --cli run <project\.kjt> \[--target-time <seconds>\]/);
     assert.equal((await konjugate(['simulate', example])).code, 2, 'An unknown command is refused the same way.');
 });
 
@@ -160,6 +165,114 @@ test('run accepts --record-array-parts before or after the project path without 
     assert.equal(after.code, 0, after.stderr);
     const decodedAfter = decodeResultFile((await decodeProjectBundle(await readFile(outAfter))).result);
     assert.equal(decodedAfter.parts.length, 25);
+});
+
+// The engine's run and the app's own give the same files (docs/proposals/engineCommandLine.md, stage 1): the CSV byte for byte, and the
+// project written with its result the same but for the second it was saved at, its result the same samples to the bit. A project the
+// engine hands back (subsystems here) goes the app's way both times. The engine on its own writes the same CSV as the app's --cli.
+test('run gives the same CSV and project through the engine as through the app\'s own path, byte for byte', { timeout: 600000 }, async () => {
+    const { resolveEnginePath } = await import('../src/enginePath.mjs');
+    const engine = await resolveEnginePath({ applicationPath: root, resourcesPath: '', packaged: false });
+    const configured = await projectFrom('parity-configured.kjt', (document) => {
+        document.runConfigurations = [{ id: 9001, name: 'Coarse', globalTimeStep: 0.1, outputInterval: 0.5 }];
+        document.activeRunConfigurationId = 9001;
+    });
+    const nested = await projectFrom('parity-subsystem.kjt', (document) => {
+        document.subsystems = [{ id: 9100, name: 'Bodies' }];
+        document.nodes.forEach((node) => { node.subsystemId = 9100; });
+    });
+    const cases = [
+        [example, ['--target-time', '2']],
+        [configured, ['--target-time', '3', '--configuration', 'Coarse']],
+        [join(root, 'examples', 'bouncingBall.kjt'), ['--target-time', '1']],
+        [join(root, 'examples', 'andrewsSqueezer.kjt'), ['--target-time', '0.01']],
+        [join(root, 'examples', 'pidController', 'HeatedRoom.kjt'), ['--target-time', '600']],
+        [nested, ['--target-time', '2']]
+    ];
+    const withoutSaveTimes = (content) => content.replace(/"(firstSavedAt|lastSavedAt)": "[^"]*"/g, '"$1": ""');
+    for (const [index, [project, options]] of cases.entries()) {
+        const paths = ['engine', 'app'].map((way) => ({ csv: join(folder, `parity${index}-${way}.csv`), kjt: join(folder, `parity${index}-${way}.kjt`) }));
+        for (const [way, { csv, kjt }] of [['engine', paths[0]], ['app', paths[1]]]) {
+            const { code, stderr } = await konjugate(['run', project, ...options, '--output-csv', csv, '--output-kjt', kjt], { inApp: way === 'app', timeout: 300000 });
+            assert.equal(code, 0, `${project} (${way}): ${stderr}`);
+        }
+        const [engineCsv, appCsv] = await Promise.all(paths.map(({ csv }) => readFile(csv)));
+        assert.ok(engineCsv.equals(appCsv), `${project}: the CSVs differ.`);
+        const [engineProject, appProject] = await Promise.all(paths.map(async ({ kjt }) => decodeProjectBundle(await readFile(kjt))));
+        assert.equal(withoutSaveTimes(engineProject.content), withoutSaveTimes(appProject.content), `${project}: the projects written differ.`);
+        const [engineResult, appResult] = [engineProject, appProject].map((written) => decodeResultColumns(written.result));
+        assert.deepEqual(engineResult.stateIds, appResult.stateIds);
+        assert.ok(Buffer.from(engineResult.times.buffer).equals(Buffer.from(appResult.times.buffer)), `${project}: the results' times differ.`);
+        assert.ok(Buffer.from(engineResult.values.buffer).equals(Buffer.from(appResult.values.buffer)), `${project}: the results' values differ.`);
+        if (engine && project !== nested) {
+            const alone = join(folder, `parity${index}-alone.csv`);
+            const code = await new Promise((resolve, reject) => {
+                const child = spawn(engine, ['run', project, ...options, '--output-csv', alone], { stdio: 'ignore' });
+                child.once('error', reject);
+                child.once('exit', resolve);
+            });
+            assert.equal(code, 0);
+            assert.ok((await readFile(alone)).equals(engineCsv), `${project}: the engine on its own writes another CSV.`);
+        }
+    }
+});
+
+test('validate prints the same report through the engine as through the app\'s own path', async () => {
+    const broken = await projectFrom('parity-broken.kjt', (document) => {
+        document.edges[0].equation = String.raw`\mathrm{noSuchState}`;
+        delete document.edges[0].equationModel;
+    });
+    for (const [project, status] of [[example, 0], [broken, 2]]) {
+        const [engine, app] = [await konjugate(['validate', project]), await konjugate(['validate', project], { inApp: true })];
+        assert.equal(engine.code, status, engine.stderr);
+        assert.equal(app.code, status, app.stderr);
+        assert.equal(engine.stdout, app.stdout, `${project}: the reports differ.`);
+    }
+    const reportPath = join(folder, 'validation.json');
+    assert.equal((await konjugate(['validate', broken, '--report', reportPath])).code, 2);
+    assert.equal(`${JSON.stringify(JSON.parse(await readFile(reportPath, 'utf8')), null, 2)}\n`, (await konjugate(['validate', broken])).stdout, 'A --report holds the report printed.');
+});
+
+test('the engine\'s refusals keep --cli\'s exit codes, with their codes on standard error and in a --report', async () => {
+    const usage = await konjugate(['run', example, '--target-time', '1', '--output-cvs', 'x.csv']);
+    assert.equal(usage.code, 2);
+    assert.match(usage.stderr, /^INVALID_USAGE: run does not take --output-cvs\./m);
+    const broken = await projectFrom('refused-broken.kjt', (document) => {
+        document.edges[0].equation = String.raw`\mathrm{noSuchState}`;
+        delete document.edges[0].equationModel;
+    });
+    const invalid = await konjugate(['run', broken, '--target-time', '1']);
+    assert.equal(invalid.code, 1, 'A model that cannot run is a failure of the run, as it was.');
+    assert.match(invalid.stderr, /^MODEL_INVALID: /m);
+    for (const inApp of [false, true]) {
+        const reportPath = join(folder, `refused-${inApp}.json`);
+        const missing = await konjugate(['run', join(folder, 'nothing.kjt'), '--target-time', '1', '--report', reportPath], { inApp });
+        assert.equal(missing.code, 1);
+        assert.match(missing.stderr, /^INPUT_NOT_FOUND: Could not read or decode "/m);
+        const report = JSON.parse(await readFile(reportPath, 'utf8'));
+        assert.deepEqual([report.ok, report.code, report.values], [false, 'INPUT_NOT_FOUND', { path: join(folder, 'nothing.kjt') }]);
+    }
+});
+
+// The start-up of `--cli validate`, the engine's path against the app's own (docs/proposals/engineCommandLine.md: 0.9 s warm before,
+// almost all of it loading the app). Reported, not asserted: a busy computer's timing says nothing about the code.
+test('the start-up of --cli validate, measured', async (t) => {
+    const time = async (inApp) => {
+        const started = performance.now();
+        const { code } = await konjugate(['validate', example], { inApp });
+        assert.equal(code, 0);
+        return (performance.now() - started) / 1000;
+    };
+    await time(false);
+    await time(true);
+    const engine = [];
+    const app = [];
+    for (let round = 0; round < 3; round += 1) {
+        engine.push(await time(false));
+        app.push(await time(true));
+    }
+    const text = (times) => times.map((seconds) => `${seconds.toFixed(2)} s`).join(', ');
+    t.diagnostic(`--cli validate ${relative(root, example)}: through the engine ${text(engine)}; through the app's own path ${text(app)}.`);
 });
 
 // A project that keeps its FMU (container version 2, docs/engineCli.md): the app's command line checks the attachment's SHA-256 as it

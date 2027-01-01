@@ -6,16 +6,18 @@ tags: [cli, engine, headless, reference]
 status: stable
 ---
 
-<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- Copyright © 2026-2027 Zenin Easa Panthakkalakath -->
 
 # Engine CLI contract
 
 The installed command will be `konjugate`; the development binary is `konjugateEngine`.
 
 ```text
+konjugate run model.kjt [--configuration <name|id|file.json>] [--target-time <seconds>] [--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]
+konjugate validate model.kjt [--report <file.json>]
 konjugate capabilities [--protobuf]
-konjugate inspect model.kjt --report report.json
-konjugate validate model.kjt --report validation.json
+konjugate inspect model.kjt --report report.bin
+konjugate validate model.kjt --report validation.bin
 konjugate run model.kjt --configuration runConfiguration.json --output simulationResult.bin
 konjugate infer series.csv --report inference.json [--skeleton-threshold X] [--coefficient-threshold X] [--validation-fraction X] [--lags 1,2,3] [--ridge-penalties 0.01,0.1,1.0,10.0] [--degrees 1,3] [--include-interaction-terms true]
 konjugate fit model.kjt measured.csv --report report.json [--backend automatic] [--max-iterations 200] [--gradient exact|differences|check] [--configuration runConfiguration.json]
@@ -23,7 +25,7 @@ konjugate fitTable samples.csv --configuration fit.json --report report.json
 konjugate session model.kjt --configuration session.json
 ```
 
-Reports are written atomically. Machine consumers should always provide `--report`; concise human output may be added later. Every message the engine writes is English; a validation issue, a stability finding and, on the event stream, a run's failure (`runFailure`, sent before `ENGINE_FAILURE: message` on stderr) also carry the values their sentence holds, for the app to say them in the person's language ([Engine messages](proposals/i18n.md#engine-messages)).
+The first two lines are the command line as a person or a script uses it ([below](#running-and-validating-a-project-run-and-validate)); the others are the engine's lower-level contract, which the app uses. Reports are written atomically. Machine consumers should always provide `--report`. Every message the engine writes is English; a validation issue, a stability finding and, on the event stream, a run's failure (`runFailure`, sent before `ENGINE_FAILURE: message` on stderr) also carry the values their sentence holds, for the app to say them in the person's language ([Engine messages](proposals/i18n.md#engine-messages)).
 
 The engine binary reads a project in container version 1 across all three model forms (indented form 1, compact form 2, and unencrypted or encrypted chunked form 3 parsed and compiled one chunk at a time, as well as the app's uncompressed single-document or `modelChunks` temporary input). A project that keeps files of its own, an imported FMU's archive above all ([FMU import](proposals/fmuImportWorkflow.md), stage 8), is container version 2, which the binary refuses with `UNSUPPORTED_VERSION`; the binary also knows nothing of FMUs, whose nodes the app turns into programs the engine runs (`src/fmiResolver.mjs`) before a document reaches it. Run such a project with the app's `--cli` (below), which reads the attachments, installs the FMUs and resolves them as the app does when it opens the project.
 
@@ -85,16 +87,56 @@ A run configuration's `providers` object controls how programmable (C++/Python) 
 
 By default the engine uses deterministic snapshot-coupled, node-local explicit Euler subcycling; under `rungeKutta4` it steps the whole model at once, stage by stage, with every backend evaluating each stage from one immutable vector of stage values, so serial, thread-pool and partitioned runs give the same bits. A result of a whole-model run records `integration` in its metadata (`method`, `stepsPerGlobalStep`, the `steppedNodeIds` stepped on their own and the `heldTerms` held; under `dormandPrince54` and `tsit5` also its `tolerance`, the `steps` it took, the `rejectedSteps`, its `evaluations` of the model, its `smallestStep` and `largestStep`, and `stiffnessDetectedAt` when its stiffness test fired, which also adds the stability finding `adaptiveStepsLimitedByStiffness`; under `rodas4` and `rodas5p` its `tolerance`, `steps`, `rejectedSteps`, `evaluations`, `smallestStep` and `largestStep` as well, and its linear algebra: how the Jacobian was worked out (`jacobian`: `analytic`, the default, `finiteDifference` or `check`, as the run configuration's `jacobian` says, refused by name when unknown or given to a method that works out no Jacobian), how many of its columns exactly from the equations' derivatives (`exactColumns`), the `jacobians` it worked out, the `jacobianColours` each took an evaluation per for its other columns, under `check` a `jacobianCheck` (the Jacobians `checks`ed against finite differences and the `largestDifference`, each entry scaled as the error control weighs the states and relative to the largest so scaled, with its `time`, `rowStateId` and `columnStateId`), its `factorisations`, the `linearSystemSize`, whether it was solved `sparse`, and `denseFallbacks` when the sparse LU could not pivot on its diagonal; under `bdf` the same, with its `newtonIterations`, the `highestOrder` it reached and the `restarts` of its history at order 1), and, for a model with switching conditions (comparisons inside a `Which` condition of a Rate equation), `switchingConditions`, the `events` located (instants) and an `eventList` of the first thousand (`time`, `sourceId`, `stateId`), each switch located and stepped to under every whole-model method; under Euler, node by node, such a result says instead which conditions it did not locate (`unlocatedConditions`, top level), and a run whose switches chatter adds the stability finding `eventsChattering`. Its checkpoints' `solver_kind` is `rungeKutta4`, `dormandPrince54`, `tsit5`, `rodas4`, `rodas5p` or `bdf` rather than `explicitEuler`, and with switching conditions their `solver_state` (record version 2) also keeps every condition's latch; a `dormandPrince54` or `tsit5` checkpoint's `solver_state` keeps the step the controller proposes next and its previous error, a `rodas4` or `rodas5p` one also the last accepted step, and a `bdf` one its table of differences, order and step and every state as it left them (with switching conditions, record version 2 of its own, the latches after them), so a run continued from it, passed back as `startCheckpoint` with its `solver` (`kind`, and `state` as base64), takes the uninterrupted run's steps to the bit. A document whose `requires` names a feature this engine does not know is refused by name by every command. The low-level `run` command writes an internal binary result segment for its Electron caller; it is not a user-facing project format. The segment contains engine and run metadata, global step count, each node's substep count and effective timestep, final state values, packed sampled states, complete checkpoints and execution diagnostics. Each node's compute time in those diagnostics is measured node by node on the thread-pool and partitioned backends. On the serial backend, where the nodes run one after another, each global step (node by node) or stage (whole model) is timed once and its time shared among the nodes, by each one's estimated operations a substep times its substeps or by the contributions it evaluated (timing every node cost from a quarter to over half of a run of small nodes), so the total stays a measurement and each node's figure is an estimate. Konjugate embeds this segment in `.kjt` when the user saves a model with results. See [Embedded binary result storage](resultFileFormat.md).
 
-## Getting a portable result: `konjugate --cli`
-
-Everything above is the low-level engine binary's own contract -- its `run` command exists for Konjugate's Electron process to spawn, and its binary output is that internal segment format, not something to read directly. For an actual end-user command that runs a project and writes a portable result file, use the `--cli` wrapper instead (implemented in `src/main.mjs`'s `runCliMode()`, spawning the same engine underneath):
+## Running and validating a project: `run` and `validate`
 
 ```text
-konjugate --cli run <project.kjt> --target-time <seconds> [--configuration <name-or-id>] [--record-array-parts] [--output-kjt <path>] [--output-csv <path>]
-konjugate --cli validate <project.kjt>
+konjugate run <project.kjt> [--configuration <name|id|file.json>] [--target-time <seconds>] [--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]
+konjugate validate <project.kjt> [--report <file.json>]
+```
+
+These are the engine's commands for a person or a script ([One command line, in the engine](proposals/engineCommandLine.md), stage 1), implemented in `engine/src/commandLine.cpp`; the app's `konjugate --cli run` and `konjugate --cli validate` hand their arguments to them ([below](#getting-a-portable-result-konjugate---cli)). A `run` without `--output` is this form; with `--output` it is the low-level form above, which the app's live runs use, unchanged. A `validate` without `--report`, or with a report whose name ends in `.json`, is this form; with any other report it writes the protobuf report the app reads, unchanged.
+
+- `run` takes a run configuration by name, else by id (as written in the project), else from a run configuration file ending in `.json` (the low-level form's configuration); with none named, the project's active run configuration, else its first, else, for a project that keeps none (most of the bundled examples), the one the app gives it when it opens: "Default", a 0.01 s step and a 0.1 s output interval. `--target-time` gives the simulated time; without it the configuration's own `targetTime` is used, and a configuration without one is refused. The run goes as fast as it can, with every node watched for instability unless the configuration says otherwise, as a run in the app is. `--record-array-parts` records all relationship-array members' parts when the model's arrays contribute more than 10,000 parts in total (otherwise arrays are left out largest-first until at most 10,000 array parts remain).
+- It prints `Running "<project>" with configuration "<name>" for <seconds>s of simulated time...`, then `Wrote <file>` for each file it writes, or that it wrote nothing when neither output was asked for.
+- `--output-csv <file>` writes a plain CSV: one `time (s)` column, then one column per state of every node that is not deleted, in the project's order, headed `Node — State (unit)` (with the subsystem's path before it, `Pump 2 / Impeller — speed`, when two headers would be the same), one row per sample, each number as JavaScript's `String(number)` writes it (`0.30000000000000004`, `1e-7`, `1.5e+21`), a field holding a comma, a quote or a line break quoted. It is the file the app's "Export CSV" writes for the same run (`resultSignalsToCsv` in `src/resultExport.mjs`).
+- `--output-kjt <file>` writes the project with the run's result, in the form Konjugate saves a project with its results ([Embedded binary result storage](resultFileFormat.md)), to reopen in the app and look at the run: the project as it was, with only its ownership block's save times and the Konjugate version it was saved with brought up to date (`stampProjectContent` in `src/ownership.mjs`), written as the app writes it. A project saved with a password is written without one.
+- `validate` prints the validation report as JSON, indented by two spaces, as the app's `--cli validate` always has: `reportVersion`, `engineVersion`, `valid`, `summary` and `issues`, each issue with its `code`, `severity`, `message`, `location`, `attributedParameter`, `arguments` and `derivedChains`. With `--report <file.json>` it writes the report there instead. The exit status is `0` when the model is sound and `2` when validation found blocking errors.
+- `run --report <file.json>` writes `{ "ok": true, "configuration", "targetTime", "samples", "written": [files] }` when the run succeeds.
+- A project saved with a password is read with the password in the `KONJUGATE_PASSWORD` environment variable, never a flag.
+
+Every refusal is written to standard error as one line, `CODE: message`, in English, and with `--report` to the report as `{ "ok": false, "code", "message", "values" }`, the values the message holds (the project's `path`, the `configuration` asked for, the `feature` needed, ...), so a script reads the code and never the sentence. Nothing is written when a command is refused.
+
+| Code | Exit | Meaning |
+| --- | ---: | --- |
+| `INVALID_USAGE` | 64 | An option the command does not take, an option without its value, no project or two |
+| `TARGET_TIME_REQUIRED` | 64 | No `--target-time`, and the configuration gives none |
+| `TARGET_TIME_INVALID` | 64 | `--target-time` is not a positive number |
+| `CONFIGURATION_NOT_FOUND` | 64 | No run configuration of that name or id, and no such `.json` file |
+| `CONFIGURATION_UNREADABLE` | 3 | The run configuration file cannot be read as a JSON object |
+| `UNSUPPORTED_FILE_FORMAT` | 3 | The project's name does not end in `.kjt` |
+| `INPUT_NOT_FOUND`, `INVALID_FORMAT`, `INVALID_HEADER`, `CORRUPT_PAYLOAD`, `UNSUPPORTED_COMPRESSION`, ... | 3 | The project cannot be read (the container's codes, [Project file format](kjtFormat.md)) |
+| `UNSUPPORTED_VERSION` | 3 | A container version this engine does not read, such as a project that keeps files of its own (container version 2) |
+| `PASSWORD_REQUIRED`, `DECRYPTION_FAILED`, `UNSUPPORTED_ENCRYPTION` | 4 | The project needs its password, or the password is wrong |
+| `NEEDS_PREPARATION` | 3 | The project needs what the app still prepares before the engine is given it (`feature`: `subsystems`, `relationshipGroups`, `relationshipArrays`, `algebraicStates` not marked as a saved project marks them, `programs`, `plugins`, `fmus`, `chunkedModel`, or a requirement the app applies, such as `rootPortSignals`); run it with the app's `konjugate --cli` until the engine prepares it too |
+| `UNKNOWN_REQUIREMENT` | 3 | The project needs a feature this version does not know |
+| `MODEL_INVALID` | 2 | `run` of a model that does not pass validation |
+| `ENGINE_FAILURE` | 5 | The run failed (`reason`, and the failure's own code as `failureCode` when it has one) |
+| `OUTPUT_UNWRITABLE` | 5 | An output or the report cannot be written |
+
+Started by the app's launcher (with `KONJUGATE_CLI_LAUNCHER=1` in its environment), the engine refuses a project with `NEEDS_PREPARATION`, `UNSUPPORTED_VERSION` or `UNSUPPORTED_FILE_FORMAT` with exit status 75 and says nothing, and the app runs it on its own path.
+
+## Getting a portable result: `konjugate --cli`
+
+The app's own command, for a computer with Konjugate installed:
+
+```text
+konjugate --cli run <project.kjt> [--target-time <seconds>] [--configuration <name|id|file.json>] [--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]
+konjugate --cli validate <project.kjt> [--report <file.json>]
 konjugate --cli cat <project.kjt>
 konjugate --cli mcp [--workspace <folder>]
 ```
+
+`run` and `validate` are the engine's commands [above](#running-and-validating-a-project-run-and-validate), with the same arguments and the same output: the app finds the engine inside itself (`src/cliLauncher.mjs`, started by `src/mainEntry.mjs` before the rest of the app is loaded), starts it with the same standard input, output and error, and exits with its answer, so the CSV, the project written and the report are the engine's bytes whichever way they are asked for. A project the engine does not prepare yet (above, `NEEDS_PREPARATION`; a project that keeps files of its own; a name not ending in `.kjt`) is run on the app's own path (`runCliMode` in `src/main.mjs`), which prepares it as it always has and writes the same outputs, refusals and reports; the later stages of [One command line, in the engine](proposals/engineCommandLine.md) move that preparation into the engine and take the app's path away. `KONJUGATE_CLI_PREPARE_IN_APP=1` makes the app run every project on its own path, for the tests that hold the two to the same bytes ([tests/cliMode.e2e.mjs](../tests/cliMode.e2e.mjs)).
 
 In the development tree (unpackaged), invoke it as `electron . --cli run ...` from the repo root; the packaged/installed `konjugate` binary accepts the same `--cli run|validate|cat ...` arguments directly. Call the app's own executable, not a shortcut or `open`, so that output streams back and the exit code is the run's:
 
@@ -112,13 +154,8 @@ konjugate --cli run model.kjt --target-time 30 --output-csv result.csv
 
 A command-line run is always its own process, even while the app is open.
 
-- `--target-time <seconds>` is required for `run`; the project's active run configuration is used unless `--configuration` names or numbers a specific one. A project that keeps no run configuration (most of the bundled examples) runs with the one the app gives it when it opens: "Default", a 0.01 s step and a 0.1 s output interval. Pass `--record-array-parts` (before or after `<project.kjt>`) to record all relationship-array members' parts when the model's arrays contribute more than 10,000 parts in total (otherwise arrays are left out largest-first until at most 10,000 array parts remain).
-- `--output-kjt <path>` writes the original project with the result embedded, in the same format Konjugate itself saves when you keep a run's results (see [Embedded binary result storage](resultFileFormat.md)) -- reopen it in the app to inspect the run visually.
-- `--output-csv <path>` writes a plain CSV: one `time (s)` column, then one column per state headed `Node — State (unit)`, one row per sample. This is not a separate converter reading the binary segment back out -- it calls the exact same conversion function (`resultSignalsToCsv` in `src/resultExport.mjs`) the in-app "Export CSV" button uses, so CLI and GUI output are guaranteed to agree. Pass either or both flags; if neither is given, the run still executes but nothing is written.
-- `validate` prints the validation report as JSON to stdout, exit code `0` if valid, `2` if it found blocking errors.
 - A project that keeps its FMUs (container version 2, which the engine binary refuses) runs as it does in the app: each attachment is checked against the SHA-256 its file records as it is read, each FMU it keeps is installed in the app's library when it is not there already, and its nodes are resolved for the engine. `examples/pidController/HeatedRoomPid.kjt` runs this way with no window, giving the app's numbers to the bit ([tests/cliMode.e2e.mjs](../tests/cliMode.e2e.mjs)); the bundled examples' digests ([tests/engine/exampleDigests.mjs](../tests/engine/exampleDigests.mjs)) run such a project the same way, and compare its digest on the platform it was recorded on only, since an FMU runs its own binary for each computer.
-- A project saved with a password is read with the password in the `KONJUGATE_PASSWORD` environment variable, never a flag, so it stays out of shell history and the process list.
-- Exit codes: `0` done, `1` the project could not be read or the engine failed, `2` the command was wrong (usage, `--target-time`, an unknown `--configuration`) or `validate` found blocking errors. [tests/cliMode.e2e.mjs](../tests/cliMode.e2e.mjs) checks each of these against the app itself (`npm run test:cli`).
+- Exit codes are `--cli`'s own, simpler than the engine's: `0` done, `2` the command was wrong (the engine's 64: usage, `--target-time`, an unknown `--configuration`) or `validate` found blocking errors, `1` anything else (the project could not be read or needs its password, the engine was unavailable, the model cannot run, the run failed, an output could not be written). The code on standard error and in a `--report` says which. [tests/cliMode.e2e.mjs](../tests/cliMode.e2e.mjs) checks each of these against the app itself (`npm run test:cli`).
 
 ### Diffing `.kjt` projects in Git: `konjugate --cli cat`
 
@@ -176,4 +213,4 @@ konjugate --cli serve keys revoke <name>
 
 `serve` runs the push service ([The push service](proposals/pushService.md), implemented in `src/pushCli.mjs`) in the foreground on the loopback address, for a lab computer with no screen: it prints the addresses, each client as it connects and the rate every ten seconds, and writes what arrives to a Konjugate data log as it comes (`pushed <time>.csv` in the current folder unless `--record` names one), with the signals named by `--inputs` as inputs and the rest measured. Ctrl+C stops it, telling each open connection why. The keys are the app's own (kept in its folder as hashes), so a key made here works in the app and the other way round; `keys add` shows the key once. `serve` refuses to start with no keys, since no script could send anything. With `--network` it listens on every interface, encrypted (HTTPS, secure WebSockets and gRPC over TLS), with Konjugate's own certificate (the app's, made the first time) or the one given with `--certificate` and `--private-key`, and prints the addresses, the certificate's file and SHA-256 fingerprint to give to the scripts, and the command that runs the simulated rig against it (`examples/dataSources/pushTankRig.py`).
 
-Exit codes for `--cli` are simpler than the low-level table above, not the same values: `0` success, `2` bad usage (missing `--target-time`, an unresolvable `--configuration`, a project with no run configurations, or `validate` finding errors), `1` any runtime failure (the project couldn't be read, the engine was unavailable, the simulation itself failed, or an output path couldn't be written).
+Exit codes for `--cli` are simpler than the low-level table above, not the same values: `0` success, `2` bad usage (the engine's 64: an option it does not take, a missing or invalid `--target-time`, an unresolvable `--configuration`) or `validate` finding errors, `1` any other failure (the project couldn't be read, the engine was unavailable, the model cannot run, the simulation itself failed, or an output path couldn't be written); the `CODE:` on standard error says which.

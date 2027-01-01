@@ -1,9 +1,9 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 import { snapLayout } from './snapEnvironment.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { access, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -17,6 +17,7 @@ import { fitArguments } from './fitArguments.mjs';
 import { decodeFittingProgressEvent, decodeFittingReport, decodeInferenceReport, decodeValidationReport, FramedMessageReader } from './reportProtocol.mjs';
 import { resolveInstalledPlugins } from './pluginResolver.mjs';
 import { resolveInstalledFmus } from './fmiResolver.mjs';
+import { resolveEnginePath } from './enginePath.mjs';
 // A deliberate circular import: postRunStabilityDiagnostics.mjs's own checkSubstepConvergence()
 // calls back into this module's runEngine() to drive its substep-doubling search. Safe here
 // because both sides only ever use the other's export from inside a function body, never at
@@ -25,26 +26,8 @@ import { resolveInstalledFmus } from './fmiResolver.mjs';
 import { checkSubstepConvergence } from './postRunStabilityDiagnostics.mjs';
 import { liveControlParameterIds } from './sharedParameters.mjs';
 
-function engineFileName() {
-    return process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine';
-}
-
-export async function resolveEnginePath({ applicationPath, resourcesPath, packaged }) {
-    const candidates = [
-        process.env.KONJUGATE_ENGINE_PATH,
-        packaged ? join(resourcesPath, 'engine', engineFileName()) : join(applicationPath, 'out', 'engine', engineFileName()),
-        packaged ? join(resourcesPath, 'engine', 'Release', engineFileName()) : null
-    ].filter(Boolean);
-    for (const candidate of candidates) {
-        try {
-            await access(candidate);
-            return candidate;
-        } catch {
-            // Try the next supported location.
-        }
-    }
-    return null;
-}
+// Found in its own module, which the command line's launcher loads without the rest of the app.
+export { resolveEnginePath };
 
 export function runEngine(executable, args, environment = {}, signal = null) {
     return new Promise((resolve, reject) => {

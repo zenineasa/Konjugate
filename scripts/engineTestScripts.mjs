@@ -1,4 +1,4 @@
-// Copyright © 2026 Zenin Easa Panthakkalakath
+// Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 // The scripts that test the engine by running it, in the order npm run test:engine runs them (scripts/testEngine.mjs), after ctest. The
 // coverage run (scripts/engineCoverage.mjs) runs the same list against the coverage build, so a script added here is measured too.
@@ -15,6 +15,7 @@ const withWebEngine = 'web';
 export const engineTestScripts = [
     ['tests/engine/engineCompatibility.mjs', withEngine],
     ['tests/engine/inspectCliContract.mjs', withEngine],
+    ['tests/engine/portableCommandLine.mjs', withEngine],
     ['tests/engine/numericalRegression.mjs', withEngine],
     ['tests/engine/exampleDigests.mjs', withEngine],
     ['tests/engine/growthRates.mjs', withEngine],

@@ -1,0 +1,51 @@
+/* Copyright © 2027 Zenin Easa Panthakkalakath */
+
+#pragma once
+
+// The engine's command line as a person or a script uses it (docs/proposals/engineCommandLine.md, stage 1; docs/engineCli.md):
+//   konjugate run <project.kjt> [--configuration <name|id|file.json>] [--target-time <s>] [--record-array-parts]
+//                               [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]
+//   konjugate validate <project.kjt> [--report <file.json>]
+// `run` with `--output <result>` (the app's live runs) and `validate` with a report that is not .json (the app's protobuf report) keep their
+// low-level forms in main.cpp. A refusal is written to stderr as `CODE: message`, in English with a stable code, and, with --report, as
+// JSON holding the code, the message and its values. The app's `konjugate --cli run|validate` starts the engine with the same arguments
+// (src/cliLauncher.mjs), and falls back to its own path for a project the engine refuses with NEEDS_PREPARATION, UNSUPPORTED_VERSION or
+// UNSUPPORTED_FILE_FORMAT.
+
+#include "jsonText.hpp"
+#include <string>
+#include <vector>
+
+namespace konjugate {
+
+// Whether the arguments ask for one of the portable forms above.
+bool isPortableCommand(int argc, char** argv);
+// Runs it and ends the process with its exit status.
+[[noreturn]] void runPortableCommand(int argc, char** argv);
+
+// A result file of version 2 (docs/resultFileFormat.md), its samples as columns: what a CSV is written from.
+struct ResultColumns {
+    std::vector<double> stateIds;
+    std::vector<double> times;
+    // Sample by sample, each the states in stateIds' order.
+    std::vector<double> values;
+};
+ResultColumns readResultColumns(const std::string& bytes);
+
+// The CSV of a run (src/resultExport.mjs, resultSignalsToCsv with projectDocumentSignals): a `time (s)` column, then one column per state
+// of every node that is not deleted, in the document's order, headed `Node — State (unit)` (with the subsystem's path before it when two
+// headers would be the same), one row per sample, each number as String(number) writes it.
+std::string resultCsv(const jsonText::Value& document, const ResultColumns& result);
+
+// A project's saved JSON after one more save by something that did not edit it (src/ownership.mjs, stampProjectContent): the same content
+// with the ownership block's save times and Konjugate version brought up to date, written as JSON.stringify(document, null, 4) and a line
+// end; content that is not a project document is returned as it is. `now` is seconds since 1970 (UTC).
+std::string stampedProjectContent(const std::string& content, const jsonText::Value* document, long long now, const std::string& version);
+
+// The bytes of a .kjt project holding `content` and one result (src/projectFile.mjs, encodeProjectFile with `result`).
+std::string encodedProjectFile(const std::string& content, const std::string& result);
+
+// The Konjugate release this engine belongs to (package.json's version when it was built), as a saved project names it.
+std::string konjugateVersion();
+
+}

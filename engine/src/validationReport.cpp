@@ -1,8 +1,11 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #include "validationReport.hpp"
 #include "engineProtocol.pb.h"
+#include "jsonText.hpp"
 #include "messageArgumentsProtocol.hpp"
+#include <google/protobuf/descriptor.h>
+#include <google/protobuf/message.h>
 #include <fstream>
 
 namespace konjugate {
@@ -22,8 +25,9 @@ void atomicWrite(const std::filesystem::path& path, const std::string& bytes) {
 }
 }
 
-// Binary protobuf, not JSON -- see protocol/engineProtocol.proto's ValidationReport message.
-void writeValidationReport(const std::filesystem::path& path, const ValidationResult& result) {
+// The report as protocol/engineProtocol.proto's ValidationReport message.
+namespace {
+protocol::ValidationReport validationReportMessage(const ValidationResult& result) {
     protocol::ValidationReport message;
     message.set_report_version(1);
     message.set_engine_version("0.2.0");
@@ -66,8 +70,63 @@ void writeValidationReport(const std::filesystem::path& path, const ValidationRe
             for (const auto& state : chain.startsNear) report->add_starts_near(state);
         }
     }
-    atomicWrite(path, message.SerializeAsString());
+    return message;
 }
+
+// A message as the app reads it (src/reportProtocol.mjs: protobufjs's toObject with defaults and arrays): its repeated fields first, then
+// every other field outside a oneof with its value (a message field null when it is not there), then the oneof fields that are set, each
+// in the order the protocol declares them, numbers as numbers.
+jsonText::Value objectOf(const google::protobuf::Message& message) {
+    using google::protobuf::FieldDescriptor;
+    const auto* descriptor = message.GetDescriptor();
+    const auto* reflection = message.GetReflection();
+    const auto scalar = [&](const FieldDescriptor* field, int index) {
+        const bool repeated = index >= 0;
+        switch (field->cpp_type()) {
+        case FieldDescriptor::CPPTYPE_INT32: return jsonText::Value::ofNumber(repeated ? reflection->GetRepeatedInt32(message, field, index) : reflection->GetInt32(message, field));
+        case FieldDescriptor::CPPTYPE_INT64: return jsonText::Value::ofNumber(static_cast<double>(repeated ? reflection->GetRepeatedInt64(message, field, index) : reflection->GetInt64(message, field)));
+        case FieldDescriptor::CPPTYPE_UINT32: return jsonText::Value::ofNumber(repeated ? reflection->GetRepeatedUInt32(message, field, index) : reflection->GetUInt32(message, field));
+        case FieldDescriptor::CPPTYPE_UINT64: return jsonText::Value::ofNumber(static_cast<double>(repeated ? reflection->GetRepeatedUInt64(message, field, index) : reflection->GetUInt64(message, field)));
+        case FieldDescriptor::CPPTYPE_DOUBLE: return jsonText::Value::ofNumber(repeated ? reflection->GetRepeatedDouble(message, field, index) : reflection->GetDouble(message, field));
+        case FieldDescriptor::CPPTYPE_FLOAT: return jsonText::Value::ofNumber(repeated ? reflection->GetRepeatedFloat(message, field, index) : reflection->GetFloat(message, field));
+        case FieldDescriptor::CPPTYPE_BOOL: return jsonText::Value::ofBoolean(repeated ? reflection->GetRepeatedBool(message, field, index) : reflection->GetBool(message, field));
+        case FieldDescriptor::CPPTYPE_ENUM: return jsonText::Value::ofNumber(repeated ? reflection->GetRepeatedEnumValue(message, field, index) : reflection->GetEnumValue(message, field));
+        case FieldDescriptor::CPPTYPE_STRING: return jsonText::Value::ofString(repeated ? reflection->GetRepeatedString(message, field, index) : reflection->GetString(message, field));
+        case FieldDescriptor::CPPTYPE_MESSAGE:
+            if (repeated) return objectOf(reflection->GetRepeatedMessage(message, field, index));
+            return reflection->HasField(message, field) ? objectOf(reflection->GetMessage(message, field)) : jsonText::Value{};
+        }
+        return jsonText::Value{};
+    };
+    auto object = jsonText::Value::object();
+    for (int index = 0; index < descriptor->field_count(); ++index) {
+        const auto* field = descriptor->field(index);
+        if (!field->is_repeated()) continue;
+        auto items = jsonText::Value::array();
+        for (int item = 0; item < reflection->FieldSize(message, field); ++item) items.items.push_back(scalar(field, item));
+        object.set(std::string(field->json_name()), std::move(items));
+    }
+    for (int index = 0; index < descriptor->field_count(); ++index) {
+        const auto* field = descriptor->field(index);
+        if (!field->is_repeated() && !field->containing_oneof()) object.set(std::string(field->json_name()), scalar(field, -1));
+    }
+    for (int index = 0; index < descriptor->field_count(); ++index) {
+        const auto* field = descriptor->field(index);
+        if (!field->is_repeated() && field->containing_oneof() && reflection->HasField(message, field)) object.set(std::string(field->json_name()), scalar(field, -1));
+    }
+    return object;
+}
+}
+
+// Binary protobuf, the report the app reads (validateWithEngine in src/engineAdapter.mjs).
+void writeValidationReport(const std::filesystem::path& path, const ValidationResult& result) {
+    atomicWrite(path, validationReportMessage(result).SerializeAsString());
+}
+
+std::string validationReportJson(const ValidationResult& result) {
+    return jsonText::stringify(objectOf(validationReportMessage(result)), 2);
+}
+
 
 void writeInspectionReport(const std::filesystem::path& path, const std::string& format, unsigned version, bool encrypted) {
     protocol::InspectionReport message;

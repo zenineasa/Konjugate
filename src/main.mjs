@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 import { app, autoUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess, webContents } from 'electron';
 import { execFile, spawn } from 'node:child_process';
@@ -5934,9 +5934,9 @@ const launcherHost = registerLauncherHandlers({
     atomicWriteFile, announceComponentFileChanged
 });
 
-const cliUsage = 'Usage: konjugate --cli run <project.kjt> --target-time <seconds> '
-    + '[--configuration <name-or-id>] [--record-array-parts] [--output-kjt <path>] [--output-csv <path>]\n'
-    + '       konjugate --cli validate <project.kjt>\n'
+const cliUsage = 'Usage: konjugate --cli run <project.kjt> [--target-time <seconds>] [--configuration <name|id|file.json>] '
+    + '[--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]\n'
+    + '       konjugate --cli validate <project.kjt> [--report <file.json>]\n'
     + '       konjugate --cli cat <project.kjt>\n'
     + '       konjugate --cli mcp [--workspace <folder>]\n'
     + pushCliUsage.replace(/^Usage: /, '       ');
@@ -5996,6 +5996,16 @@ async function runCliMode() {
         app.exit(2);
         return;
     }
+    // A project the engine hands back (src/cliLauncher.mjs: one the app still prepares itself) runs here, as the engine's own `run` and
+    // `validate` would run it (docs/engineCli.md): the same refusals, `CODE: message` on standard error and in a --report, and the same
+    // outputs, with --cli's exit codes.
+    const report = typeof flags.report === 'string' ? flags.report : null;
+    const writeReport = (answer) => (report ? atomicWriteFile(report, `${JSON.stringify(answer, null, 2)}\n`) : Promise.resolve());
+    const refuse = async (code, message, values, exitCode) => {
+        console.error(`${code}: ${message}`);
+        await writeReport({ ok: false, code, message, values }).catch((error) => console.error(`OUTPUT_UNWRITABLE: Could not write "${report}": ${error.message}.`));
+        app.exit(exitCode);
+    };
 
     providerToolchainStore = createProviderToolchainStore({ directory: join(app.getPath('userData'), 'providers') });
     extensionStateStore = createExtensionStateStore({ directory: join(app.getPath('userData'), 'packages') });
@@ -6009,15 +6019,17 @@ async function runCliMode() {
         // FMUs the project keeps, installed where this computer does not have them, so the run can resolve them (stage 8).
         if (bundle.attachments?.length) bundle.content = (await installProjectAttachments(join(app.getPath('userData'), 'packages'), bundle.content, bundle.attachments)).content;
     } catch (error) {
-        console.error(`Could not read or decode "${inputPath}": ${error.message}`);
-        app.exit(1);
+        // The engine's codes (engine/src/projectContainer.cpp) are the app's own (src/projectFile.mjs); a file that is not there, or
+        // cannot be read at all, is the engine's INPUT_NOT_FOUND.
+        const unreadable = typeof error.syscall === 'string';
+        await refuse(error instanceof ProjectFileError ? error.code : unreadable ? 'INPUT_NOT_FOUND' : 'CORRUPT_PAYLOAD',
+            `Could not read or decode "${inputPath}": ${error.message}`, { path: inputPath }, 1);
         return;
     }
     // A feature this version does not know is refused by name, as the app refuses it at open (src/projectRequirements.mjs).
     const unknownRequirement = unknownProjectRequirement(bundle.document ?? JSON.parse(bundle.content));
     if (unknownRequirement !== null) {
-        console.error(englishText('projectFile.document.unknownRequirement', { feature: unknownRequirement }));
-        app.exit(1);
+        await refuse('UNKNOWN_REQUIREMENT', englishText('projectFile.document.unknownRequirement', { feature: unknownRequirement }), { feature: unknownRequirement }, 1);
         return;
     }
     // A node program's file and folder settings are found from the project's folder, as in the app.
@@ -6026,27 +6038,53 @@ async function runCliMode() {
     if (subcommand === 'validate') {
         const outcome = await validateWithEngine(bundle.content, options);
         if (!outcome.available) {
-            console.error('The simulation engine is unavailable.');
-            app.exit(1);
+            await refuse('ENGINE_UNAVAILABLE', 'The simulation engine is unavailable.', {}, 1);
             return;
         }
-        console.log(JSON.stringify(outcome.report, null, 2));
+        if (report) {
+            try {
+                await writeReport(outcome.report);
+            } catch (error) {
+                await refuse('OUTPUT_UNWRITABLE', `Could not write "${report}": ${error.message}.`, { path: report, reason: error.message }, 1);
+                return;
+            }
+        } else {
+            console.log(JSON.stringify(outcome.report, null, 2));
+        }
         app.exit(outcome.report.valid ? 0 : 2);
         return;
     }
 
-    const targetTime = Number(flags['target-time']);
-    if (!Number.isFinite(targetTime) || targetTime <= 0) {
-        console.error('--target-time <seconds> (a positive number) is required for --cli run.');
-        app.exit(2);
+    const document = JSON.parse(bundle.content);
+    const runConfigurations = Array.isArray(document.runConfigurations) ? document.runConfigurations : [];
+    const requested = typeof flags.configuration === 'string' ? flags.configuration : undefined;
+    let runConfiguration = matchRunConfiguration(runConfigurations, document.activeRunConfigurationId, requested);
+    // A run configuration of its own, in a file, as the engine's low-level `run` takes one.
+    if (!runConfiguration && /\.json$/i.test(requested) && existsSync(requested)) {
+        try {
+            runConfiguration = JSON.parse(await readFile(requested, 'utf8'));
+            if (!runConfiguration || typeof runConfiguration !== 'object' || Array.isArray(runConfiguration)) throw new Error('it does not hold a JSON object');
+        } catch (error) {
+            await refuse('CONFIGURATION_UNREADABLE', `The run configuration "${requested}" could not be read: ${error.message}.`, { configuration: requested, reason: error.message }, 1);
+            return;
+        }
+    }
+    if (!runConfiguration) {
+        await refuse('CONFIGURATION_NOT_FOUND', `No run configuration named or numbered "${requested}".`, { configuration: requested }, 2);
         return;
     }
-    const document = JSON.parse(bundle.content);
-    const runConfigurations = document.runConfigurations ?? [];
-    const runConfiguration = matchRunConfiguration(runConfigurations, document.activeRunConfigurationId, flags.configuration);
-    if (!runConfiguration) {
-        console.error(`No run configuration named or numbered "${flags.configuration}".`);
-        app.exit(2);
+    // --target-time, or the chosen configuration's own target time.
+    const givenTime = flags['target-time'];
+    const ownTime = typeof runConfiguration.targetTime === 'number' && Number.isFinite(runConfiguration.targetTime) && runConfiguration.targetTime > 0 ? runConfiguration.targetTime : null;
+    const targetTime = givenTime === undefined ? ownTime : typeof givenTime === 'string' && givenTime.trim() ? Number(givenTime) : NaN;
+    if (givenTime === undefined && targetTime === null) {
+        await refuse('TARGET_TIME_REQUIRED', `--target-time <seconds> (a positive number) is required for run: the run configuration "${runConfiguration.name}" gives none.`,
+            { configuration: String(runConfiguration.name) }, 2);
+        return;
+    }
+    if (!Number.isFinite(targetTime) || targetTime <= 0) {
+        await refuse('TARGET_TIME_INVALID', `--target-time <seconds> (a positive number) is required for run, not "${givenTime === true ? '' : givenTime}".`,
+            { given: givenTime === true ? '' : String(givenTime) }, 2);
         return;
     }
 
@@ -6057,6 +6095,11 @@ async function runCliMode() {
         ...(flags['record-array-parts'] !== undefined ? { recordArrayParts: flags['record-array-parts'] !== 'false' } : {})
     };
     console.log(`Running "${inputPath}" with configuration "${runConfiguration.name}" for ${targetTime}s of simulated time...`);
+    // The engine's failure as it said it (`CODE: message`), or said as one.
+    const failed = async (error) => {
+        const [, code = 'ENGINE_FAILURE', message = error.message] = /^([A-Z][A-Z_]*): ([\s\S]*)$/.exec(error.message.trim()) ?? [];
+        await refuse(code, message, { reason: error.message }, 1);
+    };
     let execution;
     try {
         execution = await startEngineRun(
@@ -6066,13 +6109,11 @@ async function runCliMode() {
             { retainResult: true, shape: 'columns', checkpoints: 'none' }
         );
     } catch (error) {
-        console.error(`The simulation failed: ${error.message}`);
-        app.exit(1);
+        await failed(error);
         return;
     }
     if (!execution.available) {
-        console.error('The simulation engine is unavailable.');
-        app.exit(1);
+        await refuse('ENGINE_UNAVAILABLE', 'The simulation engine is unavailable.', {}, 1);
         return;
     }
 
@@ -6080,30 +6121,35 @@ async function runCliMode() {
     try {
         result = await execution.completion;
     } catch (error) {
-        console.error(`The simulation failed: ${error.message}`);
         await execution.cleanup();
-        app.exit(1);
+        await failed(error);
         return;
     }
 
+    const written = [];
+    const output = async (path, bytes) => {
+        await atomicWriteFile(path, await bytes());
+        written.push(path);
+        console.log(`Wrote ${path}`);
+    };
+    let writing = null;
     try {
         if (flags['output-kjt']) {
-            const resultBytes = await readFile(execution.resultPath);
-            await atomicWriteFile(flags['output-kjt'], await encodeProjectFile(stampProjectContent(bundle.content, { version: app.getVersion() }), { result: resultBytes, attachments: bundle.attachments?.length ? bundle.attachments : null }));
-            console.log(`Wrote ${flags['output-kjt']}`);
+            writing = flags['output-kjt'];
+            await output(writing, async () => encodeProjectFile(stampProjectContent(bundle.content, { version: app.getVersion() }), { result: await readFile(execution.resultPath), attachments: bundle.attachments?.length ? bundle.attachments : null }));
         }
         if (flags['output-csv']) {
-            const csv = resultSignalsToCsv(result, projectDocumentSignals(document));
-            await writeFile(flags['output-csv'], csv, 'utf8');
-            console.log(`Wrote ${flags['output-csv']}`);
+            writing = flags['output-csv'];
+            await output(writing, async () => resultSignalsToCsv(result, projectDocumentSignals(document)));
         }
         if (!flags['output-kjt'] && !flags['output-csv']) {
             console.log('Simulation completed. Pass --output-kjt and/or --output-csv to save the result.');
         }
+        writing = report;
+        await writeReport({ ok: true, configuration: String(runConfiguration.name), targetTime, samples: result.sampleCount ?? result.times?.length ?? 0, written });
     } catch (error) {
-        console.error(`Could not write output: ${error.message}`);
         await execution.cleanup();
-        app.exit(1);
+        await refuse('OUTPUT_UNWRITABLE', `Could not write "${writing}": ${error.message}.`, { path: String(writing), reason: error.message }, 1);
         return;
     }
     await execution.cleanup();

@@ -1,0 +1,554 @@
+/* Copyright © 2027 Zenin Easa Panthakkalakath */
+
+#include "jsonText.hpp"
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <stdexcept>
+
+namespace konjugate::jsonText {
+namespace {
+
+void appendCodePoint(std::string& out, std::uint32_t codePoint) {
+    if (codePoint < 0x80) {
+        out += static_cast<char>(codePoint);
+    } else if (codePoint < 0x800) {
+        out += static_cast<char>(0xC0 | (codePoint >> 6));
+        out += static_cast<char>(0x80 | (codePoint & 0x3F));
+    } else if (codePoint < 0x10000) {
+        out += static_cast<char>(0xE0 | (codePoint >> 12));
+        out += static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (codePoint & 0x3F));
+    } else {
+        out += static_cast<char>(0xF0 | (codePoint >> 18));
+        out += static_cast<char>(0x80 | ((codePoint >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (codePoint & 0x3F));
+    }
+}
+
+// The text as Buffer.toString('utf8') reads it: each sequence that is not UTF-8 is one U+FFFD (the WHATWG decoder's maximal subparts).
+// Text that is UTF-8 already is returned as it is.
+std::string asDecodedUtf8(std::string_view bytes) {
+    std::string out;
+    bool replaced = false;
+    std::size_t needed = 0, seen = 0;
+    std::uint32_t codePoint = 0;
+    unsigned lower = 0x80, upper = 0xBF;
+    std::size_t sequenceStart = 0;
+    for (std::size_t index = 0; index < bytes.size(); ++index) {
+        const auto byte = static_cast<unsigned char>(bytes[index]);
+        if (needed == 0) {
+            sequenceStart = index;
+            if (byte <= 0x7F) {
+                out += static_cast<char>(byte);
+            } else if (byte >= 0xC2 && byte <= 0xDF) {
+                needed = 1;
+                codePoint = byte & 0x1F;
+            } else if (byte >= 0xE0 && byte <= 0xEF) {
+                if (byte == 0xE0) lower = 0xA0;
+                if (byte == 0xED) upper = 0x9F;
+                needed = 2;
+                codePoint = byte & 0x0F;
+            } else if (byte >= 0xF0 && byte <= 0xF4) {
+                if (byte == 0xF0) lower = 0x90;
+                if (byte == 0xF4) upper = 0x8F;
+                needed = 3;
+                codePoint = byte & 0x07;
+            } else {
+                appendCodePoint(out, 0xFFFD);
+                replaced = true;
+            }
+            continue;
+        }
+        if (byte < lower || byte > upper) {
+            needed = seen = 0;
+            codePoint = 0;
+            lower = 0x80;
+            upper = 0xBF;
+            appendCodePoint(out, 0xFFFD);
+            replaced = true;
+            --index;
+            continue;
+        }
+        lower = 0x80;
+        upper = 0xBF;
+        codePoint = (codePoint << 6) | (byte & 0x3F);
+        if (++seen == needed) {
+            out.append(bytes.substr(sequenceStart, index + 1 - sequenceStart));
+            needed = seen = 0;
+            codePoint = 0;
+        }
+    }
+    if (needed) {
+        appendCodePoint(out, 0xFFFD);
+        replaced = true;
+    }
+    if (!replaced) return std::string(bytes);
+    return out;
+}
+
+// The next code point of WTF-8 text at `index` (which it moves past it), and how many bytes it took.
+std::uint32_t nextCodePoint(std::string_view text, std::size_t& index) {
+    const auto byte = static_cast<unsigned char>(text[index]);
+    const auto at = [&](std::size_t offset) { return index + offset < text.size() ? static_cast<unsigned char>(text[index + offset]) & 0x3Fu : 0u; };
+    std::uint32_t codePoint;
+    std::size_t length;
+    if (byte < 0x80) { codePoint = byte; length = 1; }
+    else if (byte < 0xE0) { codePoint = ((byte & 0x1Fu) << 6) | at(1); length = 2; }
+    else if (byte < 0xF0) { codePoint = ((byte & 0x0Fu) << 12) | (at(1) << 6) | at(2); length = 3; }
+    else { codePoint = ((byte & 0x07u) << 18) | (at(1) << 12) | (at(2) << 6) | at(3); length = 4; }
+    index = std::min(text.size(), index + length);
+    return codePoint;
+}
+
+bool isJavaScriptWhitespace(std::uint32_t codePoint) {
+    switch (codePoint) {
+    case 0x09: case 0x0A: case 0x0B: case 0x0C: case 0x0D: case 0x20: case 0xA0: case 0x1680: case 0x2028: case 0x2029: case 0x202F:
+    case 0x205F: case 0x3000: case 0xFEFF:
+        return true;
+    default:
+        return codePoint >= 0x2000 && codePoint <= 0x200A;
+    }
+}
+
+class Parser {
+public:
+    explicit Parser(std::string_view text) : text_(text) {}
+
+    Value document() {
+        skipWhitespace();
+        auto value = parseValue(0);
+        skipWhitespace();
+        if (position_ != text_.size()) fail();
+        return value;
+    }
+
+private:
+    [[noreturn]] void fail() const {
+        throw std::runtime_error("The JSON text is not valid at position " + std::to_string(position_) + ".");
+    }
+
+    void skipWhitespace() {
+        while (position_ < text_.size()) {
+            const auto character = text_[position_];
+            if (character != ' ' && character != '\t' && character != '\n' && character != '\r') break;
+            ++position_;
+        }
+    }
+
+    bool consume(std::string_view word) {
+        if (text_.substr(position_, word.size()) != word) return false;
+        position_ += word.size();
+        return true;
+    }
+
+    Value parseValue(int depth) {
+        if (depth > 100000) fail();
+        if (position_ >= text_.size()) fail();
+        const auto character = text_[position_];
+        if (character == '{') return parseObject(depth);
+        if (character == '[') return parseArray(depth);
+        if (character == '"') return Value::ofString(parseString());
+        if (consume("true")) return Value::ofBoolean(true);
+        if (consume("false")) return Value::ofBoolean(false);
+        if (consume("null")) return Value{};
+        return Value::ofNumber(parseNumber());
+    }
+
+    Value parseObject(int depth) {
+        ++position_;
+        auto value = Value::object();
+        skipWhitespace();
+        if (position_ < text_.size() && text_[position_] == '}') {
+            ++position_;
+            return value;
+        }
+        while (true) {
+            skipWhitespace();
+            if (position_ >= text_.size() || text_[position_] != '"') fail();
+            auto key = parseString();
+            skipWhitespace();
+            if (position_ >= text_.size() || text_[position_] != ':') fail();
+            ++position_;
+            skipWhitespace();
+            value.set(key, parseValue(depth + 1));
+            skipWhitespace();
+            if (position_ >= text_.size()) fail();
+            if (text_[position_] == ',') { ++position_; continue; }
+            if (text_[position_] == '}') { ++position_; return value; }
+            fail();
+        }
+    }
+
+    Value parseArray(int depth) {
+        ++position_;
+        auto value = Value::array();
+        skipWhitespace();
+        if (position_ < text_.size() && text_[position_] == ']') {
+            ++position_;
+            return value;
+        }
+        while (true) {
+            skipWhitespace();
+            value.items.push_back(parseValue(depth + 1));
+            skipWhitespace();
+            if (position_ >= text_.size()) fail();
+            if (text_[position_] == ',') { ++position_; continue; }
+            if (text_[position_] == ']') { ++position_; return value; }
+            fail();
+        }
+    }
+
+    unsigned hexQuad() {
+        if (position_ + 4 > text_.size()) fail();
+        unsigned value = 0;
+        for (int index = 0; index < 4; ++index) {
+            const auto character = text_[position_++];
+            value <<= 4;
+            if (character >= '0' && character <= '9') value |= static_cast<unsigned>(character - '0');
+            else if (character >= 'a' && character <= 'f') value |= static_cast<unsigned>(character - 'a' + 10);
+            else if (character >= 'A' && character <= 'F') value |= static_cast<unsigned>(character - 'A' + 10);
+            else fail();
+        }
+        return value;
+    }
+
+    std::string parseString() {
+        ++position_;
+        std::string out;
+        while (true) {
+            if (position_ >= text_.size()) fail();
+            const auto character = static_cast<unsigned char>(text_[position_]);
+            if (character == '"') {
+                ++position_;
+                return out;
+            }
+            if (character < 0x20) fail();
+            if (character != '\\') {
+                const auto start = position_;
+                while (position_ < text_.size() && text_[position_] != '"' && text_[position_] != '\\' && static_cast<unsigned char>(text_[position_]) >= 0x20) {
+                    ++position_;
+                }
+                out.append(text_.substr(start, position_ - start));
+                continue;
+            }
+            ++position_;
+            if (position_ >= text_.size()) fail();
+            const auto escape = text_[position_++];
+            switch (escape) {
+            case '"': out += '"'; break;
+            case '\\': out += '\\'; break;
+            case '/': out += '/'; break;
+            case 'b': out += '\b'; break;
+            case 'f': out += '\f'; break;
+            case 'n': out += '\n'; break;
+            case 'r': out += '\r'; break;
+            case 't': out += '\t'; break;
+            case 'u': {
+                auto unit = hexQuad();
+                // A high surrogate followed by the escape of a low one is one code point; any other surrogate stays as it is (WTF-8).
+                if (unit >= 0xD800 && unit <= 0xDBFF && text_.substr(position_, 2) == "\\u") {
+                    const auto saved = position_;
+                    position_ += 2;
+                    const auto low = hexQuad();
+                    if (low >= 0xDC00 && low <= 0xDFFF) {
+                        appendCodePoint(out, 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00));
+                        break;
+                    }
+                    position_ = saved;
+                }
+                appendCodePoint(out, unit);
+                break;
+            }
+            default:
+                fail();
+            }
+        }
+    }
+
+    double parseNumber() {
+        const auto start = position_;
+        if (position_ < text_.size() && text_[position_] == '-') ++position_;
+        const auto digits = [&] {
+            const auto from = position_;
+            while (position_ < text_.size() && text_[position_] >= '0' && text_[position_] <= '9') ++position_;
+            return position_ - from;
+        };
+        if (position_ < text_.size() && text_[position_] == '0') ++position_;
+        else if (digits() == 0) fail();
+        if (position_ < text_.size() && text_[position_] == '.') {
+            ++position_;
+            if (digits() == 0) fail();
+        }
+        if (position_ < text_.size() && (text_[position_] == 'e' || text_[position_] == 'E')) {
+            ++position_;
+            if (position_ < text_.size() && (text_[position_] == '+' || text_[position_] == '-')) ++position_;
+            if (digits() == 0) fail();
+        }
+        const std::string number(text_.substr(start, position_ - start));
+        return std::strtod(number.c_str(), nullptr);
+    }
+
+    std::string_view text_;
+    std::size_t position_ = 0;
+};
+
+// Whether a key is an array index, which a JavaScript object keeps before its other keys, in the order of their numbers.
+bool isArrayIndex(const std::string& key) {
+    if (key.empty() || key.size() > 10) return false;
+    if (key == "0") return true;
+    if (key[0] < '1' || key[0] > '9') return false;
+    std::uint64_t value = 0;
+    for (const auto character : key) {
+        if (character < '0' || character > '9') return false;
+        value = value * 10 + static_cast<std::uint64_t>(character - '0');
+    }
+    return value < 4294967295ULL;
+}
+
+std::vector<const std::pair<std::string, Value>*> orderedMembers(const Value& value) {
+    std::vector<const std::pair<std::string, Value>*> indexes, others;
+    for (const auto& member : value.members) (isArrayIndex(member.first) ? indexes : others).push_back(&member);
+    std::stable_sort(indexes.begin(), indexes.end(), [](const auto* left, const auto* right) {
+        return left->first.size() != right->first.size() ? left->first.size() < right->first.size() : left->first < right->first;
+    });
+    indexes.insert(indexes.end(), others.begin(), others.end());
+    return indexes;
+}
+
+void write(std::string& out, const Value& value, const std::string& gap, std::string& indent) {
+    switch (value.kind) {
+    case Value::Kind::null: out += "null"; return;
+    case Value::Kind::boolean: out += value.boolean ? "true" : "false"; return;
+    case Value::Kind::number: out += std::isfinite(value.number) ? numberText(value.number) : "null"; return;
+    case Value::Kind::string: out += quoted(value.text); return;
+    case Value::Kind::array: {
+        if (value.items.empty()) { out += "[]"; return; }
+        const auto outer = indent;
+        indent += gap;
+        out += '[';
+        for (std::size_t index = 0; index < value.items.size(); ++index) {
+            if (index) out += ',';
+            if (!gap.empty()) { out += '\n'; out += indent; }
+            write(out, value.items[index], gap, indent);
+        }
+        if (!gap.empty()) { out += '\n'; out += outer; }
+        out += ']';
+        indent = outer;
+        return;
+    }
+    case Value::Kind::object: {
+        if (value.members.empty()) { out += "{}"; return; }
+        const auto outer = indent;
+        indent += gap;
+        out += '{';
+        bool first = true;
+        for (const auto* member : orderedMembers(value)) {
+            if (!first) out += ',';
+            first = false;
+            if (!gap.empty()) { out += '\n'; out += indent; }
+            out += quoted(member->first);
+            out += gap.empty() ? ":" : ": ";
+            write(out, member->second, gap, indent);
+        }
+        if (!gap.empty()) { out += '\n'; out += outer; }
+        out += '}';
+        indent = outer;
+        return;
+    }
+    }
+}
+
+}
+
+Value Value::ofNumber(double value) { Value result; result.kind = Kind::number; result.number = value; return result; }
+Value Value::ofString(std::string value) { Value result; result.kind = Kind::string; result.text = std::move(value); return result; }
+Value Value::ofBoolean(bool value) { Value result; result.kind = Kind::boolean; result.boolean = value; return result; }
+Value Value::object() { Value result; result.kind = Kind::object; return result; }
+Value Value::array() { Value result; result.kind = Kind::array; return result; }
+
+const Value* Value::member(std::string_view key) const {
+    if (kind != Kind::object) return nullptr;
+    for (const auto& member : members) if (member.first == key) return &member.second;
+    return nullptr;
+}
+
+void Value::set(const std::string& key, Value value) {
+    for (auto& member : members) {
+        if (member.first == key) {
+            member.second = std::move(value);
+            return;
+        }
+    }
+    members.emplace_back(key, std::move(value));
+}
+
+Value parse(std::string_view text) {
+    const auto decoded = asDecodedUtf8(text);
+    return Parser(decoded).document();
+}
+
+std::string stringify(const Value& value, int indent) {
+    std::string out;
+    std::string current;
+    write(out, value, std::string(static_cast<std::size_t>(std::clamp(indent, 0, 10)), ' '), current);
+    return out;
+}
+
+std::string numberText(double value) {
+    if (std::isnan(value)) return "NaN";
+    if (value == 0) return "0";
+    if (std::isinf(value)) return value < 0 ? "-Infinity" : "Infinity";
+    std::string sign = value < 0 ? "-" : "";
+    char buffer[64];
+    const auto written = std::to_chars(buffer, buffer + sizeof buffer, std::fabs(value), std::chars_format::scientific);
+    const std::string_view scientific(buffer, static_cast<std::size_t>(written.ptr - buffer));
+    const auto exponentAt = scientific.find('e');
+    std::string digits;
+    for (const auto character : scientific.substr(0, exponentAt)) if (character != '.') digits += character;
+    const int exponent = std::atoi(std::string(scientific.substr(exponentAt + 1)).c_str());
+    // Number.prototype.toString (ECMA-262, Number::toString): the digits d1…dk and n, the value being 0.d1…dk × 10^n.
+    const int k = static_cast<int>(digits.size());
+    const int n = exponent + 1;
+    if (k <= n && n <= 21) return sign + digits + std::string(static_cast<std::size_t>(n - k), '0');
+    if (0 < n && n <= 21) return sign + digits.substr(0, static_cast<std::size_t>(n)) + "." + digits.substr(static_cast<std::size_t>(n));
+    if (-6 < n && n <= 0) return sign + "0." + std::string(static_cast<std::size_t>(-n), '0') + digits;
+    const int shown = n - 1;
+    return sign + digits.substr(0, 1) + (k > 1 ? "." + digits.substr(1) : std::string()) + "e" + (shown < 0 ? "-" : "+") + std::to_string(std::abs(shown));
+}
+
+std::string quoted(std::string_view text) {
+    static const char hex[] = "0123456789abcdef";
+    std::string out = "\"";
+    for (std::size_t index = 0; index < text.size();) {
+        const auto byte = static_cast<unsigned char>(text[index]);
+        if (byte >= 0x80) {
+            const auto start = index;
+            const auto codePoint = nextCodePoint(text, index);
+            if (codePoint >= 0xD800 && codePoint <= 0xDFFF) {
+                out += "\\u";
+                out += hex[(codePoint >> 12) & 0xF];
+                out += hex[(codePoint >> 8) & 0xF];
+                out += hex[(codePoint >> 4) & 0xF];
+                out += hex[codePoint & 0xF];
+            } else {
+                out.append(text.substr(start, index - start));
+            }
+            continue;
+        }
+        ++index;
+        switch (byte) {
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\b': out += "\\b"; break;
+        case '\f': out += "\\f"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:
+            if (byte < 0x20) {
+                out += "\\u00";
+                out += hex[byte >> 4];
+                out += hex[byte & 0xF];
+            } else {
+                out += static_cast<char>(byte);
+            }
+        }
+    }
+    out += '"';
+    return out;
+}
+
+std::string stringOf(const Value* value) {
+    if (!value) return "undefined";
+    switch (value->kind) {
+    case Value::Kind::null: return "null";
+    case Value::Kind::boolean: return value->boolean ? "true" : "false";
+    case Value::Kind::number: return numberText(value->number);
+    case Value::Kind::string: return value->text;
+    case Value::Kind::array: {
+        std::string out;
+        for (std::size_t index = 0; index < value->items.size(); ++index) {
+            if (index) out += ',';
+            if (value->items[index].kind != Value::Kind::null) out += stringOf(&value->items[index]);
+        }
+        return out;
+    }
+    case Value::Kind::object: return "[object Object]";
+    }
+    return "";
+}
+
+bool truthy(const Value* value) {
+    if (!value) return false;
+    switch (value->kind) {
+    case Value::Kind::null: return false;
+    case Value::Kind::boolean: return value->boolean;
+    case Value::Kind::number: return value->number != 0 && !std::isnan(value->number);
+    case Value::Kind::string: return !value->text.empty();
+    default: return true;
+    }
+}
+
+bool strictlyEqual(const Value* left, const Value* right) {
+    if (!left || !right) return !left && !right;
+    if (left->kind != right->kind) return false;
+    switch (left->kind) {
+    case Value::Kind::null: return true;
+    case Value::Kind::boolean: return left->boolean == right->boolean;
+    case Value::Kind::number: return left->number == right->number;
+    case Value::Kind::string: return left->text == right->text;
+    default: return left == right;
+    }
+}
+
+std::size_t utf16Length(std::string_view text) {
+    std::size_t units = 0;
+    for (std::size_t index = 0; index < text.size();) units += nextCodePoint(text, index) >= 0x10000 ? 2 : 1;
+    return units;
+}
+
+std::string utf16Prefix(std::string_view text, std::size_t limit) {
+    std::string out;
+    std::size_t units = 0;
+    for (std::size_t index = 0; index < text.size() && units < limit;) {
+        const auto start = index;
+        const auto codePoint = nextCodePoint(text, index);
+        if (codePoint >= 0x10000) {
+            if (units + 2 > limit) {
+                // The pair cut in two, as slice cuts it: its high surrogate alone.
+                appendCodePoint(out, 0xD800 + ((codePoint - 0x10000) >> 10));
+                return out;
+            }
+            units += 2;
+        } else {
+            units += 1;
+        }
+        out.append(text.substr(start, index - start));
+    }
+    return out;
+}
+
+std::string trim(std::string_view text) {
+    std::size_t begin = 0;
+    while (begin < text.size()) {
+        auto next = begin;
+        if (!isJavaScriptWhitespace(nextCodePoint(text, next))) break;
+        begin = next;
+    }
+    std::size_t end = text.size();
+    while (end > begin) {
+        // The start of the last code point before `end`.
+        auto start = end - 1;
+        while (start > begin && (static_cast<unsigned char>(text[start]) & 0xC0) == 0x80) --start;
+        auto next = start;
+        if (!isJavaScriptWhitespace(nextCodePoint(text, next))) break;
+        end = start;
+    }
+    return std::string(text.substr(begin, end - begin));
+}
+
+}

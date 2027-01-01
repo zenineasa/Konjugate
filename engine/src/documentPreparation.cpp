@@ -988,6 +988,13 @@ std::vector<RootPort> signalledRootPorts(const Value& document) {
     return signalled;
 }
 
+// Whether step 1 or 2 would number new parts after every id the document uses (collectEntityIds), its subsystem definitions' included: the
+// only steps that read the definitions, which step 3 then takes out. The conditions under which each of them goes on to count.
+bool readsEveryId(const Value& document) {
+    for (const auto& record : itemsOf(document.member("relationshipArrays"))) if (!ownArrayParameters(record).empty()) return true;
+    return !signalledRootPorts(document).empty() || includesText(document.member("requires"), rootPortSignalsRequirement);
+}
+
 bool applyRootPortSignals(Value& document) {
     const auto signalled = signalledRootPorts(document);
     const bool hasRequirement = includesText(document.member("requires"), rootPortSignalsRequirement);
@@ -1622,7 +1629,10 @@ std::optional<std::string> preparedModelText(std::string_view json) {
     if (!mayNeedPreparation(json)) return std::nullopt;
     Value document;
     try {
-        document = jsonText::parse(json);
+        // The subsystem definitions (a copy of every part in a component: half a large component's text) are checked and left unread, as
+        // step 3 drops them; read after all in the rare document whose steps 1 or 2 count every id it uses.
+        document = jsonText::parse(json, "subsystemDefinitions");
+        if (document.isObject() && document.has("subsystemDefinitions") && readsEveryId(document)) document = jsonText::parse(json);
     } catch (const std::exception&) {
         // Text JSON.parse refuses is left for the engine's own reading to refuse, as it always did.
         return std::nullopt;
@@ -1645,7 +1655,12 @@ void prepareOpenedProject(OpenedProject& opened) {
 }
 
 std::string preparedDocumentText(OpenedProject& opened) {
-    Value document = opened.chunked ? assembledDocument(*opened.chunks) : jsonText::parse(opened.json);
+    // A model's text through the path a run takes (preparedModelText), so the parity test checks that path's reading too.
+    if (!opened.chunked) {
+        if (auto prepared = preparedModelText(opened.json)) return std::move(*prepared);
+        return jsonText::stringify(jsonText::parse(opened.json));
+    }
+    Value document = assembledDocument(*opened.chunks);
     prepareDocument(document);
     return jsonText::stringify(document);
 }

@@ -48,8 +48,10 @@ struct Value {
 };
 
 // JSON.parse of text that reached JavaScript as UTF-8 (a byte sequence that is not UTF-8 read as U+FFFD, as Buffer.toString does).
-// Throws std::runtime_error for text JSON.parse refuses.
-Value parse(std::string_view text);
+// Throws std::runtime_error for text JSON.parse refuses. A top-level member named `skippedKey` (when it is not empty) is read only as far
+// as to check it is JSON, and kept as null: for a caller that takes it out unread (a project's subsystem definitions, half a large model's
+// text, which the engine's preparation drops).
+Value parse(std::string_view text, std::string_view skippedKey = {});
 // JSON.stringify(value, null, indent).
 std::string stringify(const Value& value, int indent = 0);
 // String(number): the shortest digits that read back as the number, written as Number.prototype.toString writes them.

@@ -556,11 +556,13 @@ export async function startEngineRun(content, configuration, options, { onUpdate
     const jobId = randomUUID();
     const initialPacing = normalizePacing(configuration.pacing);
     // Its live parameters, read before a document is resolved in place (resolving changes no parameter).
-    const liveParameterIds = liveControlParameterIds(typeof content === 'string' ? JSON.parse(content) : content);
+    const givenDocument = typeof content === 'string' ? JSON.parse(content) : content;
+    const liveParameterIds = liveControlParameterIds(givenDocument);
     const resolvedContent = await resolveForEngine(content, options);
     await preparePython(options, resolvedContent);
     await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
-    const resolvedDocument = typeof resolvedContent === 'string' ? JSON.parse(resolvedContent) : resolvedContent;
+    // Text that resolving gave back as it was is not parsed a second time (a large model's text is tens of megabytes).
+    const resolvedDocument = resolvedContent === content ? givenDocument : typeof resolvedContent === 'string' ? JSON.parse(resolvedContent) : resolvedContent;
     options = await withCompilerReady(options, documentCompilesCpp(resolvedDocument));
     // An extended run continues another's result (`continuesResultPath`, the main process's own): a copy in this job's folder,
     // so the run it continues can be released at once without taking the file from under the engine.

@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <iterator>
 #include <stdexcept>
 
 namespace konjugate::jsonText {
@@ -90,6 +92,45 @@ std::string asDecodedUtf8(std::string_view bytes) {
     return out;
 }
 
+// Whether the bytes are UTF-8 as the WHATWG decoder reads it (asDecodedUtf8 would return them as they are), checked without copying them:
+// a model's text is ASCII almost throughout, with a unit's degree sign or a name's letter here and there, so eight bytes are looked at at once.
+bool isUtf8(std::string_view bytes) {
+    const auto* data = reinterpret_cast<const unsigned char*>(bytes.data());
+    const std::size_t size = bytes.size();
+    std::size_t index = 0;
+    while (index < size) {
+        while (index + 8 <= size) {
+            std::uint64_t word;
+            std::memcpy(&word, data + index, 8);
+            if (word & 0x8080808080808080ULL) break;
+            index += 8;
+        }
+        if (index >= size) break;
+        const auto byte = data[index];
+        if (byte < 0x80) { ++index; continue; }
+        std::size_t needed;
+        unsigned lower = 0x80, upper = 0xBF;
+        if (byte >= 0xC2 && byte <= 0xDF) {
+            needed = 1;
+        } else if (byte >= 0xE0 && byte <= 0xEF) {
+            needed = 2;
+            if (byte == 0xE0) lower = 0xA0;
+            if (byte == 0xED) upper = 0x9F;
+        } else if (byte >= 0xF0 && byte <= 0xF4) {
+            needed = 3;
+            if (byte == 0xF0) lower = 0x90;
+            if (byte == 0xF4) upper = 0x8F;
+        } else {
+            return false;
+        }
+        if (index + needed >= size) return false;
+        if (data[index + 1] < lower || data[index + 1] > upper) return false;
+        for (std::size_t offset = 2; offset <= needed; ++offset) if ((data[index + offset] & 0xC0) != 0x80) return false;
+        index += needed + 1;
+    }
+    return true;
+}
+
 // The next code point of WTF-8 text at `index` (which it moves past it), and how many bytes it took.
 std::uint32_t nextCodePoint(std::string_view text, std::size_t& index) {
     const auto byte = static_cast<unsigned char>(text[index]);
@@ -116,7 +157,7 @@ bool isJavaScriptWhitespace(std::uint32_t codePoint) {
 
 class Parser {
 public:
-    explicit Parser(std::string_view text) : text_(text) {}
+    Parser(std::string_view text, std::string_view skippedKey) : text_(text), skippedKey_(skippedKey) {}
 
     Value document() {
         skipWhitespace();
@@ -158,6 +199,8 @@ private:
         return Value::ofNumber(parseNumber());
     }
 
+    // An object's members and an array's items are gathered on a stack the parser keeps, then moved into a vector of their own size: a
+    // model holds millions of small objects and arrays, and a vector grown (or reserved) one at a time allocated several times for each.
     Value parseObject(int depth) {
         ++position_;
         auto value = Value::object();
@@ -166,8 +209,7 @@ private:
             ++position_;
             return value;
         }
-        // Room for the keys of most objects of a model at once, rather than growing one key at a time.
-        value.members.reserve(8);
+        const auto base = members_.size();
         while (true) {
             skipWhitespace();
             if (position_ >= text_.size() || text_[position_] != '"') fail();
@@ -176,15 +218,23 @@ private:
             if (position_ >= text_.size() || text_[position_] != ':') fail();
             ++position_;
             skipWhitespace();
-            auto item = parseValue(depth + 1);
+            Value item;
+            // The member the caller will take out unread: checked to be JSON, as JSON.parse would, and kept as null in its place.
+            if (depth == 0 && !skippedKey_.empty() && key == skippedKey_) skipValue(depth + 1);
+            else item = parseValue(depth + 1);
             // A key given twice keeps its first place and takes the last value, as JSON.parse does.
-            auto* same = value.member(key);
-            if (same) *same = std::move(item);
-            else value.members.emplace_back(std::move(key), std::move(item));
+            auto same = std::find_if(members_.begin() + static_cast<std::ptrdiff_t>(base), members_.end(), [&](const auto& member) { return member.first == key; });
+            if (same != members_.end()) same->second = std::move(item);
+            else members_.emplace_back(std::move(key), std::move(item));
             skipWhitespace();
             if (position_ >= text_.size()) fail();
             if (text_[position_] == ',') { ++position_; continue; }
-            if (text_[position_] == '}') { ++position_; return value; }
+            if (text_[position_] == '}') {
+                ++position_;
+                value.members.assign(std::make_move_iterator(members_.begin() + static_cast<std::ptrdiff_t>(base)), std::make_move_iterator(members_.end()));
+                members_.resize(base);
+                return value;
+            }
             fail();
         }
     }
@@ -197,15 +247,57 @@ private:
             ++position_;
             return value;
         }
+        const auto base = items_.size();
         while (true) {
             skipWhitespace();
-            value.items.push_back(parseValue(depth + 1));
+            items_.push_back(parseValue(depth + 1));
             skipWhitespace();
             if (position_ >= text_.size()) fail();
             if (text_[position_] == ',') { ++position_; continue; }
-            if (text_[position_] == ']') { ++position_; return value; }
+            if (text_[position_] == ']') {
+                ++position_;
+                value.items.assign(std::make_move_iterator(items_.begin() + static_cast<std::ptrdiff_t>(base)), std::make_move_iterator(items_.end()));
+                items_.resize(base);
+                return value;
+            }
             fail();
         }
+    }
+
+    // A value read only to check it is JSON, as parseValue would read it, and nothing kept.
+    void skipValue(int depth) {
+        if (depth > 100000) fail();
+        if (position_ >= text_.size()) fail();
+        const auto character = text_[position_];
+        if (character == '{' || character == '[') {
+            const char close = character == '{' ? '}' : ']';
+            ++position_;
+            skipWhitespace();
+            if (position_ < text_.size() && text_[position_] == close) {
+                ++position_;
+                return;
+            }
+            while (true) {
+                skipWhitespace();
+                if (close == '}') {
+                    if (position_ >= text_.size() || text_[position_] != '"') fail();
+                    skipString();
+                    skipWhitespace();
+                    if (position_ >= text_.size() || text_[position_] != ':') fail();
+                    ++position_;
+                    skipWhitespace();
+                }
+                skipValue(depth + 1);
+                skipWhitespace();
+                if (position_ >= text_.size()) fail();
+                if (text_[position_] == ',') { ++position_; continue; }
+                if (text_[position_] == close) { ++position_; return; }
+                fail();
+            }
+        }
+        if (character == '"') { skipString(); return; }
+        if (consume("true") || consume("false") || consume("null")) return;
+        scanNumber();
     }
 
     unsigned hexQuad() {
@@ -220,6 +312,27 @@ private:
             else fail();
         }
         return value;
+    }
+
+    // A string checked as parseString reads it, nothing kept.
+    void skipString() {
+        ++position_;
+        while (true) {
+            while (position_ < text_.size() && text_[position_] != '"' && text_[position_] != '\\' && static_cast<unsigned char>(text_[position_]) >= 0x20) {
+                ++position_;
+            }
+            if (position_ >= text_.size()) fail();
+            const auto character = text_[position_];
+            if (character == '"') { ++position_; return; }
+            if (character != '\\') fail();
+            ++position_;
+            if (position_ >= text_.size()) fail();
+            switch (text_[position_++]) {
+            case '"': case '\\': case '/': case 'b': case 'f': case 'n': case 'r': case 't': break;
+            case 'u': hexQuad(); break;
+            default: fail();
+            }
+        }
     }
 
     std::string parseString() {
@@ -275,7 +388,8 @@ private:
         }
     }
 
-    double parseNumber() {
+    // A number's text as JSON writes it (the position moved past it), where it starts.
+    std::size_t scanNumber() {
         const auto start = position_;
         if (position_ < text_.size() && text_[position_] == '-') ++position_;
         const auto digits = [&] {
@@ -294,6 +408,11 @@ private:
             if (position_ < text_.size() && (text_[position_] == '+' || text_[position_] == '-')) ++position_;
             if (digits() == 0) fail();
         }
+        return start;
+    }
+
+    double parseNumber() {
+        const auto start = scanNumber();
         // strtod needs the number ended; a short one is copied to the stack rather than into a string of its own.
         const auto length = position_ - start;
         char buffer[64];
@@ -307,7 +426,10 @@ private:
     }
 
     std::string_view text_;
+    std::string_view skippedKey_;
     std::size_t position_ = 0;
+    std::vector<std::pair<std::string, Value>> members_;
+    std::vector<Value> items_;
 };
 
 // Whether a key is an array index, which a JavaScript object keeps before its other keys, in the order of their numbers.
@@ -424,11 +546,11 @@ void Value::set(const std::string& key, Value value) {
     members.emplace_back(key, std::move(value));
 }
 
-Value parse(std::string_view text) {
-    // Text all ASCII (most models) is UTF-8 as it is, parsed where it lies.
-    if (std::all_of(text.begin(), text.end(), [](char character) { return static_cast<unsigned char>(character) < 0x80; })) return Parser(text).document();
+Value parse(std::string_view text, std::string_view skippedKey) {
+    // Text that is UTF-8 already (every model the app writes) is parsed where it lies; other text as Buffer.toString would read it.
+    if (isUtf8(text)) return Parser(text, skippedKey).document();
     const auto decoded = asDecodedUtf8(text);
-    return Parser(decoded).document();
+    return Parser(decoded, skippedKey).document();
 }
 
 std::string stringify(const Value& value, int indent) {

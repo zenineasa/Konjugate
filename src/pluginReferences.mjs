@@ -49,7 +49,7 @@ const neededReference = (implementation) => isPluginReference(implementation) &&
 // document, changed in place and given back as a document (a model too large for one text never becomes one: docs/proposals/largerProjects.md).
 export async function resolveReferencesInDocument(content, resolveImplementation, { owned = false } = {}) {
     // Text naming no implementation is given back as it is, unread: a large model is not parsed for nothing.
-    if (typeof content === 'string' && !content.includes('\\u') && !content.includes('"implementation"')) return content;
+    if (typeof content === 'string' && !/\\u|"implementation"/.test(content)) return content;
     const document = typeof content === 'string' ? JSON.parse(content) : owned ? content : structuredClone(content);
     let changed = false;
     for (const [holder, implementation, owner] of implementationsOf(document)) {

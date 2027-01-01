@@ -263,7 +263,14 @@ try {
         models.push([`${model.name}, across two components`, migrateLegacySubsystems(acrossTwo)]);
     }
     const diffusion = diffusionArray();
-    models.push(['a diffusion array, live', liveArray(diffusion) ?? diffusion.arrayed]);
+    const liveDiffusion = liveArray(diffusion);
+    assert.ok(liveDiffusion, 'The diffusion array has a parameter of its own to make live.');
+    models.push(['a diffusion array, live', liveDiffusion]);
+    // In a component: the shared parameter made for it is numbered after the definition's copies too, which the engine otherwise leaves unread.
+    const liveInOne = structuredClone(liveDiffusion);
+    liveInOne.subsystems = [{ id: 9_000_000, name: 'Rod', parentSubsystemId: null, position: [0, 0, 0] }];
+    liveInOne.nodes.forEach((entry) => { entry.subsystemId = 9_000_000; });
+    models.push(['a diffusion array, live, in a component', migrateLegacySubsystems(liveInOne)]);
 
     // ---- Port signals ------------------------------------------------------------------------------------------------------------------
     const schedule = { kind: 'schedule', interpolation: 'hold', samples: [[0, 20], [1, 21]] };
@@ -325,6 +332,43 @@ try {
         await compare(`${name}, in chunks`, text, encoded);
     }
     console.log(`✓ A document prepared already is as it was, and ${chunkedModels.length} models handed over in chunks are prepared as the app prepared them.`);
+
+    // ---- Subsystem definitions the engine checks but leaves unread -------------------------------------------------------------------
+    // Text JSON.parse refuses inside them is refused as anywhere else; text that is not UTF-8 is read as the app reads it, there and elsewhere.
+    const component = JSON.stringify(migrateLegacySubsystems(plant()));
+    assert.ok(component.includes('"subsystemDefinitions":[{'), 'The component model has definitions.');
+    for (const [name, broken] of [
+        ['a value JSON does not know', component.replace('"subsystemDefinitions":[{', '"subsystemDefinitions":[{"odd":tru,')],
+        ['a bad escape', component.replace('"subsystemDefinitions":[{', '"subsystemDefinitions":[{"odd":"\\q",')],
+        ['a control character', component.replace('"subsystemDefinitions":[{', '"subsystemDefinitions":[{"odd":"\u0001",')],
+        ['a number cut short', component.replace('"subsystemDefinitions":[{', '"subsystemDefinitions":[{"odd":1.,')],
+        ['a missing comma', component.replace('"subsystemDefinitions":[{', '"subsystemDefinitions":[{"odd":1 "even":2,')],
+        ['an unclosed list', component.replace(/"subsystemDefinitions":\[/, '"subsystemDefinitions":[[')]
+    ]) {
+        assert.throws(() => JSON.parse(broken), undefined, `${name}: JSON.parse refuses it.`);
+        const path = join(directory, `broken${++made}.kjt`);
+        await writeFile(path, await encodeEngineInput(broken));
+        const { code } = await engine(['prepare', path, '--output', join(directory, `broken${made}.json`)]);
+        assert.notEqual(code, 0, `${name} in the subsystem definitions: the engine refuses it too.`);
+    }
+    const duplicated = component.replace('"subsystemDefinitions":[{', '"subsystemDefinitions":[],"subsystemDefinitions":[{"a":"\\u00e9\\ud800"},{');
+    await compare('definitions given twice, with escapes', duplicated);
+    // Bytes that are not UTF-8 (a Latin-1 é, in a name and in the definitions): the engine input written with an ASCII stand-in of the
+    // same length, then the byte put in its place.
+    const standIn = component.replace('"name":"Tank"', '"name":"Tank \x01"').replace('"subsystemDefinitions":[{', '"subsystemDefinitions":[{"b":"\x01",');
+    const notUtf8 = Buffer.from(standIn.replaceAll('\x01', 'e'), 'latin1');
+    for (let at = standIn.indexOf('\x01'); at >= 0; at = standIn.indexOf('\x01', at + 1)) notUtf8[at] = 0xe9;
+    const input = await encodeEngineInput(standIn.replaceAll('\x01', 'e'));
+    const payloadAt = input.length - notUtf8.length;
+    assert.equal(input.subarray(payloadAt).toString('latin1'), standIn.replaceAll('\x01', 'e'), 'The model is the input\'s last bytes.');
+    notUtf8.copy(input, payloadAt);
+    const notUtf8Path = join(directory, `notUtf8${++made}.kjt`);
+    await writeFile(notUtf8Path, input);
+    const engineNotUtf8 = await preparedByEngine(notUtf8Path);
+    const appNotUtf8 = preparedByApp(notUtf8.toString('utf8'));
+    if (engineNotUtf8 !== appNotUtf8) assert.fail(`text that is not UTF-8: the engine's prepared document differs from the app's ${firstDifference(engineNotUtf8, appNotUtf8)}`);
+    assert.ok(appNotUtf8.includes('Tank \ufffd'), 'The byte is read as U+FFFD.');
+    console.log('✓ Subsystem definitions left unread are still checked: text JSON.parse refuses there is refused, a key given twice takes its last value, text that is not UTF-8 is read as the app reads it.');
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

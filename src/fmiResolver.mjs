@@ -751,6 +751,10 @@ export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
     };
 }
 
+// An escape (which could spell any name), an implementation or a requirement handled here, looked for in one pass over the text: five
+// searches in turn took 85 ms for a 62 MB model, this one 20 ms.
+const mayNeedFmuResolution = new RegExp(`\\\\u|"(?:implementation|${[fmuStartValuesRequirement, fmuAttachmentsRequirement, bindingTransformsRequirement].join('|')})"`);
+
 // The document-walk counterpart to pluginResolver.mjs's resolveInstalledPlugins, scoped to node
 // implementations only -- `kind: "fmi"` is only ever valid there (see docs/projectSchema.md), not
 // on an edge or source term. Kept as its own pass rather than folded into resolveInstalledPlugins
@@ -760,8 +764,7 @@ export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
 export async function resolveInstalledFmus(content, { fmuDirectory } = {}, { owned = false } = {}) {
     // Text naming no implementation and none of the requirements handled here is given back as it is, unread: a large model is not parsed
     // for nothing (the engine prepares the project it is given, docs/proposals/engineCommandLine.md, stage 2).
-    if (typeof content === 'string' && !content.includes('\\u') && !content.includes('"implementation"')
-        && ![fmuStartValuesRequirement, fmuAttachmentsRequirement, bindingTransformsRequirement].some((name) => content.includes(`"${name}"`))) return content;
+    if (typeof content === 'string' && !mayNeedFmuResolution.test(content)) return content;
     const document = typeof content === 'string' ? JSON.parse(content) : owned ? content : structuredClone(content);
     let changed = false;
     // An FMU that may be loaded only once in a process (canBeInstantiatedOnlyOncePerProcess) cannot be two nodes: refused, naming them.

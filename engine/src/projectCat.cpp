@@ -7,6 +7,7 @@
 // where it differs from zlib's defaults (members after the first, trailing zeros). tests/engine/projectCatParity.mjs compares the two.
 
 #include "projectCat.hpp"
+#include "commandLine.hpp"
 #include "jsonText.hpp"
 #include "konjugate/processExit.hpp"
 #include "projectContainer.hpp"
@@ -718,7 +719,7 @@ void catCommand(int argc, char** argv) {
 #else
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
-    const std::string usage = "konjugate cat <project.kjt>";
+    const std::string usage = invokedName() + " cat <project.kjt>";
     if (argc != 3) {
         std::cerr << "INVALID_USAGE: " << (argc < 3 ? std::string("cat needs a project.") : "cat takes one project, not \"" + std::string(argv[3]) + "\" as well.")
                   << " Usage: " << usage << std::endl;

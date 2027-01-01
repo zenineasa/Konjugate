@@ -33,7 +33,8 @@ RunFolders runFoldersFrom(int argc, char** argv);
 // Whether `name` (without its dashes) is one of the three folder options.
 bool isFolderOption(const std::string& name);
 
-// The folder this engine's executable is in (empty when it cannot be found).
+// This engine's executable, and the folder it is in (empty when it cannot be found).
+std::filesystem::path executablePath();
 std::filesystem::path executableDirectory();
 
 // The engine's SDK, the folder holding include/konjugate and src/providerWorker.cpp, which programs are built against: beside the

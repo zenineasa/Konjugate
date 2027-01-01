@@ -1,7 +1,7 @@
 /* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The command line (konjugate --cli), run as a person or a script runs it: the app itself, started with --cli, its exit code and what it
-// prints. `run`, `validate`, `cat` and `describeFmu` are the engine's own commands, which the app hands to it with its folders
+// prints. `run`, `validate`, `cat`, `describeFmu`, `batch` and `batch-merge` are the engine's own commands, which the app hands to it with its folders
 // (src/cliLauncher.mjs); since stage 5 the engine prepares every project itself, FMUs too (docs/proposals/engineCommandLine.md), and the
 // tests below hold the app's --cli to the engine on its own, byte for byte (tests/engine/portableCommandLine.mjs holds the engine to the
 // app's path as it was). It needs the native engine built (npm run build:engine), so it is not part of
@@ -249,6 +249,26 @@ test('the engine\'s refusals keep --cli\'s exit codes, with their codes on stand
 
 // The start-up of `--cli validate` against the engine on its own (docs/proposals/engineCommandLine.md: 0.9 s warm before, almost all of it
 // loading the app). Reported, not asserted: a busy computer's timing says nothing about the code.
+test('batch and batch-merge go to the engine, which names itself konjugate, and give the engine\'s own bytes', async () => {
+    const table = join(folder, 'batchTable.csv');
+    await writeFile(table, 'Conduction.conductance,Hot body.temperature\n20,330\n45,360\n70,390\n');
+    const common = ['--parameters', table, '--target-time', '5', '--summary', 'Hot body.temperature'];
+    const throughApp = await konjugate(['batch', example, ...common, '--output-dir', join(folder, 'batchApp')]);
+    assert.equal(throughApp.code, 0, throughApp.stderr);
+    const alone = await konjugate(['batch', example, ...common, '--output-dir', join(folder, 'batchAlone')], { alone: true });
+    assert.equal(alone.code, 0, alone.stderr);
+    for (const file of ['summary.csv', 'batch.json', 'parameters.csv', 'runs/row-1.csv', 'runs/row-3.csv']) {
+        assert.equal(await readFile(join(folder, 'batchApp', file), 'utf8'), await readFile(join(folder, 'batchAlone', file), 'utf8'), file);
+    }
+    const merged = await konjugate(['batch-merge', join(folder, 'batchApp'), '--output-dir', join(folder, 'batchMerged')]);
+    assert.equal(merged.code, 0, merged.stderr);
+    assert.equal(await readFile(join(folder, 'batchMerged', 'summary.csv'), 'utf8'), await readFile(join(folder, 'batchApp', 'summary.csv'), 'utf8'));
+    // The engine's usage, through the app, names the command a person types.
+    const usage = await konjugate(['batch']);
+    assert.equal(usage.code, 2);
+    assert.match(usage.stderr, /^INVALID_USAGE: batch needs a project\. Usage: konjugate batch <project\.kjt>/m);
+});
+
 test('the start-up of --cli validate, measured', async (t) => {
     const time = async (alone) => {
         const started = performance.now();

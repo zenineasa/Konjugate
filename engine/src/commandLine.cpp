@@ -1,6 +1,7 @@
 /* Copyright © 2027 Zenin Easa Panthakkalakath */
 
 #include "commandLine.hpp"
+#include "portableCommands.hpp"
 #include "documentPreparation.hpp"
 #include "engineProtocol.pb.h"
 #include "fmuResolution.hpp"
@@ -39,27 +40,12 @@
 #endif
 
 namespace konjugate {
-namespace {
+namespace portable {
 
 using jsonText::Value;
 using boost::property_tree::ptree;
 
 // ---- Refusals ------------------------------------------------------------------------------------------------------------------------
-
-// A command refused: its stable code, its English message and the values the message holds. Exit statuses are docs/engineCli.md's.
-struct Refusal : std::runtime_error {
-    Refusal(std::string codeGiven, const std::string& message, Value valuesGiven, int exitStatusGiven)
-        : std::runtime_error(message), code(std::move(codeGiven)), values(std::move(valuesGiven)), exitStatus(exitStatusGiven) {}
-    std::string code;
-    Value values;
-    int exitStatus;
-};
-
-constexpr int exitValidationErrors = 2;
-constexpr int exitInvalidInput = 3;
-constexpr int exitCredentials = 4;
-constexpr int exitFailed = 5;
-constexpr int exitUsage = 64;
 
 Value valuesOf(std::initializer_list<std::pair<const char*, std::string>> entries) {
     auto values = Value::object();
@@ -120,10 +106,13 @@ struct Arguments {
     }
 };
 
-const std::string runUsage = "konjugate run <project.kjt> [--configuration <name|id|file.json>] [--target-time <seconds>] [--record-array-parts] "
-                             "[--output-csv <file>] [--output-kjt <file>] [--report <file.json>] [--no-fmus | --build-fmus] [--library <dir>] [--toolchains <dir>] "
-                             "[--cache <dir>]";
-const std::string validateUsage = "konjugate validate <project.kjt> [--report <file.json>] [--no-fmus | --build-fmus] [--library <dir>] [--toolchains <dir>] [--cache <dir>]";
+std::string runUsage() {
+    return invokedName() + " run <project.kjt> [--configuration <name|id|file.json>] [--target-time <seconds>] [--record-array-parts] "
+           "[--output-csv <file>] [--output-kjt <file>] [--report <file.json>] [--no-fmus | --build-fmus] [--library <dir>] [--toolchains <dir>] [--cache <dir>]";
+}
+std::string validateUsage() {
+    return invokedName() + " validate <project.kjt> [--report <file.json>] [--no-fmus | --build-fmus] [--library <dir>] [--toolchains <dir>] [--cache <dir>]";
+}
 
 // As the app's --cli splits them (src/cliArgs.mjs): `--name value`, a switch that takes no value (--record-array-parts, --no-fmus,
 // --build-fmus) anywhere, and the project. What the command does not take is refused, so a mistyped option is never quietly left out.
@@ -138,7 +127,7 @@ Arguments parseArguments(int argc, char** argv) {
                                              : std::set<std::string>{"report", "library", "toolchains", "cache"};
     // --no-fmus refuses any project with an FMU node; --build-fmus builds an FMU from its sources where it has no binary for this computer (fmuResolution.hpp).
     const std::set<std::string> switches = run ? std::set<std::string>{"record-array-parts", "no-fmus", "build-fmus"} : std::set<std::string>{"no-fmus", "build-fmus"};
-    const auto& usage = run ? runUsage : validateUsage;
+    const auto usage = run ? runUsage() : validateUsage();
     std::vector<std::string> positionals;
     for (int index = 2; index < argc; ++index) {
         const std::string token = argv[index];
@@ -208,15 +197,6 @@ void refuseUnknownRequirements(const ptree& document) {
         }
     }
 }
-
-// A project as the portable commands read it: its document as a tree for the engine, its text, and, for a run, what its programs need of
-// the toolchains (toolchains.cpp needsOfText, read from the document as prepared).
-struct ReadProject {
-    OpenedProject opened;
-    ptree document;
-    std::string text;
-    toolchains::Needs needs;
-};
 
 // What the engine does after the document's preparation (documentPreparation.cpp): the plugins a project names resolved from the library
 // (pluginResolution.cpp), then its FMUs (fmuResolution.cpp), those it keeps unpacked into the cache.
@@ -564,12 +544,6 @@ std::filesystem::path temporaryDirectory() {
     throw std::runtime_error("A temporary folder for the run could not be made.");
 }
 
-struct ChosenConfiguration {
-    ptree tree;
-    std::string name;
-    std::optional<double> targetTime;
-};
-
 std::optional<double> positiveNumber(const Value* value) {
     if (!value || !value->isNumber() || !std::isfinite(value->number) || value->number <= 0) return std::nullopt;
     return value->number;
@@ -655,29 +629,26 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
     exitImmediately(status);
 }
 
-[[noreturn]] void runCommand(const Arguments& arguments) {
-    const auto report = arguments.value("report");
-    const auto csvPath = arguments.value("output-csv");
-    const auto kjtPath = arguments.value("output-kjt");
-    const auto folders = runFoldersFrom(arguments.argc, arguments.argv);
-    auto project = readProject(arguments.project, true, folders, arguments.switches);
-    Value document;
-    try {
-        document = jsonText::parse(project.text);
-    } catch (const std::exception&) {
-        refuse("CORRUPT_PAYLOAD", "Could not read or decode \"" + arguments.project + "\": the project's model is not valid JSON.", valuesOf({{"path", arguments.project}}), exitInvalidInput);
+// A CSV field as src/resultExport.mjs writes one: quoted, its quotes doubled, when it holds a quote, a comma or a line end.
+std::string csvField(const std::string& text) {
+    if (text.find_first_of("\",\n") == std::string::npos) return text;
+    std::string out = "\"";
+    for (const auto character : text) {
+        if (character == '"') out += '"';
+        out += character;
     }
-    auto chosen = chooseConfiguration(document, project.document, arguments.value("configuration"));
-    const double targetTime = targetTimeOf(arguments.value("target-time"), chosen);
+    return out + "\"";
+}
 
-    // The configuration as the app's run gives it (src/main.mjs runCliMode, src/engineAdapter.mjs startEngineRun): the chosen one with the
-    // target time, as fast as it can go, and every node watched for instability unless it says otherwise.
-    auto& configuration = chosen.tree;
+// The configuration as the app's run gives it (src/main.mjs runCliMode, src/engineAdapter.mjs startEngineRun): the chosen one with the
+// target time, as fast as it can go, and every node watched for instability unless it says otherwise.
+ptree runConfigurationFor(const ChosenConfiguration& chosen, double targetTime, bool recordArrayParts, const RunFolders& folders, const ReadProject& project) {
+    auto configuration = chosen.tree;
     configuration.put("targetTime", jsonText::numberText(targetTime));
     configuration.erase("pacing");
     configuration.put("pacing.mode", "fastest");
     configuration.put("pacing.simulationSecondsPerWallSecond", "1");
-    if (arguments.switches.contains("record-array-parts")) configuration.put("recordArrayParts", "true");
+    if (recordArrayParts) configuration.put("recordArrayParts", "true");
     // The toolchains its programs run with, found and made ready here as the app did before a run (toolchains.cpp): the engine's SDK, the
     // build folder in the cache, the execution mode, and the compiler and Python by the app's rule.
     {
@@ -703,6 +674,52 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
         configuration.add_child("stabilityMonitoring", stabilityMonitoring);
     }
 
+    return configuration;
+}
+
+// One run of `document` with `configuration` into `directory`, its result file's bytes (docs/resultFileFormat.md) and their columns. A run
+// that fails is refused with ENGINE_FAILURE, its failure code among the values when it has one.
+SimulatedRun simulateRun(const ptree& document, const ptree& configuration, const std::shared_ptr<const ExecutionPlan>& plan, const std::filesystem::path& resultPath) {
+    try {
+        runSimulation(document, configuration, resultPath, nullptr, nullptr, plan);
+    } catch (const Refusal&) {
+        throw;
+    } catch (const std::exception& error) {
+        auto values = valuesOf({{"reason", error.what()}});
+        if (const auto* coded = dynamic_cast<const MessageCode*>(&error); coded && !coded->code().empty()) values.set("failureCode", Value::ofString(coded->code()));
+        refuse("ENGINE_FAILURE", error.what(), std::move(values), exitFailed);
+    }
+    SimulatedRun run;
+    {
+        std::ifstream stream(resultPath, std::ios::binary);
+        std::ostringstream buffer;
+        buffer << stream.rdbuf();
+        run.resultBytes = buffer.str();
+    }
+    try {
+        run.columns = readResultColumns(run.resultBytes);
+    } catch (const std::exception& error) {
+        refuse("ENGINE_FAILURE", std::string("The run's result could not be read: ") + error.what(), valuesOf({{"reason", error.what()}}), exitFailed);
+    }
+    return run;
+}
+
+[[noreturn]] void runCommand(const Arguments& arguments) {
+    const auto report = arguments.value("report");
+    const auto csvPath = arguments.value("output-csv");
+    const auto kjtPath = arguments.value("output-kjt");
+    const auto folders = runFoldersFrom(arguments.argc, arguments.argv);
+    auto project = readProject(arguments.project, true, folders, arguments.switches);
+    Value document;
+    try {
+        document = jsonText::parse(project.text);
+    } catch (const std::exception&) {
+        refuse("CORRUPT_PAYLOAD", "Could not read or decode \"" + arguments.project + "\": the project's model is not valid JSON.", valuesOf({{"path", arguments.project}}), exitInvalidInput);
+    }
+    auto chosen = chooseConfiguration(document, project.document, arguments.value("configuration"));
+    const double targetTime = targetTimeOf(arguments.value("target-time"), chosen);
+    const auto configuration = runConfigurationFor(chosen, targetTime, arguments.switches.contains("record-array-parts"), folders, project);
+
     std::cout << "Running \"" << arguments.project << "\" with configuration \"" << chosen.name << "\" for " << jsonText::numberText(targetTime)
               << "s of simulated time..." << std::endl;
     const auto validation = validateModel(project.document);
@@ -714,29 +731,9 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
         std::filesystem::path path;
         ~Cleanup() { std::error_code ignored; std::filesystem::remove_all(path, ignored); }
     } cleanup{directory};
-    const auto resultPath = directory / "simulationResult.bin";
-    try {
-        runSimulation(project.document, configuration, resultPath, nullptr, nullptr, validation.plan);
-    } catch (const Refusal&) {
-        throw;
-    } catch (const std::exception& error) {
-        auto values = valuesOf({{"reason", error.what()}});
-        if (const auto* coded = dynamic_cast<const MessageCode*>(&error); coded && !coded->code().empty()) values.set("failureCode", Value::ofString(coded->code()));
-        refuse("ENGINE_FAILURE", error.what(), std::move(values), exitFailed);
-    }
-    std::string resultBytes;
-    {
-        std::ifstream stream(resultPath, std::ios::binary);
-        std::ostringstream buffer;
-        buffer << stream.rdbuf();
-        resultBytes = buffer.str();
-    }
-    ResultColumns columns;
-    try {
-        columns = readResultColumns(resultBytes);
-    } catch (const std::exception& error) {
-        refuse("ENGINE_FAILURE", std::string("The run's result could not be read: ") + error.what(), valuesOf({{"reason", error.what()}}), exitFailed);
-    }
+    const auto simulated = simulateRun(project.document, configuration, validation.plan, directory / "simulationResult.bin");
+    const auto& resultBytes = simulated.resultBytes;
+    const auto& columns = simulated.columns;
 
     auto written = Value::array();
     const auto output = [&](const std::string& path, const std::function<std::string()>& bytes) {
@@ -784,7 +781,31 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
 
 }
 
+using namespace portable;
+
 std::string konjugateVersion() { return KONJUGATE_VERSION; }
+
+namespace {
+std::string& invokedNameStorage() {
+    static std::string name = "konjugate";
+    return name;
+}
+}
+
+void rememberInvokedName(const char* argv0) {
+    if (!argv0 || !*argv0) return;
+    std::string name = argv0;
+    const auto slash = name.find_last_of("/\\");
+    if (slash != std::string::npos) name = name.substr(slash + 1);
+    if (name.size() > 4) {
+        auto extension = name.substr(name.size() - 4);
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+        if (extension == ".exe") name.resize(name.size() - 4);
+    }
+    if (!name.empty()) invokedNameStorage() = name;
+}
+
+const std::string& invokedName() { return invokedNameStorage(); }
 
 bool isPortableCommand(int argc, char** argv) {
     if (argc < 2) return false;
@@ -912,15 +933,7 @@ std::string resultCsv(const Value& document, const ResultColumns& result) {
     for (const auto& signal : signals) ++counts[signal.header];
     for (auto& signal : signals) if (counts[signal.header] > 1 && !signal.path.empty()) signal.header = signal.path + " / " + signal.header;
 
-    const auto field = [](const std::string& text) {
-        if (text.find_first_of("\",\n") == std::string::npos) return text;
-        std::string out = "\"";
-        for (const auto character : text) {
-            if (character == '"') out += '"';
-            out += character;
-        }
-        return out + "\"";
-    };
+    const auto& field = csvField;
     const auto width = result.stateIds.size();
     std::vector<std::optional<std::size_t>> positions;
     bool anyFound = false;

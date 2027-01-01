@@ -1,7 +1,7 @@
 /* Copyright © 2027 Zenin Easa Panthakkalakath */
 
-// The app's `konjugate --cli run`, `konjugate --cli validate`, `konjugate --cli cat` and `konjugate --cli describeFmu` as a launcher
-// (docs/proposals/engineCommandLine.md, stages 1, 4 and 5, recommendation 3): the engine itself runs the command, with the same arguments,
+// The app's `konjugate --cli run`, `konjugate --cli validate`, `konjugate --cli cat`, `konjugate --cli describeFmu`, `konjugate --cli batch`
+// and `konjugate --cli batch-merge` as a launcher (docs/proposals/engineCommandLine.md, stages 1, 4, 5 and 7, recommendation 3): the engine itself runs the command, with the same arguments,
 // standard input, output and error, so a project gives the same files and the same answers from the app as from the engine on its own, and
 // nothing here computes them. src/mainEntry.mjs starts it before the app is loaded at all.
 //
@@ -10,7 +10,8 @@
 // --toolchains, where Konjugate's compiler and Python are unpacked and its Python environment made, which the engine finds or makes ready
 // when a program needs them; --cache, where programs are built, the FMUs a project keeps are unpacked and FMUs built from their sources
 // (--build-fmus) are kept. KONJUGATE_PROVIDER_SETTINGS names the app's Settings › Providers file, which the engine chooses the compiler and
-// Python by, as the app's windows do. `cat` reads nothing but the project.
+// Python by, as the app's windows do. `cat` reads nothing but the project, and `batch-merge` nothing but batch folders. The engine is
+// started under the name `konjugate`, which its usage lines say, as the engine on its own is named.
 //
 // The engine prepares every project itself (stage 5: FMUs too): the app runs none of these commands on a path of its own. Without an engine
 // the launcher answers null, and src/main.mjs's runCliMode says the engine is unavailable.
@@ -22,9 +23,9 @@ import { join } from 'node:path';
 import { resolveEnginePath } from './enginePath.mjs';
 import { snapLayout } from './snapEnvironment.mjs';
 
-export const engineCommands = Object.freeze(['run', 'validate', 'cat', 'describeFmu']);
+export const engineCommands = Object.freeze(['run', 'validate', 'cat', 'describeFmu', 'batch', 'batch-merge']);
 // The commands given the app's folders: those that read a model's plugins, programs and FMUs, or an FMU's builds.
-const commandsWithFolders = Object.freeze(['run', 'validate', 'describeFmu']);
+const commandsWithFolders = Object.freeze(['run', 'validate', 'describeFmu', 'batch']);
 
 export function cliExitCode(command, engineStatus) {
     if (engineStatus === 0) return 0;
@@ -66,6 +67,7 @@ export async function launchEngineCommand(args, locations, folders = null) {
     if (!executable) return null;
     return new Promise((resolve) => {
         const child = spawn(executable, folders && withFolders ? engineArguments(args, folders) : args, {
+            argv0: 'konjugate',
             stdio: 'inherit',
             env: { ...process.env, ...(withFolders && folders?.settings && !process.env.KONJUGATE_PROVIDER_SETTINGS ? { KONJUGATE_PROVIDER_SETTINGS: folders.settings } : {}) }
         });

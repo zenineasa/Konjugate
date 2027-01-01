@@ -2,7 +2,8 @@
 
 // The app's --cli as a launcher passes the engine the app's folders (docs/proposals/engineCommandLine.md, stage 3; src/cliLauncher.mjs):
 // the library plugins are installed in, the toolchains folder, the cache, and the Settings › Providers file, unless the person named one.
-// `cat` is the engine's too (stage 4), given the project alone, and `describeFmu` (stage 5), given the folders; none is left to the app.
+// `cat` is the engine's too (stage 4), given the project alone, `describeFmu` (stage 5) and `batch` (stage 7), given the folders, and
+// `batch-merge`, given its folders alone; none is left to the app.
 
 import assert from 'node:assert/strict';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -36,8 +37,8 @@ test('the engine\'s exit statuses as --cli says them', () => {
 });
 
 // A stand-in engine that writes down its arguments and KONJUGATE_PROVIDER_SETTINGS, and exits with the status it is told.
-test('cat is handed to the engine with the project alone, run and describeFmu with the app\'s folders, and none is left to the app', { skip: process.platform === 'win32' && 'a shell script stands in for the engine' }, async () => {
-    assert.deepEqual(engineCommands, ['run', 'validate', 'cat', 'describeFmu']);
+test('cat and batch-merge are handed to the engine alone, run, describeFmu and batch with the app\'s folders, and none is left to the app', { skip: process.platform === 'win32' && 'a shell script stands in for the engine' }, async () => {
+    assert.deepEqual(engineCommands, ['run', 'validate', 'cat', 'describeFmu', 'batch', 'batch-merge']);
     const directory = await mkdtemp(join(tmpdir(), 'konjugateLauncher-'));
     const saved = { engine: process.env.KONJUGATE_ENGINE_PATH, settings: process.env.KONJUGATE_PROVIDER_SETTINGS };
     try {
@@ -55,6 +56,15 @@ test('cat is handed to the engine with the project alone, run and describeFmu wi
         assert.equal((await readFile(record, 'utf8')).trim(), 'run a.kjt --library /d/packages --toolchains /d/toolchains --cache /d/engineCache | /d/providers/toolchains.json');
         assert.equal(await launchEngineCommand(['describeFmu', 'Some.fmu'], locations, folders), 0);
         assert.equal((await readFile(record, 'utf8')).trim(), 'describeFmu Some.fmu --library /d/packages --toolchains /d/toolchains --cache /d/engineCache | /d/providers/toolchains.json');
+        // Batch runs (stage 7): a batch reads the project as run does; merging reads only the batch folders.
+        assert.equal(await launchEngineCommand(['batch', 'a.kjt', '--parameters', 't.csv', '--output-dir', 'out'], locations, folders), 0);
+        assert.equal((await readFile(record, 'utf8')).trim(), 'batch a.kjt --parameters t.csv --output-dir out --library /d/packages --toolchains /d/toolchains --cache /d/engineCache | /d/providers/toolchains.json');
+        assert.equal(await launchEngineCommand(['batch-merge', 'one', 'two', '--output-dir', 'all'], locations, folders), 0);
+        assert.equal((await readFile(record, 'utf8')).trim(), 'batch-merge one two --output-dir all |');
+        // A batch with a failed row (1) is a failure.
+        process.env.STAND_IN_STATUS = '1';
+        assert.equal(await launchEngineCommand(['batch', 'a.kjt'], locations, folders), 1);
+        delete process.env.STAND_IN_STATUS;
         // A command that is not the engine's is not launched.
         assert.equal(await launchEngineCommand(['fit', 'a.kjt'], locations, folders), null);
         // An FMU refused (exit 3) is a failure, said as 1.

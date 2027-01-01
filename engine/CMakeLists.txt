@@ -163,6 +163,7 @@ add_library(konjugateCore STATIC
     src/indexReduction.cpp
     src/causalInference.cpp
     src/causalInferenceReport.cpp
+    src/batchRuns.cpp
     src/commandLine.cpp
     src/documentPreparation.cpp
     src/finiteDifferenceGradient.cpp
@@ -182,6 +183,7 @@ add_library(konjugateCore STATIC
     src/projectCat.cpp
     src/pluginResolution.cpp
     src/runFolders.cpp
+    src/samplingDesign.cpp
     src/toolchains.cpp
     src/cppToolchain.cpp
     src/fmuResolution.cpp

@@ -21,7 +21,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { encodeEngineInput, encodeProjectFile } from '../../src/projectFile.mjs';
@@ -251,7 +251,8 @@ try {
     await same(directory, 'a folder');
     const usage = await engine(['cat']);
     assert.equal(usage.code, 64);
-    assert.match(usage.stderr, /^INVALID_USAGE: .*Usage: konjugate cat <project\.kjt>/);
+    // The usage names the engine as it was started (here the file's own name).
+    assert.match(usage.stderr, new RegExp(`^INVALID_USAGE: .*Usage: ${basename(executable).replace(/\.exe$/i, '')} cat <project\\.kjt>`));
     assert.equal((await engine(['cat', repositoryFiles[0], 'extra'])).code, 64);
 
     // Every way of not reading a file the app said in words was said here.

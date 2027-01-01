@@ -5963,6 +5963,9 @@ const cliUsage = 'Usage: konjugate --cli run <project.kjt> [--target-time <secon
     + '       konjugate --cli validate <project.kjt> [--report <file.json>]\n'
     + '       konjugate --cli cat <project.kjt>\n'
     + '       konjugate --cli describeFmu <file.fmu | installed FMU folder> [--report <file.json>]\n'
+    + '       konjugate --cli batch <project.kjt> (--parameters <table.csv> | --design latin-hypercube --ranges <ranges.json> --samples <n> --seed <n>) '
+    + '--output-dir <dir> [--slice <i>/<n>] [--jobs <k>] [--summary <outputs>]\n'
+    + '       konjugate --cli batch-merge <dir>... --output-dir <dir>\n'
     + '       konjugate --cli mcp [--workspace <folder>]\n'
     + pushCliUsage.replace(/^Usage: /, '       ');
 
@@ -6003,9 +6006,9 @@ async function runCliMode() {
         app.exit(await runMcpServerCli(cliArgs.slice(1)));
         return;
     }
-    // `run`, `validate`, `cat` and `describeFmu` are the engine's (src/cliLauncher.mjs; docs/proposals/engineCommandLine.md, stages 1 to 5):
-    // here only when there is no engine.
-    if (['run', 'validate', 'cat', 'describeFmu'].includes(subcommand)) {
+    // `run`, `validate`, `cat`, `describeFmu`, `batch` and `batch-merge` are the engine's (src/cliLauncher.mjs;
+    // docs/proposals/engineCommandLine.md, stages 1 to 7): here only when there is no engine.
+    if (['run', 'validate', 'cat', 'describeFmu', 'batch', 'batch-merge'].includes(subcommand)) {
         if (subcommand === 'cat') app.dock?.hide();
         console.error('ENGINE_UNAVAILABLE: The simulation engine is unavailable.');
         app.exit(1);

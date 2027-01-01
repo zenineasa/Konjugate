@@ -1,6 +1,7 @@
 /* Copyright © 2027 Zenin Easa Panthakkalakath */
 
 #include "toolchains.hpp"
+#include "commandLine.hpp"
 #include "cppToolchain.hpp"
 #include "jsonText.hpp"
 #include "konjugate/processExit.hpp"
@@ -1292,7 +1293,7 @@ void completeProviders(ptree& providers, const RunFolders& folders, const Needs&
 std::string chosenCppCompiler(const RunFolders& folders) { return chooseCompiler(portableSettings(), folders.toolchains, folders.cache); }
 
 void installCommand(int argc, char** argv) {
-    const std::string usage = "konjugate toolchains install [--python] [--zig] [--toolchains <dir>]";
+    const std::string usage = invokedName() + " toolchains install [--python] [--zig] [--toolchains <dir>]";
     std::set<std::string> names;
     for (int index = 3; index < argc; ++index) {
         const std::string token = argv[index];

@@ -4,13 +4,14 @@
 # The engine on its own, checked as a person gets it (docs/proposals/engineCommandLine.md, stage 6): the archive
 # scripts/packEngineArchive.mjs made, unpacked into a fresh folder, its `konjugate` run with no Node and no app, with a PATH of the system's
 # own folders only and fresh library, toolchains and cache folders, so nothing of a Konjugate installed here is used. It runs
-# `capabilities`, `validate`, `run` (to a CSV and to a project) and `cat` on a plain example, and checks what they give. Bash only, so it
+# `capabilities`, `validate`, `run` (to a CSV and to a project), `cat`, and `batch` (in one go, and in two slices merged with `batch-merge`,
+# which must give the same summary.csv and batch.json) on a plain example, and checks what they give. Bash only, so it
 # runs on a clean runner and in a container with nothing else (the release runs it in Rocky Linux 8, whose glibc is 2.28).
 #
 #   scripts/smokeTestEngineArchive.sh <archive or unpacked engine folder> --projects <checkout> [--programs] [--fmus] [--developer-id]
 #
 # --programs also runs a project with a C++ and a Python program (tests/engine/fixtures/engineArchivePrograms.kjt), built with this
-# computer's compiler and Python; --fmus runs examples/pidController/HeatedRoomPid.kjt, whose FMU's glue is compiled the same way. Both
+# computer's compiler and Python, and then as a batch of two rows on two processes; --fmus runs examples/pidController/HeatedRoomPid.kjt, whose FMU's glue is compiled the same way. Both
 # need a C++ compiler on the system's PATH, which a bare container lacks. --developer-id requires the macOS binary to be signed with a
 # Developer ID and the hardened runtime, not ad hoc. On Linux, with objdump, no symbol may need a glibc newer than 2.28.
 
@@ -120,10 +121,29 @@ konjugate cat "$example" > "$work/out/cat.txt"
 head -n 1 "$work/out/cat.txt" | grep -q '"format":"konjugate"' || fail "cat: $(head -n 1 "$work/out/cat.txt")"
 echo "cat: $(wc -l < "$work/out/cat.txt" | tr -d ' ') lines."
 
+printf 'Conduction.conductance,Hot body.temperature\n20,330\n45,360\n70,390\n95,420\n' > "$work/out/table.csv"
+batchArguments=(--parameters "$work/out/table.csv" --target-time 10 --summary "Hot body.temperature,max(Cold body.temperature)")
+konjugate batch "$example" "${folders[@]}" "${batchArguments[@]}" --jobs 2 --output-dir "$work/out/batch" > /dev/null || fail "batch: $(cat "$work/out/batch/batch.json" 2>/dev/null)"
+[ "$(wc -l < "$work/out/batch/summary.csv" | tr -d ' ')" = 5 ] || fail "batch: $(wc -l < "$work/out/batch/summary.csv") lines in summary.csv, not a header and 4 rows."
+[ "$(grep -c ',ok,' "$work/out/batch/summary.csv")" = 4 ] || fail "batch: $(cat "$work/out/batch/summary.csv")"
+[ "$(wc -l < "$work/out/batch/runs/row-3.csv" | tr -d ' ')" = 101 ] || fail "batch: row 3's CSV has $(wc -l < "$work/out/batch/runs/row-3.csv") lines, not 101."
+konjugate batch "$example" "${folders[@]}" "${batchArguments[@]}" --slice 1/2 --output-dir "$work/out/slice1" > /dev/null || fail "batch --slice 1/2."
+konjugate batch "$example" "${folders[@]}" "${batchArguments[@]}" --slice 2/2 --output-dir "$work/out/slice2" > /dev/null || fail "batch --slice 2/2."
+konjugate batch-merge "$work/out/slice1" "$work/out/slice2" --output-dir "$work/out/merged" > /dev/null || fail "batch-merge."
+for file in summary.csv batch.json parameters.csv runs/row-1.csv runs/row-4.csv; do
+    [ "$(cat "$work/out/batch/$file")" = "$(cat "$work/out/merged/$file")" ] || fail "batch-merge: $file differs from the batch run in one go."
+done
+echo "batch: 4 rows on two jobs, and two slices merged into the same summary.csv and batch.json."
+
 if $programs; then
     konjugate run "$projects/tests/engine/fixtures/engineArchivePrograms.kjt" "${folders[@]}" --output-csv "$work/out/programs.csv"
     [ "$(tail -n 1 "$work/out/programs.csv" | tr -d '\r')" = "0.5,1,2,0.5,2,-1" ] || fail "programs: the last sample is $(tail -n 1 "$work/out/programs.csv")."
-    echo "programs: the C++ and the Python program gave the expected values."
+    printf 'Program 20.drive\n2\n3\n' > "$work/out/programTable.csv"
+    konjugate batch "$projects/tests/engine/fixtures/engineArchivePrograms.kjt" "${folders[@]}" --parameters "$work/out/programTable.csv" --jobs 2 \
+        --output-dir "$work/out/programBatch" > "$work/out/programBatch.txt" || fail "programs batch: $(cat "$work/out/programBatch.txt")"
+    grep -q 'on 2 processes' "$work/out/programBatch.txt" || fail "programs batch: $(cat "$work/out/programBatch.txt")"
+    [ "$(tail -n 1 "$work/out/programBatch/runs/row-1.csv" | tr -d '\r')" = "0.5,1,2,0.5,2,-1" ] || fail "programs batch: row 1's last sample is $(tail -n 1 "$work/out/programBatch/runs/row-1.csv")."
+    echo "programs: the C++ and the Python program gave the expected values, alone and as a batch on two processes."
 fi
 if $fmus; then
     konjugate run "$projects/examples/pidController/HeatedRoomPid.kjt" "${folders[@]}" --build-fmus --output-csv "$work/out/heatedRoom.csv"

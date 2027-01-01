@@ -7,6 +7,7 @@
 // tests/engine/fmuResolutionParity.mjs holds it to the app's resolver, kept as the reference in tests/engine/fixtures.
 
 #include "fmuResolution.hpp"
+#include "commandLine.hpp"
 #include "messageArguments.hpp"
 
 #include <algorithm>
@@ -3119,7 +3120,7 @@ Value describeFmu(const FmuFiles& files, const Description& description, const s
 bool resolveFmus(Value& document, const FmuContext& context) { return resolveDocument(document, context); }
 
 void resolveFmusCommand(int argc, char** argv) {
-    const std::string usage = "konjugate resolveFmus <model.json | project.kjt> --output <file.json> [--library <dir>] [--cache <dir>] [--no-fmus] [--build-fmus]";
+    const std::string usage = invokedName() + " resolveFmus <model.json | project.kjt> --output <file.json> [--library <dir>] [--cache <dir>] [--no-fmus] [--build-fmus]";
     std::string outputPath;
     FmuContext context;
     for (int index = 3; index < argc; ++index) {
@@ -3180,7 +3181,7 @@ void resolveFmusCommand(int argc, char** argv) {
 }
 
 void describeFmuCommand(int argc, char** argv) {
-    const std::string usage = "konjugate describeFmu <file.fmu | installed FMU folder> [--report <file.json>] [--library <dir>] [--cache <dir>]";
+    const std::string usage = invokedName() + " describeFmu <file.fmu | installed FMU folder> [--report <file.json>] [--library <dir>] [--cache <dir>]";
     if (argc < 3 || std::string(argv[2]).rfind("--", 0) == 0) {
         std::cerr << "INVALID_USAGE: Usage: " << usage << '\n';
         exitImmediately(64);

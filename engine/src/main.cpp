@@ -2,6 +2,7 @@
 
 #include "causalInference.hpp"
 #include "causalInferenceReport.hpp"
+#include "batchRuns.hpp"
 #include "commandLine.hpp"
 #include "cppToolchain.hpp"
 #include "documentPreparation.hpp"
@@ -233,6 +234,8 @@ konjugate::InferenceConfig inferenceConfigFromArgs(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+    // The name it was started as, for its usage lines (`konjugate` from the engine on its own and the app's launcher).
+    if (argc >= 1) konjugate::rememberInvokedName(argv[0]);
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
     // A signal the engine was started ignoring (nohup's SIGHUP, a background job's SIGINT) stays ignored.
     for (const int signalNumber : {SIGTERM, SIGINT, SIGHUP}) {
@@ -284,6 +287,9 @@ int main(int argc, char** argv) {
     // stage 5).
     if (argc >= 2 && std::string(argv[1]) == "describeFmu") konjugate::fmu::describeFmuCommand(argc, argv);
     if (argc >= 2 && std::string(argv[1]) == "resolveFmus") konjugate::fmu::resolveFmusCommand(argc, argv);
+    // Batch runs of a project over a table or a seeded Latin hypercube, in parallel and in slices, and their slices merged (batchRuns.cpp;
+    // docs/proposals/engineCommandLine.md, stage 7).
+    if (konjugate::isBatchCommand(argc, argv)) konjugate::runBatchCommand(argc, argv);
     // Says whether an objective file (the one `fit --objective-file` reads) is a usable objective, as one line of JSON on stdout, so the
     // app can tell a person what is wrong as they write it, with the same rules the fit applies. Exit status 0 either way.
     if (argc == 3 && std::string(argv[1]) == "check-objective") {
@@ -569,16 +575,22 @@ int main(int argc, char** argv) {
     // The low-level forms below stay as the app's live runs and validations use them.
     if (konjugate::isPortableCommand(argc, argv)) konjugate::runPortableCommand(argc, argv);
     if (argc < 3) {
-        std::cerr << "Usage: konjugateEngine run <project.kjt> [--configuration <name|id|file.json>] [--target-time <seconds>] [--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]\n"
-                      "       konjugateEngine validate <project.kjt> [--report <file.json>]\n"
-                      "       konjugateEngine cat <project.kjt>   (the project as canonical JSON lines, for Git; never decrypted)\n"
-                      "       konjugateEngine capabilities | <inspect|validate|run> <project.kjt> [--report report.bin] [--configuration run.json --output result.bin --control-stream protobuf]\n"
-                      "       konjugateEngine session <project.kjt> --configuration session.json   (protobuf commands on stdin, events on stdout)\n"
-                      "       konjugateEngine convert <result> --output <result>   (a result written as it grew, as a project keeps it)\n"
-                      "       konjugateEngine prepare <project.kjt> --output <document.json>   (the project's document as the engine runs it)\n"
-                      "       konjugateEngine infer <series.csv> --report report.json [--skeleton-threshold X] [--coefficient-threshold X] [--validation-fraction X] [--lags 1] [--ridge-penalties 0.01,0.1,1.0,10.0] [--degrees 1,3]\n"
-                      "       konjugateEngine fitTable <samples.csv> --configuration fit.json --report report.json\n"
-                      "       konjugateEngine fit <project.kjt> <measured.csv> --report report.json [--backend nlopt-bobyqa] [--max-iterations 200] [--max-seconds 600] [--stop-file path] [--progress-stream] [--objective-file objective.json]\n";
+        const auto& name = konjugate::invokedName();
+        const std::string indent(7, ' ');
+        std::cerr << "Usage: " << name << " run <project.kjt> [--configuration <name|id|file.json>] [--target-time <seconds>] [--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]\n"
+                  << indent << name << " validate <project.kjt> [--report <file.json>]\n"
+                  << indent << name << " batch <project.kjt> (--parameters <table.csv> | --design latin-hypercube --ranges <ranges.json> --samples <n> --seed <n>) --output-dir <dir> [--slice <i>/<n>] [--jobs <k>] [--summary <outputs>]\n"
+                  << indent << name << " batch-merge <dir>... --output-dir <dir>\n"
+                  << indent << name << " cat <project.kjt>   (the project as canonical JSON lines, for Git; never decrypted)\n"
+                  << indent << name << " toolchains install [--python] [--zig]\n"
+                  << indent << name << " describeFmu <file.fmu> [--report <file.json>]\n"
+                  << indent << name << " capabilities | <inspect|validate|run> <project.kjt> [--report report.bin] [--configuration run.json --output result.bin --control-stream protobuf]\n"
+                  << indent << name << " session <project.kjt> --configuration session.json   (protobuf commands on stdin, events on stdout)\n"
+                  << indent << name << " convert <result> --output <result>   (a result written as it grew, as a project keeps it)\n"
+                  << indent << name << " prepare <project.kjt> --output <document.json>   (the project's document as the engine runs it)\n"
+                  << indent << name << " infer <series.csv> --report report.json [--skeleton-threshold X] [--coefficient-threshold X] [--validation-fraction X] [--lags 1] [--ridge-penalties 0.01,0.1,1.0,10.0] [--degrees 1,3]\n"
+                  << indent << name << " fitTable <samples.csv> --configuration fit.json --report report.json\n"
+                  << indent << name << " fit <project.kjt> <measured.csv> --report report.json [--backend nlopt-bobyqa] [--max-iterations 200] [--max-seconds 600] [--stop-file path] [--progress-stream] [--objective-file objective.json]\n";
         konjugate::exitImmediately(64);
     }
     const std::string command = argv[1];

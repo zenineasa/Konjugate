@@ -88,8 +88,8 @@ RunFolders runFoldersFrom(int argc, char** argv) {
     return folders;
 }
 
-std::filesystem::path executableDirectory() {
-    static const std::filesystem::path directory = [] {
+std::filesystem::path executablePath() {
+    static const std::filesystem::path path = [] {
         std::error_code error;
 #if defined(__APPLE__)
         std::uint32_t size = 0;
@@ -98,21 +98,26 @@ std::filesystem::path executableDirectory() {
         if (_NSGetExecutablePath(buffer.data(), &size) != 0) return std::filesystem::path{};
         buffer.resize(std::char_traits<char>::length(buffer.c_str()));
         const auto resolved = std::filesystem::canonical(pathOfUtf8(buffer), error);
-        return error ? pathOfUtf8(buffer).parent_path() : resolved.parent_path();
+        return error ? pathOfUtf8(buffer) : resolved;
 #elif defined(_WIN32)
         std::wstring buffer(32768, L'\0');
         const auto length = ::GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
         if (length == 0) return std::filesystem::path{};
         buffer.resize(length);
-        return std::filesystem::path(buffer).parent_path();
+        return std::filesystem::path(buffer);
 #elif defined(__EMSCRIPTEN__)
         return std::filesystem::path{};
 #else
         const auto resolved = std::filesystem::read_symlink("/proc/self/exe", error);
-        return error ? std::filesystem::path{} : resolved.parent_path();
+        return error ? std::filesystem::path{} : resolved;
 #endif
     }();
-    return directory;
+    return path;
+}
+
+std::filesystem::path executableDirectory() {
+    const auto path = executablePath();
+    return path.empty() ? path : path.parent_path();
 }
 
 std::filesystem::path engineSdkDirectory() {

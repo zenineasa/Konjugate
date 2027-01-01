@@ -49,6 +49,11 @@ std::string stampedProjectContent(const std::string& content, const jsonText::Va
 // and `attachments`): container version 2 when it keeps any.
 std::string encodedProjectFile(const std::string& content, const std::string& result, const std::vector<ProjectAttachment>& attachments = {});
 
+// The name the engine was started as, for its usage lines: argv[0] without its folders (or .exe), `konjugate` from the engine on its own
+// and from the app's launcher (src/cliLauncher.mjs gives that name), `konjugateEngine` from a checkout's build. main() remembers it first.
+void rememberInvokedName(const char* argv0);
+const std::string& invokedName();
+
 // The Konjugate release this engine belongs to (package.json's version when it was built), as a saved project names it.
 std::string konjugateVersion();
 

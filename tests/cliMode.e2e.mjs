@@ -1,9 +1,10 @@
 /* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The command line (konjugate --cli), run as a person or a script runs it: the app itself, started with --cli, its exit code and what it
-// prints. `run` and `validate` are the engine's own commands, which the app hands to it (src/cliLauncher.mjs), falling back to its own
-// path (src/main.mjs's runCliMode) for a project it still prepares itself (docs/proposals/engineCommandLine.md, stage 1); the tests below
-// hold both paths to the same bytes. KONJUGATE_CLI_PREPARE_IN_APP=1 makes the app take every project itself, as it did before. It needs the native engine built (npm run build:engine), so it is not part of
+// prints. `run`, `validate`, `cat` and `describeFmu` are the engine's own commands, which the app hands to it with its folders
+// (src/cliLauncher.mjs); since stage 5 the engine prepares every project itself, FMUs too (docs/proposals/engineCommandLine.md), and the
+// tests below hold the app's --cli to the engine on its own, byte for byte (tests/engine/portableCommandLine.mjs holds the engine to the
+// app's path as it was). It needs the native engine built (npm run build:engine), so it is not part of
 // `npm test`: `npm run test:cli` runs it, and so do `npm run test:all` and `npm run coverage` (through `coverage:js`). Each
 // run has a profile folder of its own, so nothing here reads or writes the person's own.
 //
@@ -29,19 +30,25 @@ const app = (args) => packagedApp ? [packagedApp, ['--cli', ...args]] : [electro
 // A bundled example that keeps no run configuration of its own, as most do.
 const example = join(root, 'examples', 'thermalEquilibrium.kjt');
 let folder;
+const engineExecutable = async () => {
+    const { resolveEnginePath } = await import('../src/enginePath.mjs');
+    const engine = await resolveEnginePath({ applicationPath: root, resourcesPath: '', packaged: false });
+    assert.ok(engine, 'The native engine is built (npm run build:engine).');
+    return engine;
+};
 
 before(async () => { folder = await mkdtemp(join(tmpdir(), 'konjugate-cli-')); });
 after(async () => { await rm(folder, { recursive: true, force: true }); });
 
-function konjugate(args, { password, timeout = 60000, inApp = false } = {}) {
+// `alone`: the engine on its own, started as a person starts it, with the same arguments.
+async function konjugate(args, { password, timeout = 60000, alone = false } = {}) {
     const environment = { ...process.env, KONJUGATE_INTERACTION_USER_DATA: join(folder, 'profile') };
     delete environment.ELECTRON_RUN_AS_NODE;
     delete environment.KONJUGATE_PASSWORD;
-    delete environment.KONJUGATE_CLI_PREPARE_IN_APP;
     if (password !== undefined) environment.KONJUGATE_PASSWORD = password;
-    if (inApp) environment.KONJUGATE_CLI_PREPARE_IN_APP = '1';
+    const started = alone ? [await engineExecutable(), args] : app(args);
     return new Promise((resolve, reject) => {
-        const child = spawn(...app(args), { cwd: root, env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(...started, { cwd: root, env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
         let stdout = '';
         let stderr = '';
         child.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -167,12 +174,10 @@ test('run accepts --record-array-parts before or after the project path without 
     assert.equal(decodedAfter.parts.length, 25);
 });
 
-// The engine's run and the app's own give the same files (docs/proposals/engineCommandLine.md, stage 1): the CSV byte for byte, and the
-// project written with its result the same but for the second it was saved at, its result the same samples to the bit. A project with
-// subsystems, which the engine prepares itself since stage 2, too. The engine on its own writes the same CSV as the app's --cli.
-test('run gives the same CSV and project through the engine as through the app\'s own path, byte for byte', { timeout: 600000 }, async () => {
-    const { resolveEnginePath } = await import('../src/enginePath.mjs');
-    const engine = await resolveEnginePath({ applicationPath: root, resourcesPath: '', packaged: false });
+// The app's --cli and the engine on its own give the same files: the CSV byte for byte, and the project written with its result the same but
+// for the second it was saved at, its result the same samples to the bit. A project with subsystems, which the engine prepares itself
+// since stage 2, too.
+test('run gives the same CSV and project through the app\'s --cli as through the engine on its own, byte for byte', { timeout: 600000 }, async () => {
     const configured = await projectFrom('parity-configured.kjt', (document) => {
         document.runConfigurations = [{ id: 9001, name: 'Coarse', globalTimeStep: 0.1, outputInterval: 0.5 }];
         document.activeRunConfigurationId = 9001;
@@ -191,42 +196,32 @@ test('run gives the same CSV and project through the engine as through the app\'
     ];
     const withoutSaveTimes = (content) => content.replace(/"(firstSavedAt|lastSavedAt)": "[^"]*"/g, '"$1": ""');
     for (const [index, [project, options]] of cases.entries()) {
-        const paths = ['engine', 'app'].map((way) => ({ csv: join(folder, `parity${index}-${way}.csv`), kjt: join(folder, `parity${index}-${way}.kjt`) }));
-        for (const [way, { csv, kjt }] of [['engine', paths[0]], ['app', paths[1]]]) {
-            const { code, stderr } = await konjugate(['run', project, ...options, '--output-csv', csv, '--output-kjt', kjt], { inApp: way === 'app', timeout: 300000 });
+        const paths = ['cli', 'alone'].map((way) => ({ csv: join(folder, `parity${index}-${way}.csv`), kjt: join(folder, `parity${index}-${way}.kjt`) }));
+        for (const [way, { csv, kjt }] of [['cli', paths[0]], ['alone', paths[1]]]) {
+            const { code, stderr } = await konjugate(['run', project, ...options, '--output-csv', csv, '--output-kjt', kjt], { alone: way === 'alone', timeout: 300000 });
             assert.equal(code, 0, `${project} (${way}): ${stderr}`);
         }
-        const [engineCsv, appCsv] = await Promise.all(paths.map(({ csv }) => readFile(csv)));
-        assert.ok(engineCsv.equals(appCsv), `${project}: the CSVs differ.`);
-        const [engineProject, appProject] = await Promise.all(paths.map(async ({ kjt }) => decodeProjectBundle(await readFile(kjt))));
-        assert.equal(withoutSaveTimes(engineProject.content), withoutSaveTimes(appProject.content), `${project}: the projects written differ.`);
-        const [engineResult, appResult] = [engineProject, appProject].map((written) => decodeResultColumns(written.result));
-        assert.deepEqual(engineResult.stateIds, appResult.stateIds);
-        assert.ok(Buffer.from(engineResult.times.buffer).equals(Buffer.from(appResult.times.buffer)), `${project}: the results' times differ.`);
-        assert.ok(Buffer.from(engineResult.values.buffer).equals(Buffer.from(appResult.values.buffer)), `${project}: the results' values differ.`);
-        if (engine) {
-            const alone = join(folder, `parity${index}-alone.csv`);
-            const code = await new Promise((resolve, reject) => {
-                const child = spawn(engine, ['run', project, ...options, '--output-csv', alone], { stdio: 'ignore' });
-                child.once('error', reject);
-                child.once('exit', resolve);
-            });
-            assert.equal(code, 0);
-            assert.ok((await readFile(alone)).equals(engineCsv), `${project}: the engine on its own writes another CSV.`);
-        }
+        const [cliCsv, aloneCsv] = await Promise.all(paths.map(({ csv }) => readFile(csv)));
+        assert.ok(cliCsv.equals(aloneCsv), `${project}: the CSVs differ.`);
+        const [cliProject, aloneProject] = await Promise.all(paths.map(async ({ kjt }) => decodeProjectBundle(await readFile(kjt))));
+        assert.equal(withoutSaveTimes(cliProject.content), withoutSaveTimes(aloneProject.content), `${project}: the projects written differ.`);
+        const [cliResult, aloneResult] = [cliProject, aloneProject].map((written) => decodeResultColumns(written.result));
+        assert.deepEqual(cliResult.stateIds, aloneResult.stateIds);
+        assert.ok(Buffer.from(cliResult.times.buffer).equals(Buffer.from(aloneResult.times.buffer)), `${project}: the results' times differ.`);
+        assert.ok(Buffer.from(cliResult.values.buffer).equals(Buffer.from(aloneResult.values.buffer)), `${project}: the results' values differ.`);
     }
 });
 
-test('validate prints the same report through the engine as through the app\'s own path', async () => {
+test('validate prints the same report through the app\'s --cli as through the engine on its own', async () => {
     const broken = await projectFrom('parity-broken.kjt', (document) => {
         document.edges[0].equation = String.raw`\mathrm{noSuchState}`;
         delete document.edges[0].equationModel;
     });
     for (const [project, status] of [[example, 0], [broken, 2]]) {
-        const [engine, app] = [await konjugate(['validate', project]), await konjugate(['validate', project], { inApp: true })];
-        assert.equal(engine.code, status, engine.stderr);
-        assert.equal(app.code, status, app.stderr);
-        assert.equal(engine.stdout, app.stdout, `${project}: the reports differ.`);
+        const [cli, alone] = [await konjugate(['validate', project]), await konjugate(['validate', project], { alone: true })];
+        assert.equal(cli.code, status, cli.stderr);
+        assert.equal(alone.code, status, alone.stderr);
+        assert.equal(cli.stdout, alone.stdout, `${project}: the reports differ.`);
     }
     const reportPath = join(folder, 'validation.json');
     assert.equal((await konjugate(['validate', broken, '--report', reportPath])).code, 2);
@@ -244,39 +239,37 @@ test('the engine\'s refusals keep --cli\'s exit codes, with their codes on stand
     const invalid = await konjugate(['run', broken, '--target-time', '1']);
     assert.equal(invalid.code, 1, 'A model that cannot run is a failure of the run, as it was.');
     assert.match(invalid.stderr, /^MODEL_INVALID: /m);
-    for (const inApp of [false, true]) {
-        const reportPath = join(folder, `refused-${inApp}.json`);
-        const missing = await konjugate(['run', join(folder, 'nothing.kjt'), '--target-time', '1', '--report', reportPath], { inApp });
-        assert.equal(missing.code, 1);
-        assert.match(missing.stderr, /^INPUT_NOT_FOUND: Could not read or decode "/m);
-        const report = JSON.parse(await readFile(reportPath, 'utf8'));
-        assert.deepEqual([report.ok, report.code, report.values], [false, 'INPUT_NOT_FOUND', { path: join(folder, 'nothing.kjt') }]);
-    }
+    const reportPath = join(folder, 'refused.json');
+    const missing = await konjugate(['run', join(folder, 'nothing.kjt'), '--target-time', '1', '--report', reportPath]);
+    assert.equal(missing.code, 1);
+    assert.match(missing.stderr, /^INPUT_NOT_FOUND: Could not read or decode "/m);
+    const report = JSON.parse(await readFile(reportPath, 'utf8'));
+    assert.deepEqual([report.ok, report.code, report.values], [false, 'INPUT_NOT_FOUND', { path: join(folder, 'nothing.kjt') }]);
 });
 
-// The start-up of `--cli validate`, the engine's path against the app's own (docs/proposals/engineCommandLine.md: 0.9 s warm before,
-// almost all of it loading the app). Reported, not asserted: a busy computer's timing says nothing about the code.
+// The start-up of `--cli validate` against the engine on its own (docs/proposals/engineCommandLine.md: 0.9 s warm before, almost all of it
+// loading the app). Reported, not asserted: a busy computer's timing says nothing about the code.
 test('the start-up of --cli validate, measured', async (t) => {
-    const time = async (inApp) => {
+    const time = async (alone) => {
         const started = performance.now();
-        const { code } = await konjugate(['validate', example], { inApp });
+        const { code } = await konjugate(['validate', example], { alone });
         assert.equal(code, 0);
         return (performance.now() - started) / 1000;
     };
     await time(false);
     await time(true);
-    const engine = [];
-    const app = [];
+    const cli = [];
+    const alone = [];
     for (let round = 0; round < 3; round += 1) {
-        engine.push(await time(false));
-        app.push(await time(true));
+        cli.push(await time(false));
+        alone.push(await time(true));
     }
     const text = (times) => times.map((seconds) => `${seconds.toFixed(2)} s`).join(', ');
-    t.diagnostic(`--cli validate ${relative(root, example)}: through the engine ${text(engine)}; through the app's own path ${text(app)}.`);
+    t.diagnostic(`validate ${relative(root, example)}: through the app's --cli ${text(cli)}; the engine on its own ${text(alone)}.`);
 });
 
-// A project that keeps its FMU (container version 2, docs/engineCli.md): the app's command line checks the attachment's SHA-256 as it
-// reads it, installs the FMU, resolves the node for the engine and runs it, headless. Its numbers are the ones the app gives: the same
+// A project that keeps its FMU (container version 2, docs/engineCli.md): the engine, started by the app's command line, checks the
+// attachment's SHA-256 as it reads it, unpacks the FMU in its cache, resolves the node and runs it, headless. Its numbers are the ones the app gives: the same
 // run made here as tests/engine/pidControllerExample.mjs makes it, sample for sample, to the bit.
 const pidControllerBinaries = ['darwin-arm64', 'linux-x64', 'linux-arm64'];
 test('a project that keeps its FMU runs from the command line, giving the numbers the app gives', { skip: !pidControllerBinaries.includes(`${process.platform}-${process.arch}`) && `PidController.fmu has binaries for ${pidControllerBinaries.join(', ')} only` }, async () => {
@@ -318,6 +311,16 @@ test('a project that keeps its FMU runs from the command line, giving the number
         assert.equal(Number(row[konjugateRoom]), value(sample, 31), `The room Konjugate's PI controls differs at t=${row[0]} s.`);
     }
     assert.ok(Math.abs(Number(rows.at(-1)[fmuRoom]) - 21) < 0.1, `The room the FMU controls ends at ${rows.at(-1)[fmuRoom]} °C, not near 21.`);
+
+    // --no-fmus refuses it, by its code; describeFmu says what the FMU it keeps offers.
+    const refused = await konjugate(['run', project, '--target-time', '60', '--no-fmus']);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /^FMU_NOT_ALLOWED: /m);
+    const described = await konjugate(['describeFmu', join(root, 'examples', 'pidController', 'PidController.fmu')]);
+    assert.equal(described.code, 0, described.stderr);
+    const ports = JSON.parse(described.stdout);
+    assert.equal(ports.name, 'PidController');
+    assert.ok(ports.about.runsHere, 'The FMU has a binary for this computer.');
 });
 
 // Konjugate's MCP server (docs/proposals/mcpServer.md), as an agent's client starts it: `konjugate --cli mcp`, the protocol on standard

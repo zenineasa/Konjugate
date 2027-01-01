@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // SSP systems with Model Exchange components (docs/proposals/modelExchange.md, stage 3), with the real engine and the FMI Reference FMUs
 // 0.0.42 (FMI 2.0):
@@ -43,7 +43,7 @@ import { importSspSystem } from '../../src/sspImport.mjs';
 import { buildSspExport } from '../../src/sspExportBuild.mjs';
 import { compareSspRuns } from '../../src/fmuComparison.mjs';
 import { replaceInstanceWithFmu } from '../../src/fmuReplacement.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { parseSsd } from '../../src/sspModel.mjs';
 import { executionProjectDocument } from '../../src/subsystems.mjs';
 import { stripEdgeGroups } from '../../src/edgeGroups.mjs';

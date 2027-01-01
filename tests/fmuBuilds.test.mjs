@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The builds of FMUs from their sources kept on this computer (docs/proposals/sourceFmuImport.md, stage 3), without a compiler; building
 // and running the Reference FMUs is tests/engine/fmuSourceImport.mjs.
@@ -195,7 +195,8 @@ async function fakeBuild(builds, archiveSha256, modelIdentifier, key) {
 
 test('an FMU whose interfaces name different identifiers keeps a build for each, and a node runs its own interface\'s', async () => {
     const { installedBuildInformation } = await import('../src/fmuBuilds.mjs');
-    const { describeInstalledFmuPorts, resolveInstalledFmus } = await import('../src/fmiResolver.mjs');
+    const { describeInstalledFmuPorts } = await import('../src/fmuDescription.mjs');
+    const { resolveInstalledFmus } = await import('./fmuEngineResolver.mjs');
     const { fmiNodeFromPorts } = await import('../src/nodeProgram.mjs');
     const directory = await mkdtemp(join(tmpdir(), 'konjugateFmuTwin-'));
     try {

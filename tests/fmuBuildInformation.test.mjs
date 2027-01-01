@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Reading an FMU's build information (docs/proposals/sourceFmuImport.md, stage 1). tests/fixtures/fmuSources/referenceFmus holds the
 // descriptions of the FMI Reference FMUs v0.0.42 BouncingBall (FMI 2.0 and 3.0, BSD 2-Clause, its LICENSE.txt beside them) and each
@@ -14,7 +14,7 @@ import { chooseBuildConfiguration, fmuBuildInformation, parseBuildDescription, r
 import { parseModelDescription } from '../src/fmiModelDescription.mjs';
 import { platformTuple } from '../src/fmiBinary.mjs';
 import { inspectFmuArchive, installFmuArchive } from '../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../src/fmuDescription.mjs';
 import { buildInformationLine, fmuAboutLines } from '../src/nodeProgram.mjs';
 import { buildDescriptionXml as konjugateBuildDescription } from '../src/fmiExport.mjs';
 

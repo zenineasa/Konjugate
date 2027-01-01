@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Writes HeatedRoomPid.kjt (docs/proposals/rootPorts.md, stage 7), and HeatedRoom.kjt, the start of the tutorial built on it (stage 8): a heated room controlled by PidController.fmu, and beside it a
 // second room controlled by the same PI controller written in Konjugate, both following one setpoint that steps from 18 °C to 21 °C
@@ -11,7 +11,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
 import { documentRequires, fmiNodeFromPorts, implementationForFile } from '../../src/nodeProgram.mjs';
 import { encodeProjectFile, sha256Hex } from '../../src/projectFile.mjs';

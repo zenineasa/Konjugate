@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Why a run stopped, in words a person can act on: the engine's message (which reaches the renderer as one line, often
 // prefixed by a code) turned into a title, a few lines and the nodes it is about. For an imported FMU the engine names
@@ -106,7 +106,7 @@ const listOf = formatList;
 const maximumListed = 8;
 
 // message: the engine's text. document: { nodes, edges, sharedParameters } as the project serializes them. fmuPorts: an
-// object from node id to that node's FMU ports (src/fmiResolver.mjs describeInstalledFmuPorts), for the FMU nodes
+// object from node id to that node's FMU ports (src/fmuDescription.mjs describeInstalledFmuPorts), for the FMU nodes
 // whose ports could be read. runFailure: the engine's { code, message, arguments } for it, when the run gave one (an engine
 // before them, or a run without an event stream, gives none, and its sentence is read instead). Returns { title, lines,
 // nodeIds, message } -- message the engine's text without its code.

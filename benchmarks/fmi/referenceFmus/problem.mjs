@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The FMI Reference FMUs: four FMI 3.0 FMUs published by the Modelica Association (Reference FMUs v0.0.42, fmus/, unchanged), imported
 // into Konjugate as the app imports them and compared with FMPy's simulation of the same FMU.
@@ -9,7 +9,7 @@
 //   Stair         a counter that steps every second (an Int32 output), to 10 s in steps of 0.2 s
 //
 // Konjugate imports an FMU as a node whose implementation drives the FMU's co-simulation interface, one fmi3DoStep per global step
-// (src/fmiResolver.mjs). FMPy's co-simulation of the same FMU at the same communication step is therefore what an import should give,
+// (engine/src/fmuResolution.cpp). FMPy's co-simulation of the same FMU at the same communication step is therefore what an import should give,
 // to rounding; FMPy's model exchange with CVODE (rtol 1e-10) measures how far the FMU's own fixed-step solver is from its equations.
 //
 // Each import is made exactly as the app makes it (install the archive, bind every parameter and output to a state, run) and compared
@@ -73,7 +73,7 @@ export async function binaryAvailability(archive, machine = benchmarkMachine()) 
 // Imports one FMU exactly as the app does and runs it at its default experiment. Returns { outcome, reason, samples? }.
 async function importAndRun(name, entry, workDirectory) {
     const { installFmuArchive } = await import('../../../src/fmuPackage.mjs');
-    const { describeInstalledFmuPorts } = await import('../../../src/fmiResolver.mjs');
+    const { describeInstalledFmuPorts } = await import('../../../src/fmuDescription.mjs');
     const { runWithEngine } = await import('../../../src/engineAdapter.mjs');
     const fmuDirectory = join(workDirectory, name);
     let installed;

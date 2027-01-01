@@ -1,11 +1,11 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // End-to-end fidelity check for general FMI import (Phase 2 of the plan): exports a small
 // single-state/single-live-parameter model as a real FMU (reusing the already-proven export
 // path unchanged), installs it exactly like the Extensions UI would, then builds a SEPARATE host
 // project that imports that FMU as a `kind: "fmi"` node -- and confirms the two run to matching
 // numbers. This exercises the entire new stack in one pass: fmuPackage.mjs's install,
-// fmiModelDescription.mjs's XML parsing, fmiResolver.mjs's codegen (including the pseudo-derivative
+// fmiModelDescription.mjs's XML parsing, the engine's FMU resolver's codegen (engine/src/fmuResolution.cpp) (including the pseudo-derivative
 // output trick -- see that file's header comment), real compilation through buildCppProvider, and
 // real execution through engine/src/providerInProcessNodeShim.cpp.
 //
@@ -73,7 +73,7 @@ function hostDocument({ fmuId, fmuVersion }) {
                 kind: 'fmi', fmuId, fmuVersion, providerApiVersion: 1,
                 bindings: [{ key: 'k', kind: 'state', stateId: 11 }],
                 // "Decay.Level" (the FMU's own variable name) sanitizes to "decayLevel" -- see
-                // fmiResolver.mjs's sanitizeToLowerCamelCase(), which every binding/output key
+                // the FMU resolver's sanitizeToLowerCamelCase() (engine/src/fmuResolution.cpp), which every binding/output key
                 // for an FMI implementation must be derived through, matching Konjugate's own
                 // lower-camel-case requirement for provider port keys.
                 outputs: [{ key: 'decayLevel', stateId: 12 }]

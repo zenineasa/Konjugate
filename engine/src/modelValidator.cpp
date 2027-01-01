@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #include "modelValidator.hpp"
 #include "instantSystem.hpp"
@@ -1766,7 +1766,7 @@ ValidationResult validateModel(const ModelSource& source) {
                                 .arguments.variant("binding").text("key", key);
                         }
                     } else if (value(binding, "kind") == "value") {
-                        // A value of its own, as the host writes an imported FMU's input or parameter given one (src/fmiResolver.mjs).
+                        // A value of its own, as the host writes an imported FMU's input or parameter given one (fmuResolution.cpp).
                         const auto given = binding.get_optional<double>("value");
                         if (!given || !std::isfinite(*given)) {
                             add(result, "providerBindingMissing", "error", "Provider binding \"" + key + "\" gives a value that is not a finite number.", "node", id, "implementation")

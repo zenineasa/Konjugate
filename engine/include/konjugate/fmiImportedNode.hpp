@@ -1,8 +1,8 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #pragma once
 
-// An imported FMU as a Konjugate node program: the driver src/fmiResolver.mjs's generated source hands one FMU's
+// An imported FMU as a Konjugate node program: the driver engine/src/fmuResolution.cpp's generated source hands one FMU's
 // variable table to (makeImportedFmu2/makeImportedFmu3 below), written once here rather than generated as text for
 // every FMU. It runs the FMU in Co-Simulation through the FMI 2.0 or 3.0 C API, as the standards order it:
 //

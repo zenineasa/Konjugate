@@ -5,7 +5,10 @@
 #include "commandLine.hpp"
 #include "cppToolchain.hpp"
 #include "documentPreparation.hpp"
+#ifndef __EMSCRIPTEN__
 #include "fmiImport.hpp"
+#endif
+#include "fmuResolution.hpp"
 #include "modelValidator.hpp"
 #include "nloptBackend.hpp"
 #include "levenbergMarquardt.hpp"
@@ -277,6 +280,10 @@ int main(int argc, char** argv) {
     // A project printed as canonical JSON lines for Git's textconv, never decrypted (projectCat.cpp; docs/proposals/engineCommandLine.md,
     // stage 4).
     if (argc >= 2 && std::string(argv[1]) == "cat") konjugate::catCommand(argc, argv);
+    // What an FMU is and how it runs here, for the app's FMU cards and for a person (fmuResolution.cpp; docs/proposals/engineCommandLine.md,
+    // stage 5).
+    if (argc >= 2 && std::string(argv[1]) == "describeFmu") konjugate::fmu::describeFmuCommand(argc, argv);
+    if (argc >= 2 && std::string(argv[1]) == "resolveFmus") konjugate::fmu::resolveFmusCommand(argc, argv);
     // Says whether an objective file (the one `fit --objective-file` reads) is a usable objective, as one line of JSON on stdout, so the
     // app can tell a person what is wrong as they write it, with the same rules the fit applies. Exit status 0 either way.
     if (argc == 3 && std::string(argv[1]) == "check-objective") {
@@ -427,6 +434,7 @@ int main(int argc, char** argv) {
     // run of the same model. Used today as a narrow, dependency-free round-trip validator for
     // Konjugate's own FMU export, not a general-purpose FMI import capability. See fmiImport.hpp
     // and docs/codeExport.md.
+#ifndef __EMSCRIPTEN__
     if (argc >= 3 && std::string(argv[1]) == "runFmu") {
         const std::filesystem::path libraryPath = argv[2];
         const auto stateCountOption = optionPath(argc, argv, "--state-count").string();
@@ -448,6 +456,7 @@ int main(int argc, char** argv) {
             optionPath(argc, argv, "--guid").string().empty() ? std::string("guid") : optionPath(argc, argv, "--guid").string());
         konjugate::exitImmediately(0);
     }
+#endif
     // Check program (docs/programs.md, "Testing a program"): a version 2 program's standard checks, run through the transport a run
     // uses. --configuration holds { kind, providers, inputs, time }; the answer is written to --report as JSON. testProgram is the code
     // editor's Test: the same checks and a trace, its configuration also holding { steps, stepSize }.
@@ -613,24 +622,39 @@ int main(int argc, char** argv) {
         auto opened = konjugate::openProject(argv[2], passwordValue ? passwordValue : "");
         // The project as it is, prepared here as the app prepared it (docs/proposals/engineCommandLine.md, stage 2): its subsystems
         // flattened, its groups' records taken out, its arrays packed and its algebraic states marked. One prepared already is as it was.
+        // Where its FMUs are found (fmuResolution.cpp, stage 5): the library, and the FMUs the project keeps, unpacked into the cache.
+        const auto folders = konjugate::runFoldersFrom(argc, argv);
+        konjugate::fmu::FmuContext fmus;
+        fmus.library = folders.library;
+        fmus.cache = folders.cache;
+        fmus.toolchains = folders.toolchains;
+        fmus.attachments = &opened.attachments;
+        fmus.noFmus = hasFlag(argc, argv, "--no-fmus");
+        fmus.buildFmus = hasFlag(argc, argv, "--build-fmus");
         if (command == "prepare") {
             std::ofstream out(outputPath, std::ios::binary | std::ios::trunc);
             out << konjugate::preparedDocumentText(opened);
             out.close();
             konjugate::exitImmediately(out ? 0 : 5);
         }
-        // Its plugins resolved from the library (pluginResolution.cpp, stage 3), as the app resolved them before handing it over.
-        const auto folders = konjugate::runFoldersFrom(argc, argv);
+        // Its plugins resolved from the library (pluginResolution.cpp, stage 3) and its FMUs (fmuResolution.cpp, stage 5), as the app resolved
+        // them before handing it over. The web edition's engine has no library, and refuses a node that needs an FMU.
 #ifndef __EMSCRIPTEN__
         // A node's file and folder settings are found first from its project's folder, which the app names (--project-directory): the
         // file given here is the app's copy in a folder of its own. None for a project not saved.
         const auto projectDirectory = optionPath(argc, argv, "--project-directory");
         const konjugate::PluginLibrary pluginLibrary{folders.library, projectDirectory.empty() ? std::filesystem::path() : std::filesystem::absolute(projectDirectory), konjugate::konjugateVersion()};
-        const konjugate::DocumentStep pluginStep{konjugate::pluginResolutionNames(),
-            [&pluginLibrary](konjugate::jsonText::Value& prepared) { return konjugate::resolvePlugins(prepared, pluginLibrary); }};
-        konjugate::prepareOpenedProject(opened, &pluginStep);
+        auto stepNames = konjugate::pluginResolutionNames();
+        for (const auto name : konjugate::fmu::fmuResolutionNames()) stepNames.push_back(name);
+        const konjugate::DocumentStep resolutionStep{stepNames, [&pluginLibrary, &fmus](konjugate::jsonText::Value& prepared) {
+            const bool plugins = konjugate::resolvePlugins(prepared, pluginLibrary);
+            return konjugate::fmu::resolveFmus(prepared, fmus) || plugins;
+        }};
+        konjugate::prepareOpenedProject(opened, &resolutionStep);
 #else
-        konjugate::prepareOpenedProject(opened);
+        const konjugate::DocumentStep resolutionStep{konjugate::fmu::fmuResolutionNames(),
+            [&fmus](konjugate::jsonText::Value& prepared) { return konjugate::fmu::resolveFmus(prepared, fmus); }};
+        konjugate::prepareOpenedProject(opened, &resolutionStep);
 #endif
         // What its programs need of the toolchains (toolchains.cpp), for the commands that run them: read from its text, before the text is
         // let go. Python when the text names it, as the app decided (engineAdapter.mjs mentionsPython); C++ read from the document below,
@@ -896,7 +920,9 @@ int main(int argc, char** argv) {
         sendRunFailure(failureEvents, error);
         // A plugin that cannot be used is said by its code (PLUGIN_NOT_INSTALLED, ...), as the app's resolver said it.
         const auto* coded = dynamic_cast<const konjugate::MessageCode*>(&error);
-        const auto pluginCode = coded ? konjugate::pluginRefusalCode(coded->code()) : std::string();
+        auto pluginCode = coded ? konjugate::pluginRefusalCode(coded->code()) : std::string();
+        // An FMU that cannot be run, likewise (FMU_NOT_INSTALLED, ...).
+        if (pluginCode.empty() && coded) pluginCode = konjugate::fmu::fmuRefusalCode(coded->code());
         std::cerr << (pluginCode.empty() ? std::string("ENGINE_FAILURE") : pluginCode) << ": " << error.what() << '\n';
         // For the app (KONJUGATE_APP_EVENTS=json), a plugin refused or Konjugate's Python not made ready by its code and values, to say it in
         // the person's language as it did when it did those itself.

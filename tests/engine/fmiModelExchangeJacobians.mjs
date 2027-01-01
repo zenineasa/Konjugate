@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // FMI Model Exchange import, stage 4 (docs/proposals/modelExchange.md): directional derivatives and nominals in the Stiff methods'
 // Jacobian, `jacobian: "check"` on them, the stage evaluations made once, and tuning gradients, sensitivities and the stability analysis
@@ -26,7 +26,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkGradientWithEngine, fitWithEngine, runWithEngine, validateWithEngine } from '../../src/engineAdapter.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
 import { engineOptionsFor, installReferenceFmu } from './fixtures/referenceFmuFidelity.mjs';

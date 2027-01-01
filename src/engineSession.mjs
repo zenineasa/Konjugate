@@ -24,7 +24,6 @@ import { appEventEnvironment, appEventReader, buildProvidersConfiguration, engin
 import { encodeEngineCommand, FramedEngineEventDecoder } from './engineProtocol.mjs';
 import { englishText, messagePart } from './i18n.mjs';
 import { encodeEngineInput } from './projectFile.mjs';
-import { resolveInstalledFmus } from './fmiResolver.mjs';
 
 export class EngineSessionError extends Error {
     // `message`: the words (the engine's own), or messagePart(key, values), which .message holds in English and
@@ -62,15 +61,14 @@ export class EngineSession {
         const executable = await resolveEnginePath(options);
         if (!executable) throw new EngineSessionError(messagePart('engineUnavailable.simulation'));
         const directory = await mkdtemp(join(tmpdir(), 'konjugateSession-'));
-        // Its FMUs resolved here; its plugins, and the compiler and Python its programs need, the engine finds (docs/proposals/
-        // engineCommandLine.md, stage 3).
-        const resolvedContent = await resolveInstalledFmus(content, options);
+        // Its plugins and FMUs, and the compiler and Python its programs need, the engine finds (docs/proposals/engineCommandLine.md, stages 3
+        // and 5).
         const inputPath = join(directory, 'input.kjt');
         const configurationPath = join(directory, 'session.json');
-        await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
+        await writeFile(inputPath, await encodeEngineInput(content, { formLimits: options?.formLimits }));
         await writeFile(configurationPath, JSON.stringify({
             ...configuration,
-            providers: buildProvidersConfiguration(configuration, options, JSON.parse(resolvedContent))
+            providers: buildProvidersConfiguration(configuration, options, typeof content === 'string' ? JSON.parse(content) : content)
         }));
         const child = spawn(executable, ['session', inputPath, '--configuration', configurationPath, ...engineFolderArguments(options)],
             { env: { ...process.env, ...appEventEnvironment }, stdio: ['pipe', 'pipe', 'pipe'] });

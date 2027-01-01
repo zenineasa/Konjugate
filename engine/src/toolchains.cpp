@@ -1263,6 +1263,8 @@ void completeProviders(ptree& providers, const RunFolders& folders, const Needs&
         if (providers.get<std::string>("cpp.sdkPath", "").empty()) providers.put("cpp.sdkPath", utf8OfPath(sdk));
         if (providers.get<std::string>("python.sdkPath", "").empty() && pathExists(sdk / "sdk" / "python")) providers.put("python.sdkPath", utf8OfPath(sdk / "sdk" / "python"));
     }
+    // The library, which the programs of the FMUs it holds name their files relative to (fmuResolution.cpp; KONJUGATE_FMU_DIRECTORY).
+    if (providers.get<std::string>("fmuDirectory", "").empty() && !folders.library.empty()) providers.put("fmuDirectory", utf8OfPath(folders.library));
     Value settings = Value::object();
     if (const auto given = providers.get_child_optional("toolchainSettings")) {
         settings = settingsOf(*given);
@@ -1286,6 +1288,8 @@ void completeProviders(ptree& providers, const RunFolders& folders, const Needs&
     }
     if (needs.python && providers.get<std::string>("python.interpreter", "").empty()) providers.put("python.interpreter", choosePython(settings, folders.toolchains, folders.cache));
 }
+
+std::string chosenCppCompiler(const RunFolders& folders) { return chooseCompiler(portableSettings(), folders.toolchains, folders.cache); }
 
 void installCommand(int argc, char** argv) {
     const std::string usage = "konjugate toolchains install [--python] [--zig] [--toolchains <dir>]";

@@ -6417,7 +6417,7 @@ function nodeProgramContext(node) {
 
 // The installed FMUs, cached while the node editor is open; null until read.
 let installedFmus = null;
-// Each installed FMU's ports as describeInstalledFmuPorts gives them (src/fmiResolver.mjs), by id and version, for the card
+// Each installed FMU's ports as describeInstalledFmuPorts gives them (src/fmuDescription.mjs), by id and version, for the card
 // to name, describe and give the start value of each row without waiting; read when the card shows the FMU.
 const fmuPortsCache = new Map();
 const fmuPortsKey = (implementation) => `${implementation?.fmuId}@${implementation?.fmuVersion}`;

@@ -350,5 +350,11 @@
     "sspExport.problem.fmuDiffers": "{name}: the FMU in this computer's FMU library is not the one the project uses (its contents differ); add the project's FMU again with Add › FMU….",
     "fmiExport.modelExchange.olderNodeProgram": "Node \"{node}\" is a program in the older format, which a Model Exchange FMU cannot evaluate at its host's stages. Convert it to the current format, or export a Co-Simulation FMU.",
     "fmiExport.modelExchange.olderProgram": "The {entity} is a program in the older format, which a Model Exchange FMU cannot evaluate at its host's stages. Convert it to the current format, or export a Co-Simulation FMU.",
-    "fmiExport.modelExchange.advancesEachStep": "The program of the {entity} keeps memory it advances after every step, which a Model Exchange FMU cannot do: the steps are its host's. Give the program a clock, or export a Co-Simulation FMU."
+    "fmiExport.modelExchange.advancesEachStep": "The program of the {entity} keeps memory it advances after every step, which a Model Exchange FMU cannot do: the steps are its host's. Give the program a clock, or export a Co-Simulation FMU.",
+    "fmiResolver.unavailable": "Node {node} runs an FMU, and FMUs run in the Konjugate desktop app only.",
+    "fmiResolver.notAllowed": "Node {node} has an FMU, and FMUs are turned off for this run (--no-fmus).",
+    "fmiResolver.engineMissing": "The simulation engine that reads FMUs is not there.",
+    "fmiResolver.notInstalledFolder": "{path} holds no installed FMU.",
+    "fmuBuild.failed": "Konjugate could not build {name}: {message}",
+    "fmuPackage.archiveInvalid": "The project's FMU {name} cannot be read: {reason}"
 }

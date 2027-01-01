@@ -16,7 +16,7 @@ import { heldUntil, parameterScheduleCommand } from './parameterSchedule.mjs';
 import { fitArguments } from './fitArguments.mjs';
 import { decodeFittingProgressEvent, decodeFittingReport, decodeInferenceReport, decodeValidationReport, FramedMessageReader } from './reportProtocol.mjs';
 import { PluginResolutionError } from './pluginReferences.mjs';
-import { resolveInstalledFmus } from './fmiResolver.mjs';
+import { fmuRefusalError } from './fmuRefusals.mjs';
 import { resolveEnginePath } from './enginePath.mjs';
 // A deliberate circular import: postRunStabilityDiagnostics.mjs's own checkSubstepConvergence()
 // calls back into this module's runEngine() to drive its substep-doubling search. Safe here
@@ -53,10 +53,13 @@ export function runEngine(executable, args, environment = {}, signal = null, onT
 // The folders the engine finds installed plugins and Konjugate's toolchains in, and keeps its program builds in (docs/proposals/
 // engineCommandLine.md, Folders; `options.folders`: { library, toolchains, cache }, the app's own), and the folder of the project a
 // window has open, which a node's file and folder settings are found from first: the arguments every command that reads a model takes.
+// A caller that names only the folder installed FMUs are in (options.fmuDirectory, as tests and scripts do) names the library by it: the
+// engine finds the FMUs there (engine/src/fmuResolution.cpp; docs/proposals/engineCommandLine.md, stage 5).
 export function engineFolderArguments(options) {
     const folders = options?.folders ?? {};
+    const library = folders.library ?? options?.fmuDirectory;
     return [
-        ...(folders.library ? ['--library', folders.library] : []),
+        ...(library ? ['--library', resolve(library)] : []),
         ...(folders.toolchains ? ['--toolchains', folders.toolchains] : []),
         ...(folders.cache ? ['--cache', folders.cache] : []),
         ...(options?.projectDirectory ? ['--project-directory', options.projectDirectory] : [])
@@ -82,6 +85,9 @@ const pluginRefusalMessages = {
 // resolver's own were: for a plugin's author), and the code it had (PLUGIN_NOT_INSTALLED, ...).
 export function pluginRefusalError({ code, values = {} }, englishMessage) {
     if (code === 'pythonNotPrepared') return new LocalizedError('engine.python.notPrepared', { reason: values.reason ?? englishMessage });
+    // An FMU that cannot run, as the app's FMU resolver threw it (src/fmuRefusals.mjs).
+    const fmu = fmuRefusalError({ code, values });
+    if (fmu) return fmu;
     const upper = code.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase();
     if (code === 'pluginSettingNotFound') {
         const { variant, ...rest } = values;
@@ -250,13 +256,11 @@ export async function describeNodeProgramWithEngine({ kind, sourcePath, settings
     }
 }
 
-// A model as the engine is given it, its FMUs resolved: text as text, and a document (a model too large for one text, sent in parts:
-// docs/proposals/largerProjects.md) as a document, changed in place, which encodeEngineInput writes in the form it fits. Its plugins the
-// engine resolves from the library (engine/src/pluginResolution.cpp; docs/proposals/engineCommandLine.md, stage 3).
-async function resolveForEngine(content, options) {
-    if (typeof content === 'string') return resolveInstalledFmus(content, options);
-    return resolveInstalledFmus(content, options, { owned: true });
-}
+// A model as the engine is given it: text as text, and a document (a model too large for one text, sent in parts:
+// docs/proposals/largerProjects.md) as a document, which encodeEngineInput writes in the form it fits. Its plugins and its FMUs the engine
+// resolves from the library (engine/src/pluginResolution.cpp, stage 3; engine/src/fmuResolution.cpp, stage 5 of
+// docs/proposals/engineCommandLine.md).
+const documentOf = (content) => (typeof content === 'string' ? JSON.parse(content) : content);
 
 export async function validateWithEngine(content, options) {
     const executable = await resolveEnginePath(options);
@@ -265,8 +269,7 @@ export async function validateWithEngine(content, options) {
     const inputPath = join(directory, 'input.kjt');
     const reportPath = join(directory, 'validation.bin');
     try {
-        const resolvedContent = await resolveForEngine(content, options);
-        await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
+        await writeFile(inputPath, await encodeEngineInput(content, { formLimits: options?.formLimits }));
         const execution = await runEngine(executable, ['validate', inputPath, '--report', reportPath, ...engineFolderArguments(options)], {}, options.signal);
         if (execution.code !== 0 && execution.code !== 2) {
             throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.validationExited', { code: String(execution.code) });
@@ -290,7 +293,7 @@ export async function checkSubstepConvergenceWithEngine(content, runConfiguratio
     if (!executable) return { available: false };
     const directory = await mkdtemp(join(tmpdir(), 'konjugateConvergence-'));
     try {
-        const resolvedDocument = JSON.parse(await resolveInstalledFmus(content, options));
+        const resolvedDocument = documentOf(content);
         const findings = await checkSubstepConvergence({
             executable, document: resolvedDocument, engineArguments: engineFolderArguments(options),
             // Without this, the configured Provider Toolchains interpreter/compiler (and the
@@ -379,14 +382,13 @@ export async function checkGradientWithEngine(content, csvContent, config, optio
     const reportPath = join(directory, 'check.json');
     const checkPointsPath = join(directory, 'points.json');
     try {
-        const resolvedContent = await resolveInstalledFmus(content, options);
-        await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
+        await writeFile(inputPath, await encodeEngineInput(content, { formLimits: options?.formLimits }));
         await writeFile(csvPath, csvContent ?? '', 'utf8');
         await writeFile(checkPointsPath, JSON.stringify(config?.points ?? []), 'utf8');
         const objectivePath = join(directory, 'objective.json');
         if (config?.objective) await writeFile(objectivePath, JSON.stringify(withProgramToolchains(config.objective, options)), 'utf8');
         const configurationPath = join(directory, 'runConfiguration.json');
-        await writeFile(configurationPath, JSON.stringify({ providers: buildProvidersConfiguration({}, options, JSON.parse(resolvedContent)) }), 'utf8');
+        await writeFile(configurationPath, JSON.stringify({ providers: buildProvidersConfiguration({}, options, documentOf(content)) }), 'utf8');
         const args = [...fitArguments({ inputPath, csvPath, reportPath, objectivePath, checkPointsPath, configurationPath }, { ...config, gradient: 'check' }), ...engineFolderArguments(options)];
         const execution = await runEngineWithFramedOutput(executable, args, options.signal, () => {}, options.onToolchainProgress);
         if (execution.code !== 0) throw new Error(execution.diagnostics || `The engine stopped with code ${execution.code}.`); // i18n-ignore: a check for tests and scripts, not shown to a person
@@ -405,14 +407,13 @@ export async function fitWithEngine(content, csvContent, config, options) {
     const reportPath = join(directory, 'fitting.bin');
     const stopPath = join(directory, 'stop');
     try {
-        const resolvedContent = await resolveInstalledFmus(content, options);
-        await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
+        await writeFile(inputPath, await encodeEngineInput(content, { formLimits: options?.formLimits }));
         await writeFile(csvPath, csvContent ?? '', 'utf8');
         const objectivePath = join(directory, 'objective.json');
         if (config?.objective) await writeFile(objectivePath, JSON.stringify(withProgramToolchains(config.objective, options)), 'utf8');
         // The toolchains the model's programs and FMUs run with, as a run of the model is given them.
         const configurationPath = join(directory, 'runConfiguration.json');
-        await writeFile(configurationPath, JSON.stringify({ providers: buildProvidersConfiguration({}, options, JSON.parse(resolvedContent)) }), 'utf8');
+        await writeFile(configurationPath, JSON.stringify({ providers: buildProvidersConfiguration({}, options, documentOf(content)) }), 'utf8');
         const args = [...fitArguments({ inputPath, csvPath, reportPath, objectivePath, stopPath, progress: true, configurationPath }, config), ...engineFolderArguments(options)];
         options.onStart?.({ requestStop: () => writeFile(stopPath, '') });
         const execution = await runEngineWithFramedOutput(executable, args, options.signal, (message) => options.onProgress?.(decodeFittingProgressEvent(message)), options.onToolchainProgress);
@@ -510,7 +511,8 @@ export function pythonProviderSdkPath({ applicationPath, resourcesPath, packaged
 // has no worker process: engine/src/providerRuntime.cpp), else shared memory.
 export function buildProvidersConfiguration(configuration, options, document = { nodes: [] }) {
     const toolchains = options?.providerToolchains ?? {};
-    const requiresInProcessNodeProvider = document?.nodes?.some?.((node) => node.implementation?.kind === 'cpp') ?? false;
+    // A node's C++ program, or an FMU, which the engine turns into one (engine/src/fmuResolution.cpp) unless its node is switched off.
+    const requiresInProcessNodeProvider = document?.nodes?.some?.((node) => node.implementation?.kind === 'cpp' || (node.implementation?.kind === 'fmi' && node.enabled !== false)) ?? false;
     return {
         ...configuration.providers,
         ...(toolchains.settings ? { toolchainSettings: toolchains.settings } : {
@@ -527,9 +529,6 @@ export function buildProvidersConfiguration(configuration, options, document = {
         // In the strict snap, program builds in $SNAP_USER_COMMON, kept across refreshes (src/snapEnvironment.mjs); elsewhere the cache
         // folder the engine is given (--cache), or its own temporary folder.
         ...(snapLayout() && !configuration.providers?.buildDirectory ? { buildDirectory: snapLayout().programBuilds } : {}),
-        // Where installed FMUs are: an imported FMU's generated program names its binary and resources relative to it
-        // (src/fmiResolver.mjs), and the engine gives it to the program as KONJUGATE_FMU_DIRECTORY.
-        ...(options.fmuDirectory ? { fmuDirectory: resolve(options.fmuDirectory) } : {}),
         python: {
             sdkPath: pythonProviderSdkPath(options),
             ...(toolchains.python?.interpreterPath && !toolchains.settings ? { interpreter: toolchains.python.interpreterPath } : {}),
@@ -575,15 +574,11 @@ export async function startEngineRun(content, configuration, options, { onUpdate
     const outputPath = join(directory, 'simulationResult.bin');
     const jobId = randomUUID();
     const initialPacing = normalizePacing(configuration.pacing);
-    // Its live parameters, read before a document is resolved in place (resolving changes no parameter).
-    const givenDocument = typeof content === 'string' ? JSON.parse(content) : content;
+    const givenDocument = documentOf(content);
     const liveParameterIds = liveControlParameterIds(givenDocument);
-    // Its FMUs resolved here; its plugins, and the compiler and Python its programs need, the engine finds (engine/src/pluginResolution.cpp,
-    // engine/src/toolchains.cpp; docs/proposals/engineCommandLine.md, stage 3).
-    const resolvedContent = await resolveForEngine(content, options);
-    await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
-    // Text that resolving gave back as it was is not parsed a second time (a large model's text is tens of megabytes).
-    const resolvedDocument = resolvedContent === content ? givenDocument : typeof resolvedContent === 'string' ? JSON.parse(resolvedContent) : resolvedContent;
+    // Its plugins and FMUs, and the compiler and Python its programs need, the engine finds (engine/src/pluginResolution.cpp,
+    // engine/src/fmuResolution.cpp, engine/src/toolchains.cpp; docs/proposals/engineCommandLine.md, stages 3 and 5).
+    await writeFile(inputPath, await encodeEngineInput(content, { formLimits: options?.formLimits }));
     // An extended run continues another's result (`continuesResultPath`, the main process's own): a copy in this job's folder,
     // so the run it continues can be released at once without taking the file from under the engine.
     const { continuesResultPath, ...engineConfiguration } = configuration;
@@ -604,8 +599,8 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         // empty scope). This only applies to this JS-level entry point, not the engine's `run`
         // CLI used directly (tests, scripted/batch use) -- those still default to unmonitored,
         // exactly as engine/src/simulationRunner.cpp itself already does.
-        stabilityMonitoring: configuration.stabilityMonitoring ?? { nodeIds: (resolvedDocument.nodes ?? []).map((node) => node.id) },
-        providers: buildProvidersConfiguration(configuration, options, resolvedDocument)
+        stabilityMonitoring: configuration.stabilityMonitoring ?? { nodeIds: (givenDocument.nodes ?? []).map((node) => node.id) },
+        providers: buildProvidersConfiguration(configuration, options, givenDocument)
     }));
     const child = spawn(executable, [
         'run', inputPath,

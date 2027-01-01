@@ -1703,6 +1703,13 @@ void prepareOpenedProject(OpenedProject& opened, const DocumentStep* after) {
     opened.chunks = std::make_unique<PreparedChunkedModelReader>(std::move(document));
 }
 
+void assembleChunkedModel(OpenedProject& opened) {
+    if (!opened.chunked) return;
+    opened.json = jsonText::stringify(assembledDocument(*opened.chunks));
+    opened.chunks.reset();
+    opened.chunked = false;
+}
+
 std::string preparedDocumentText(OpenedProject& opened) {
     // A model's text through the path a run takes (preparedModelText), so the parity test checks that path's reading too.
     if (!opened.chunked) {

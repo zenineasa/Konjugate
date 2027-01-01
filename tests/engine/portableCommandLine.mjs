@@ -1,12 +1,14 @@
 /* Copyright © 2027 Zenin Easa Panthakkalakath */
 
-// The engine's command line as a person or a script uses it (docs/engineCli.md; docs/proposals/engineCommandLine.md, stages 1 to 3):
+// The engine's command line as a person or a script uses it (docs/engineCli.md; docs/proposals/engineCommandLine.md, stages 1 to 5):
 //   - each refusal of `run` and `validate` with its code on standard error (`CODE: message`), its exit status, and the same code and values
-//     in a --report; started by the app's launcher (KONJUGATE_CLI_LAUNCHER=1), a project the app still prepares is handed back with 75;
+//     in a --report, an FMU the library does not have and --no-fmus among them;
 //   - the low-level forms the app's live runs and validations use, unchanged;
-//   - for every bundled example, either the engine hands it back to the app, or it prepares it as the app did (`prepare`), and then the
-//     engine's JSON report, CSV and written project are the app's to the byte (src/main.mjs runCliMode as it was: validateWithEngine,
-//     startEngineRun with the document the app prepared, resultSignalsToCsv, stampProjectContent and encodeProjectFile);
+//   - every bundled example prepared by the engine as the app did (`prepare`), and then the engine's JSON report, CSV and written project
+//     the app's to the byte (src/main.mjs runCliMode as it was: validateWithEngine, startEngineRun with the document the app prepared,
+//     resultSignalsToCsv, stampProjectContent and encodeProjectFile). A project with an FMU is the app's as it was before stage 5: its kept
+//     FMUs installed in a library of the app's own, resolved by the JavaScript resolver (tests/engine/fixtures/fmiResolverReference.mjs);
+//     the engine runs it from the project alone, its own library left as it was;
 //   - the same for a project made to test the writing of numbers, text and the ownership block, for one with subsystems, and for one that
 //     keeps a file (container version 2), which the project written keeps as it was;
 //   - plugins resolved from the library the engine is given (--library), a plugin that cannot be used refused by its code, and programs
@@ -26,7 +28,9 @@ import { matchRunConfiguration } from '../../src/cliArgs.mjs';
 import { applyRootPortSignals } from '../../src/components.mjs';
 import { engineDocument } from '../../src/edgeGroups.mjs';
 import { decodeResultColumns } from '../../src/engineProtocol.mjs';
+import { installProjectAttachments } from '../../src/fmuPackage.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../../src/projectFile.mjs';
+import { resolveInstalledFmus } from './fixtures/fmiResolverReference.mjs';
 import { stampProjectContent } from '../../src/ownership.mjs';
 import { withArrayLiveLinked } from '../../src/relationshipArrays.mjs';
 import { decodeValidationReport } from '../../src/reportProtocol.mjs';
@@ -53,7 +57,6 @@ function engine(args, environment = {}, { own = true } = {}) {
     return new Promise((resolve, reject) => {
         const env = { ...process.env, ...environment };
         delete env.KONJUGATE_PASSWORD;
-        delete env.KONJUGATE_CLI_LAUNCHER;
         delete env.KONJUGATE_PROVIDER_SETTINGS;
         env.KONJUGATE_PROVIDER_SETTINGS = settingsPath;
         Object.assign(env, environment);
@@ -102,6 +105,15 @@ async function refused(args, code, status, values = null, environment = {}) {
     return report;
 }
 
+// Every file under a folder, with its size, to show that nothing was written there.
+async function folderListing(folder) {
+    const listing = [];
+    for (const entry of await readdir(folder, { withFileTypes: true, recursive: true })) {
+        if (entry.isFile()) listing.push(join(entry.parentPath, entry.name));
+    }
+    return listing.sort();
+}
+
 const thermal = join(root, 'examples', 'thermalEquilibrium.kjt');
 const thermalDocument = JSON.parse((await decodeProjectBundle(await readFile(thermal))).content);
 
@@ -139,12 +151,14 @@ try {
     const withFmu = await project(model((document) => {
         document.nodes[0].implementation = { kind: 'fmi', fmuId: 'Some', fmuVersion: '1' };
     }));
-    await refused(['validate', withFmu], 'NEEDS_PREPARATION', 3, { path: withFmu, feature: 'fmus' });
-    // Started by the app's launcher, the engine hands such a project back to it without a word.
-    for (const handedBack of [withFmu, notKjt]) {
-        const answer = await engine(['validate', handedBack], { KONJUGATE_CLI_LAUNCHER: '1' });
-        assert.deepEqual([answer.code, answer.stdout, answer.stderr], [75, '', ''], `${handedBack} should be handed back to the app.`);
-    }
+    // An FMU the library does not have, and the project does not keep, is refused by its code (stage 5); --no-fmus refuses any project with an FMU node,
+    // and cannot be given with --build-fmus.
+    await refused(['validate', withFmu], 'FMU_NOT_INSTALLED', 3, { guid: 'Some', version: '1' });
+    await refused(['run', withFmu, '--target-time', '1'], 'FMU_NOT_INSTALLED', 3, { guid: 'Some', version: '1' });
+    await refused(['validate', withFmu, '--no-fmus'], 'FMU_NOT_ALLOWED', 3, { node: 'Node A' });
+    await refused(['validate', plain, '--no-fmus', '--build-fmus'], 'INVALID_USAGE', 64, { option: '--build-fmus' });
+    const noFmuAtAll = await engine(['validate', plain, '--no-fmus']);
+    assert.equal(noFmuAtAll.code, 0, `--no-fmus leaves a project without FMUs alone: ${noFmuAtAll.stderr}`);
     const futureFeature = await project(model((document) => { document.requires = ['teleportation']; }));
     await refused(['validate', futureFeature], 'UNKNOWN_REQUIREMENT', 3, { feature: 'teleportation' });
     await refused(['run', plain, '--target-time', '1', '--configuration', 'Nonexistent'], 'CONFIGURATION_NOT_FOUND', 64, { configuration: 'Nonexistent' });
@@ -210,8 +224,16 @@ try {
     async function compareWithApp(path, name, { targetTime } = {}) {
         const bundle = await decodeProjectBundle(await readFile(path));
         const document = JSON.parse(bundle.content);
+        // The app before stage 5: a project's kept FMUs installed in its own library, and the model resolved before the engine saw it.
+        const hasFmus = (document.nodes ?? []).some((node) => node.implementation?.kind === 'fmi');
+        const appLibrary = join(directory, `appLibrary${++made}`);
+        const appContent = hasFmus
+            ? await resolveInstalledFmus((await installProjectAttachments(appLibrary, bundle.content, bundle.attachments ?? [])).content, { fmuDirectory: appLibrary })
+            : bundle.content;
+        const appOptions = hasFmus ? { ...options, folders: { ...folders, library: appLibrary } } : options;
+        const appDocument = JSON.parse(appContent);
 
-        const appValidation = await validateWithEngine(bundle.content, options);
+        const appValidation = await validateWithEngine(appContent, appOptions);
         const engineValidation = await engine(['validate', path]);
         assert.equal(engineValidation.stdout, `${JSON.stringify(appValidation.report, null, 2)}\n`, `${name}: the validation report differs.`);
         if (!appValidation.report.valid) return 'invalid';
@@ -219,8 +241,8 @@ try {
         const runConfiguration = matchRunConfiguration(document.runConfigurations ?? [], document.activeRunConfigurationId, undefined);
         const time = targetTime ?? 10 * (Number(runConfiguration.outputInterval) || 0.1);
         const execution = await startEngineRun(
-            JSON.stringify(engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(document))))),
-            { ...runConfiguration, targetTime: time, pacing: { mode: 'fastest' } }, options, { retainResult: true, shape: 'columns', checkpoints: 'none' });
+            JSON.stringify(engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(appDocument))))),
+            { ...runConfiguration, targetTime: time, pacing: { mode: 'fastest' } }, appOptions, { retainResult: true, shape: 'columns', checkpoints: 'none' });
         const result = await execution.completion;
         const appCsv = resultSignalsToCsv(result, projectDocumentSignals(document));
         const appResult = decodeResultColumns(await readFile(execution.resultPath));
@@ -253,14 +275,10 @@ try {
         return found.sort();
     };
     const taken = [];
-    const handedBack = [];
-    for (const path of await examples(join(root, 'examples'))) {
+    const bundled = await examples(join(root, 'examples'));
+    const libraryBefore = await folderListing(folders.library);
+    for (const path of bundled) {
         const name = relative(root, path);
-        const answer = await engine(['validate', path], { KONJUGATE_CLI_LAUNCHER: '1' });
-        if (answer.code === 75) {
-            handedBack.push(name);
-            continue;
-        }
         const bundle = await decodeProjectBundle(await readFile(path));
         const preparedPath = join(directory, `prepared${++made}.json`);
         const prepare = await engine(['prepare', path, '--output', preparedPath]);
@@ -270,7 +288,8 @@ try {
         assert.equal(await compareWithApp(path, name), 'same', `${name} should run.`);
         taken.push(name);
     }
-    assert.ok(taken.length >= 30, `Most bundled examples run through the engine alone (${taken.length}).`);
+    assert.deepEqual(taken, bundled.map((path) => relative(root, path)), 'Every bundled example runs through the engine alone.');
+    assert.deepEqual(await folderListing(folders.library), libraryBefore, 'A project\'s kept FMUs are unpacked in the cache, never in the library.');
 
     // ---- Plugins and toolchains (stage 3) ------------------------------------------------------------------------------------------------
     // A node program in Python and one in C++, given inline, and the same Python program as a plugin's, installed in a library as
@@ -410,7 +429,7 @@ try {
     assert.ok(resultAndFile(keptBytes).equals(resultAndFile(keptByApp)), 'The project written keeps its result and its file as the app writes them, to the byte.');
     await compareWithApp(await project(model((document) => { document.copyright = 'Copyright © 2026 Zenin Easa Panthakkalakath'; document.ownership = null; })), 'automatic copyright', { targetTime: 1 });
 
-    console.log(`✓ portable command line: every refusal with its code and exit status; the low-level forms unchanged; ${taken.length} bundled examples give the app's report, CSV and project to the byte (${handedBack.length} handed back to the app: ${handedBack.join(', ')}); a Python and a C++ program run through the engine alone; a plugin resolved from the library, and refused by its code when it cannot be used.`);
+    console.log(`✓ portable command line: every refusal with its code and exit status; the low-level forms unchanged; all ${taken.length} bundled examples give the app's report, CSV and project to the byte, those with an FMU too; a Python and a C++ program run through the engine alone; a plugin resolved from the library, and refused by its code when it cannot be used.`);
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

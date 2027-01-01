@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // src/i18n.mjs: the message formatter, lookup and fallback, errors in the person's language, choosing a language from
 // the system's, and reading the numbers people type (docs/proposals/i18n.md).
@@ -194,7 +194,7 @@ test('a CSV file\'s rows, the twin\'s timing and merging FMUs say what is wrong 
 
 test('why an FMU\'s binaries cannot run here is said in the person\'s language, the binaries refused within it', async () => {
     const { chooseFmuBinary, describeChosenBinary } = await import('../src/fmiBinary.mjs');
-    const { FmiResolutionError } = await import('../src/fmiResolver.mjs');
+    const { FmiResolutionError } = await import('../src/fmuRefusals.mjs');
     const { messages: german } = await loadCatalog('de');
     // An Intel-only Mach-O binary, and a universal one for Intel's two processors: neither runs on Apple Silicon.
     const machO = (cpu) => {

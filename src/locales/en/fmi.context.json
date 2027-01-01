@@ -348,5 +348,11 @@
     "sspExport.problem.fmuDiffers": "Why an SSP cannot be exported: the FMU copied from the library has other bytes than the one the project names by its checksum. {name} is the FMU's file name; \"Add › FMU…\" is the menu path.",
     "fmiExport.modelExchange.olderNodeProgram": "Why a Model Exchange FMU cannot be exported, shown in the export dialog. {node} is the node's name; \"the current format\" is the program SDK's version 2; a Model Exchange FMU is integrated by the tool that runs it (its host), which evaluates its equations at each of its own solver's stages.",
     "fmiExport.modelExchange.olderProgram": "Why a Model Exchange FMU cannot be exported, shown in the export dialog. {entity} names the part, such as “relationship \"Damper\"”; \"the current format\" is the program SDK's version 2.",
-    "fmiExport.modelExchange.advancesEachStep": "Why a Model Exchange FMU cannot be exported, shown in the export dialog. {entity} names the part, such as “node \"Room\"”; a program's memory (state it keeps between calls) advanced after every step; a clock makes it advance at fixed times instead."
+    "fmiExport.modelExchange.advancesEachStep": "Why a Model Exchange FMU cannot be exported, shown in the export dialog. {entity} names the part, such as “node \"Room\"”; a program's memory (state it keeps between calls) advanced after every step; a clock makes it advance at fixed times instead.",
+    "fmiResolver.unavailable": "Why a model cannot run in the web edition: one of its nodes runs an FMU (a model packaged by another tool), which only the desktop app runs. {node} is the node's name.",
+    "fmiResolver.notAllowed": "Why a model with an FMU cannot be checked or run from the command line when FMUs were turned off. --no-fmus is the command-line option and stays as it is. {node} is the node's name.",
+    "fmiResolver.engineMissing": "Why an FMU's card cannot show its ports: the engine program the app reads FMUs with is missing from this installation.",
+    "fmiResolver.notInstalledFolder": "Why an FMU's card cannot show its ports: the folder it names holds no FMU. {path} is a folder.",
+    "fmuBuild.failed": "Why building an FMU from its sources on this computer failed. {name} is the FMU's model name; {message} is the compiler's first error, in English.",
+    "fmuPackage.archiveInvalid": "Why a project's FMU (a model packaged by another tool, kept in the project file) cannot be used. {name} is its file name; {reason} says why, in English."
 }

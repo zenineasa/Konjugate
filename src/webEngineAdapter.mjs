@@ -14,11 +14,11 @@
 // executes) -- a separate, harder problem from this module's one-shot operations, not attempted
 // here.
 //
-// Deliberately NOT implemented here: plugin/FMU resolution (resolveInstalledPlugins/
-// resolveInstalledFmus in engineAdapter.mjs). Both read from a local userData directory that has
-// no browser equivalent, and both exist specifically to support the same programmable-provider/
-// FMI features this web build already excludes (see webEdition.md's "Two genuinely different
-// classes of missing native code"). A caller here passes already-resolved project content.
+// Plugins and FMUs are resolved by the engine itself (engine/src/pluginResolution.cpp, engine/src/fmuResolution.cpp;
+// docs/proposals/engineCommandLine.md, stage 5), from a library folder that has no browser equivalent. The web build has FMI
+// compiled out: it drops a switched-off FMU node's implementation, runs an FMU node in use as its fitted version, and refuses any
+// other FMU node with FMU_UNAVAILABLE (fmiResolver.unavailable), naming the node, instead of running it (see webEdition.md's "Two
+// genuinely different classes of missing native code").
 //
 // Deliberately NOT reusing src/projectFile.mjs's encodeProjectFile(): that module imports
 // node:crypto/node:zlib directly and cannot be loaded in a browser at all.

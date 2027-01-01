@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Konjugate in folders named outside ASCII, as a user name makes them (the temp folder and the app's data are under it): with the
 // engine's temp folder, where it builds programs, and the folder installed FMUs are in all named "naïve 中文 Müller", Reference FMUs
@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateFmuPackage } from '../../src/fmiExport.mjs';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { fmiNodeFromPorts, implementationForFile } from '../../src/nodeProgram.mjs';
 import { runWithEngine } from '../../src/engineAdapter.mjs';
 import { engineOptionsFor, installReferenceFmu, referenceCases, referenceHostDocument } from './fixtures/referenceFmuFidelity.mjs';

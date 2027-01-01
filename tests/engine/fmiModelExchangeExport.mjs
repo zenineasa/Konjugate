@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // FMI Model Exchange export, stages 5 and 6 (docs/proposals/modelExchange.md, Export): Konjugate models exported as Model Exchange FMUs,
 // FMI 2.0 and 3.0, checked against the engine, against themselves added back, and against two other tools. Three models: the Spring–mass
@@ -40,7 +40,7 @@ import { join } from 'node:path';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
 import { describeFmu, generateFmuPackage } from '../../src/fmiExport.mjs';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { runWithEngine } from '../../src/engineAdapter.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
 import { decodeProjectFile } from '../../src/projectFile.mjs';

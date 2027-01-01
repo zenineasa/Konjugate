@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // A project written as an SSP system (docs/proposals/ssp.md, stage 4, "Export"): the inverse of src/sspImport.mjs. Pure apart from
 // what the caller hands it, so the main process (File › Export › SSP…) and the tests share it; it imports src/sspModel.mjs, so it is
@@ -260,7 +260,7 @@ const konjugateAnnotation = (name, attributes) => ({
 
 // The package for `document` (a project document as the window serializes it: components, root ports, definitions), without building
 // anything: { ssd, files, konjugateParts, fmuFiles, problems, unitsByName, losses, ssp1 }.
-// - `fmuPorts(implementation)` gives what an FMU node's FMU offers (src/fmiResolver.mjs describeInstalledFmuPorts), or null.
+// - `fmuPorts(implementation)` gives what an FMU node's FMU offers (src/fmuDescription.mjs describeInstalledFmuPorts), or null.
 // - `konjugateParts`: [{ path, modelName, document, fmuInterface, element }] for the caller to build with FMU export (generateFmuPackage)
 //   at `fmiVersion`; `fmuFiles`: [{ path, fmuId, fmuVersion, sha256 }] to copy from the library, byte for byte.
 // - `files`: { path: text } of the SSD, parameter sets and signal dictionaries.

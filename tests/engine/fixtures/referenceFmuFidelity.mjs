@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Imports the FMI Reference FMUs (github.com/modelica/Reference-FMUs, BSD-2-Clause) into Konjugate and compares every
 // output, at every communication point, with what FMPy computes for the same FMU binary (fmpyReferenceRuns below, from the
@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import { installFmuArchive } from '../../../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../../src/fmuDescription.mjs';
 import { runWithEngine } from '../../../src/engineAdapter.mjs';
 import { buildInstalledFmu } from '../../../src/fmuBuilds.mjs';
 import { findCCompiler } from '../../../src/fmuSourceBuild.mjs';

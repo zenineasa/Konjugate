@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Konjugate → SSP → Konjugate (docs/proposals/ssp.md, stage 4, The round trip): projects exported as SSP by File › Export › SSP…'s
 // own code (src/sspExportBuild.mjs), each SSD and parameter set checked against the official schemas, the package opened again as
@@ -51,7 +51,7 @@ import { fmuBesideKonjugate, kelvinPid, nestedWithKonjugatePart } from '../sspEx
 import { buildFused, mismatchMessage } from './fixtures/multiplyAddRounding.mjs';
 import { chainedGains } from '../sspExportCases.mjs';
 import { replacementHost } from '../fixtures/fmuReplacementHost.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { replaceInstanceWithFmu } from '../../src/fmuReplacement.mjs';
 import { decodeProjectBundle as decodeBundle, encodeProjectFile } from '../../src/projectFile.mjs';
 import { installProjectAttachments } from '../../src/fmuPackage.mjs';

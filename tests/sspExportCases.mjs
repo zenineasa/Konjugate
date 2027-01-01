@@ -1,11 +1,11 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The projects tests/engine/sspExport.mjs exports as SSP and runs again, and tests/engine/sspOmsimulator.mjs hands to OMSimulator:
 // built here once so both test the same projects.
 
 import { readFile } from 'node:fs/promises';
 import { installOrReuseFmu } from '../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../src/fmuDescription.mjs';
 import { fmiNodeFromPorts, implementationForFile } from '../src/nodeProgram.mjs';
 import { settingRelationship } from '../src/boxPorts.mjs';
 import { portNodeDocument } from '../src/rootPortTerminals.mjs';

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // FMI Model Exchange import, stage 1 (docs/proposals/modelExchange.md): FMUs integrated by Konjugate with the rest of the model, checked
 // against two other tools and against the same FMUs run in Co-Simulation.
@@ -38,7 +38,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { runWithEngine, validateWithEngine } from '../../src/engineAdapter.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
 import { unzipSync, zipSync } from 'fflate';

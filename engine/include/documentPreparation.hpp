@@ -55,4 +55,8 @@ void prepareOpenedProject(OpenedProject& opened, const DocumentStep* after = nul
 // The opened project's model as the engine runs it, as JSON.stringify writes it, whether or not preparing changed it (`prepare`).
 std::string preparedDocumentText(OpenedProject& opened);
 
+// A model read in chunks as one text (the chunks put together as the app's reader puts them), for a command that reads the model whole (the
+// portable run and validate, stage 5): the project is left holding that text, no longer chunked. A project that is not chunked is left as it is.
+void assembleChunkedModel(OpenedProject& opened);
+
 }

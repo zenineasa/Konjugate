@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #pragma once
 
@@ -32,7 +32,7 @@ namespace konjugate::fmi {
 // InProcessProviderBackend, generalized here for a THIRD-PARTY binary's exported symbols rather
 // than Konjugate's own in-process provider ABI. Shared by engine/src/fmiImport.cpp's
 // dependency-free FMU export round-trip validator and by the C++ source generated for general
-// FMI import (see src/fmiResolver.mjs) -- both need to dlopen an FMI-compliant shared library and
+// FMI import (see engine/src/fmuResolution.cpp) -- both need to dlopen an FMI-compliant shared library and
 // drive it through the real FMI2 C API, so this boilerplate is written once, not regenerated as
 // text on every codegen call.
 class LoadedLibrary {
@@ -164,9 +164,11 @@ inline std::string fileUri(const std::filesystem::path& directory) {
     return uri;
 }
 
-// The spec with its binary and resources made absolute in the folder installed FMUs are in.
+// The spec with its binary and resources made absolute in the folder installed FMUs are in. A path given absolute (an FMU a project keeps,
+// unpacked in the engine's cache, or a build there: engine/src/fmuResolution.cpp) is kept as it is, and needs no such folder.
 inline ImportedFmuSpec locate(ImportedFmuSpec spec, bool fmi3) {
-    const auto directory = installedFmuDirectory(spec.modelName);
+    const bool relative = !utf8Path(spec.binaryPath).is_absolute() || (!spec.resourceLocation.empty() && !utf8Path(spec.resourceLocation).is_absolute());
+    const auto directory = relative ? installedFmuDirectory(spec.modelName) : std::filesystem::path();
     const auto binary = (directory / utf8Path(spec.binaryPath)).make_preferred().u8string(); // UTF-8, opened through utf8Path
     spec.binaryPath.assign(binary.begin(), binary.end());
     if (!spec.resourceLocation.empty()) {

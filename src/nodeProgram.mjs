@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // A node's own program (its `implementation`, see docs/projectSchema.md) as the canvas edits it: a Python or C++
 // computational-node provider, or an installed FMU, reading inputs (any node's states, shared parameters) under keys
@@ -186,7 +186,7 @@ const listOf = formatList;
 
 // What the person wiring an FMU should know about how it runs here, as short sentences under the FMU's name: which of
 // its binaries runs, the parameters it fixes when the run starts, the ports that are not real numbers and how they are
-// converted, and what is not wired at all. ports is what describeInstalledFmuPorts returns (src/fmiResolver.mjs).
+// converted, and what is not wired at all. ports is what describeInstalledFmuPorts returns (src/fmuDescription.mjs).
 export function fmuPortNotes(ports) {
     const notes = [];
     if (ports.binary) notes.push(ports.binary);
@@ -209,7 +209,7 @@ export function fmuPortNotes(ports) {
 
 // ---- An FMU's start values (docs/proposals/fmuImportWorkflow.md, stage 2) -------------------------------------------------
 // An FMU's input or parameter with no binding keeps the FMU's own start value, and one bound as `{ key, kind: "value", value }`
-// is set to that value once, when the run starts (src/fmiResolver.mjs). A file that relies on either says so with this entry in
+// is set to that value once, when the run starts (engine/src/fmuResolution.cpp). A file that relies on either says so with this entry in
 // its `requires`, so a Konjugate from before refuses it by name rather than running it differently.
 export const fmuStartValuesRequirement = 'fmuStartValues';
 // A project that keeps an FMU's archive in its file (container version 2, src/projectFile.mjs) says so too (stage 8).
@@ -506,7 +506,7 @@ export function buildInformationLine(build, { runsHere }) {
     return build.exporter ? t('nodeProgram.sources.canBuildExported', { files, source, name: build.exporter.name, version: build.exporter.version }) : t('nodeProgram.sources.canBuild', { files, source });
 }
 
-// The lines of the card's "About this FMU", from what describeInstalledFmuPorts gives as `about` (src/fmiResolver.mjs).
+// The lines of the card's "About this FMU", from what describeInstalledFmuPorts gives as `about` (src/fmuDescription.mjs).
 export function fmuAboutLines(about) {
     if (!about) return [];
     const lines = [];

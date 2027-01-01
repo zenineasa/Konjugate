@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The host side of launcher add-ons (docs/proposals/launcherAddons.md): a guided starting window that
 // can ask the host to run one of its declared importers, run one of its declared scenarios, open the
@@ -568,7 +568,7 @@ export function registerLauncherHandlers(deps) {
     // Whether the providers' Python can import the modules named (see checkPythonModules). Reads nothing of the user's
     // beyond which Python that is and its version.
     ipcMain.handle('launcherCheckPython', guarded(async (_context, { modules }) => {
-        const options = await engineOptions();
+        const options = await engineOptions(null, { withPython: true });
         const python = options.providerToolchains?.python ?? {};
         // Konjugate's Python is made ready first, as for a run (engineAdapter.mjs, preparePython).
         await python.prepare?.();

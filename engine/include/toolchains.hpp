@@ -51,6 +51,10 @@ Needs needsOfText(const boost::property_tree::ptree& document, std::string_view 
 // providers name is used as before (the compiler KONJUGATE_CXX or the computer's, python3).
 void completeProviders(boost::property_tree::ptree& providers, const RunFolders& folders, const Needs& needs, bool choose);
 
+// The C++ compiler a portable command builds with (Konjugate's own when it is ready, else the computer's, by the app's rule): what an FMU's
+// build from its sources takes its C driver from (--build-fmus). Empty when there is none.
+std::string chosenCppCompiler(const RunFolders& folders);
+
 // `konjugate toolchains install [--python] [--zig] [--toolchains <dir>]`: the release's archives for this computer, downloaded, checked
 // against its signed manifest and unpacked into the toolchains folder. Never returns.
 [[noreturn]] void installCommand(int argc, char** argv);

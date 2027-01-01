@@ -1,9 +1,9 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // An SSP system as a Konjugate project (docs/proposals/ssp.md, stages 1 and 2): the model src/sspModel.mjs reads from a system
 // structure description becomes a project document, and everything that does not come in is listed in one report, by name and why.
 // No DOM and no Node: the main process reads the package and makes each FMU ready (installed, or built here), and hands this module
-// what each FMU offers (src/fmiResolver.mjs describeInstalledFmuPorts); the tests call it the same way.
+// what each FMU offers (src/fmuDescription.mjs describeInstalledFmuPorts); the tests call it the same way.
 //
 // What each part becomes (the proposal's table, stages 1 and 2):
 // - An FMU component (Co-Simulation, or `any`) is an FMU node built as Add › FMU… builds one (fmiNodeFromPorts): a state for every

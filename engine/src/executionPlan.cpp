@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #include "executionPlan.hpp"
 #include "instantSystem.hpp"
@@ -3235,7 +3235,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
                         }
                         compiled.parameterIndex = static_cast<std::size_t>(std::distance(providerTask.parameters.begin(), existing));
                     } else if (value(binding, "kind") == "value") {
-                        // A value of its own (an imported FMU's input or parameter given one, src/fmiResolver.mjs): a parameter
+                        // A value of its own (an imported FMU's input or parameter given one, fmuResolution.cpp): a parameter
                         // of this provider that stays what it is, its control id one no parameter has, so no live control,
                         // schedule, intervention or fitting run reaches it. The value comes with the run, not in the compiled
                         // program, so changing it does not build the provider again.

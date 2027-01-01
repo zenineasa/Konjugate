@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #pragma once
 
@@ -288,7 +288,7 @@ struct NodeProviderOutputBinding {
     // provider again for an interval it has already advanced over): a node's initial value for such a
     // state is its value at the start. This makes it a genuine algebraic state rather than the
     // Euler-specific pseudo-derivative trick FMI import used before this field existed (see
-    // src/fmiResolver.mjs). No SDK change: NodeOutputCollector::addGradient's value is reinterpreted
+    // fmuResolution.cpp). No SDK change: NodeOutputCollector::addGradient's value is reinterpreted
     // exactly like a source term's addGradient value is.
     // A version 2 node program's output into an Update state (setsValue, or a state whose kind is "update") is read at the update
     // instant instead: evaluate() at the step's end, with the memory advance() just wrote (applyProgramUpdates), never in a substep.

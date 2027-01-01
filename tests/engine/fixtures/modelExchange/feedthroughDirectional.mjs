@@ -1,4 +1,4 @@
-// Copyright © 2026 Zenin Easa Panthakkalakath
+// Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 // The Reference FMU Feedthrough (FMI 3.0) given directional derivatives, for tests/engine/fmiModelExchangeJacobians.mjs: an FMU in Model
 // Exchange whose continuous ports are Float32 as well as Float64, which the standard's fmi3GetDirectionalDerivative takes alike. Its own
@@ -8,7 +8,7 @@
 
 import { join } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { describeInstalledFmuPorts } from '../../../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../../../src/fmuDescription.mjs';
 import { buildInstalledFmu } from '../../../../src/fmuBuilds.mjs';
 import { installFmuArchive } from '../../../../src/fmuPackage.mjs';
 import { findCCompiler } from '../../../../src/fmuSourceBuild.mjs';

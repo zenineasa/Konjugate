@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The SSP fixtures (tests/fixtures/ssp/) as the tests use them: the hand-written cases, the OMSimulator packages put back together
 // with the tutorial FMUs they were built from (each FMU's SHA-256 checked against fmus.json), and the tutorial FMUs installed in a
@@ -8,7 +8,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { unzipSync } from 'fflate';
 import { installOrReuseFmu, sha256Hex } from '../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../src/fmuDescription.mjs';
 import { chooseFmuBinary } from '../src/fmiBinary.mjs';
 import { generateFmuPackage } from '../src/fmiExport.mjs';
 import { buildInstalledFmu } from '../src/fmuBuilds.mjs';

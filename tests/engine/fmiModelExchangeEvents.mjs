@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // FMI Model Exchange import, stage 2 (docs/proposals/modelExchange.md, "Events, with jumps"): FMUs with event indicators, time events,
 // step events and state jumps, integrated by Konjugate with the rest of the model, checked against FMPy, against the exact solution and
@@ -50,7 +50,7 @@ import { mkdtemp, readFile, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { runWithEngine, startEngineRun, validateWithEngine } from '../../src/engineAdapter.mjs';
 import { EngineSession } from '../../src/engineSession.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';

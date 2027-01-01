@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Structural unit tests for src/fmiResolver.mjs, mirroring tests/fmiCodeGen.test.mjs's style and
 // scope: a real installed FMU only needs a well-formed modelDescription.xml here (its "binary" is
@@ -14,7 +14,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zipSync } from 'fflate';
 import { installFmuArchive } from '../src/fmuPackage.mjs';
-import { cppStringLiteral, describeInstalledFmuPorts, resolveFmiSource, resolveInstalledFmus, FmiResolutionError } from '../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts, FmiResolutionError } from '../src/fmuDescription.mjs';
+import { resolveFmiSource, resolveInstalledFmus } from './fmuEngineResolver.mjs';
+import { cppStringLiteral } from './engine/fixtures/fmiResolverReference.mjs';
 import { fmiArchitecture } from '../src/fmiBinary.mjs';
 import { packageKey } from '../src/packageArchive.mjs';
 
@@ -398,7 +400,7 @@ test('binding transforms generate a TransformedFmuProvider wrapper, strip bindin
             outputs: [{ key: 'decayLevel', stateId: 12 }]
         }, directory);
         assert.deepEqual(fittedLinear.bindings[0].transform, { factor: 2, offset: -1, from: 'linear' });
-        assert.equal(fittedLinear.fitted, fitted);
+        assert.deepEqual(fittedLinear.fitted, fitted);
 
         const mapped = await resolveFmiSource({
             kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version,

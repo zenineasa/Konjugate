@@ -184,7 +184,7 @@ add_library(konjugateCore STATIC
     src/runFolders.cpp
     src/toolchains.cpp
     src/cppToolchain.cpp
-    src/fmiImport.cpp
+    src/fmuResolution.cpp
     src/programUnits.cpp
     src/providerRuntime.cpp
     src/runFailureCodes.cpp
@@ -201,6 +201,9 @@ target_link_libraries(konjugateCore PUBLIC ZLIB::ZLIB OpenSSL::Crypto protobuf::
 target_compile_definitions(konjugateCore PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS})
 if(NOT EMSCRIPTEN)
     target_link_libraries(konjugateCore PUBLIC $<IF:$<TARGET_EXISTS:zstd::libzstd_shared>,zstd::libzstd_shared,zstd::libzstd_static>)
+    # FMI is compiled out of the web edition (docs/proposals/engineCommandLine.md, stage 5): reading FMU archives and model descriptions, and
+    # loading an FMU's binary, are the desktop engine's only.
+    target_sources(konjugateCore PRIVATE src/fmiImport.cpp src/xmlDocument.cpp src/zipReader.cpp)
 endif()
 # The Konjugate release the engine belongs to, which a project its command line writes names as saved with (src/commandLine.cpp): the
 # app's version in package.json, read again whenever that file changes.

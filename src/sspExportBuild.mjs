@@ -1,11 +1,11 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // File › Export › SSP… in the main process (docs/proposals/ssp.md, stage 4): the plan src/sspExport.mjs makes of a project, with what
 // each FMU node's FMU offers read from the library, then each Konjugate part built by FMU export (src/fmiExport.mjs generateFmuPackage)
 // and each FMU node's FMU copied from the library byte for byte, put together as one .ssp. The tests build packages the same way.
 
 import { createHash } from 'node:crypto';
-import { describeInstalledFmuPorts } from './fmiResolver.mjs';
+import { describeInstalledFmuPorts } from './fmuDescription.mjs';
 import { installedFmuArchive } from './fmuPackage.mjs';
 import { generateFmuPackage } from './fmiExport.mjs';
 import { assembleSspPackage, planSspExport, sspReadme } from './sspExport.mjs';

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Loops between Model Exchange FMUs (docs/proposals/algebraicConstraints.md, stage 1): outputs that depend instantly on each other in a
 // ring, solved together by Newton at every stage (the instant system, engine/src/instantSystem.cpp), where Konjugate used to refuse them.
@@ -38,7 +38,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { checkGradientWithEngine, runWithEngine, validateWithEngine } from '../../src/engineAdapter.mjs';
 import { EngineSession } from '../../src/engineSession.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';

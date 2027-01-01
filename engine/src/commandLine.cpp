@@ -3,6 +3,7 @@
 #include "commandLine.hpp"
 #include "documentPreparation.hpp"
 #include "engineProtocol.pb.h"
+#include "fmuResolution.hpp"
 #include "konjugate/processExit.hpp"
 #include "messageArguments.hpp"
 #include "modelValidator.hpp"
@@ -59,7 +60,6 @@ constexpr int exitInvalidInput = 3;
 constexpr int exitCredentials = 4;
 constexpr int exitFailed = 5;
 constexpr int exitUsage = 64;
-constexpr int exitAppPrepares = 75;
 
 Value valuesOf(std::initializer_list<std::pair<const char*, std::string>> entries) {
     auto values = Value::object();
@@ -121,11 +121,12 @@ struct Arguments {
 };
 
 const std::string runUsage = "konjugate run <project.kjt> [--configuration <name|id|file.json>] [--target-time <seconds>] [--record-array-parts] "
-                             "[--output-csv <file>] [--output-kjt <file>] [--report <file.json>] [--library <dir>] [--toolchains <dir>] [--cache <dir>]";
-const std::string validateUsage = "konjugate validate <project.kjt> [--report <file.json>] [--library <dir>] [--toolchains <dir>] [--cache <dir>]";
+                             "[--output-csv <file>] [--output-kjt <file>] [--report <file.json>] [--no-fmus | --build-fmus] [--library <dir>] [--toolchains <dir>] "
+                             "[--cache <dir>]";
+const std::string validateUsage = "konjugate validate <project.kjt> [--report <file.json>] [--no-fmus | --build-fmus] [--library <dir>] [--toolchains <dir>] [--cache <dir>]";
 
-// As the app's --cli splits them (src/cliArgs.mjs): `--name value`, a switch that takes no value (--record-array-parts) anywhere, and the
-// project. What the command does not take is refused, so a mistyped option is never quietly left out.
+// As the app's --cli splits them (src/cliArgs.mjs): `--name value`, a switch that takes no value (--record-array-parts, --no-fmus,
+// --build-fmus) anywhere, and the project. What the command does not take is refused, so a mistyped option is never quietly left out.
 Arguments parseArguments(int argc, char** argv) {
     Arguments arguments;
     arguments.argc = argc;
@@ -135,7 +136,8 @@ Arguments parseArguments(int argc, char** argv) {
     // The library, toolchains and cache folders (runFolders.hpp) are taken by both, read by runFoldersFrom.
     const std::set<std::string> valued = run ? std::set<std::string>{"configuration", "target-time", "output-csv", "output-kjt", "report", "library", "toolchains", "cache"}
                                              : std::set<std::string>{"report", "library", "toolchains", "cache"};
-    const std::set<std::string> switches = run ? std::set<std::string>{"record-array-parts"} : std::set<std::string>{};
+    // --no-fmus refuses any project with an FMU node; --build-fmus builds an FMU from its sources where it has no binary for this computer (fmuResolution.hpp).
+    const std::set<std::string> switches = run ? std::set<std::string>{"record-array-parts", "no-fmus", "build-fmus"} : std::set<std::string>{"no-fmus", "build-fmus"};
     const auto& usage = run ? runUsage : validateUsage;
     std::vector<std::string> positionals;
     for (int index = 2; index < argc; ++index) {
@@ -155,6 +157,9 @@ Arguments parseArguments(int argc, char** argv) {
         } else {
             refuse("INVALID_USAGE", arguments.command + " does not take " + token + ". Usage: " + usage, valuesOf({{"option", token}}), exitUsage);
         }
+    }
+    if (arguments.switches.contains("no-fmus") && arguments.switches.contains("build-fmus")) {
+        refuse("INVALID_USAGE", "--no-fmus and --build-fmus cannot be given together. Usage: " + usage, valuesOf({{"option", "--build-fmus"}}), exitUsage);
     }
     if (positionals.empty()) refuse("INVALID_USAGE", arguments.command + " needs a project. Usage: " + usage, Value::object(), exitUsage);
     if (positionals.size() > 1) {
@@ -191,46 +196,6 @@ ptree parsedTree(const std::string& json) {
     return document;
 }
 
-std::vector<std::string> listed(const ptree& tree, const std::string& key) {
-    std::vector<std::string> names;
-    if (const auto child = tree.get_child_optional(key)) for (const auto& entry : *child) names.push_back(entry.second.data());
-    return names;
-}
-
-// What the app still prepares before the engine is given a project (docs/proposals/engineCommandLine.md, "Today"; until stage 5 moves the
-// FMUs into the engine): the name of the first thing this project needs of that, or "" for one the engine runs on its own. It reads the
-// project as the engine prepared it (documentPreparation.cpp, stage 2: subsystems, groups, arrays, algebraic states and in ports' test
-// signals; pluginResolution.cpp, stage 3: plugins), so a part inside a component's definition, which preparing takes out, is no reason to
-// hand it back. Programs and plugins the engine prepares itself (stage 3: toolchains.cpp). tests/engine/portableCommandLine.mjs holds this
-// to the app: every bundled example it takes gives the app's outputs to the byte.
-std::string preparationNeeded(const ptree& document) {
-    for (const auto& name : listed(document, "requires")) {
-        if (name == "fmuStartValues" || name == "fmuAttachments" || name == "bindingTransforms") return name;
-    }
-    bool fmus = false;
-    const std::function<void(const ptree&)> walk = [&](const ptree& tree) {
-        for (const auto& [key, child] : tree) {
-            if (fmus) return;
-            if (key == "implementation" && child.get<std::string>("kind", "") == "fmi") fmus = true;
-            if (!child.empty()) walk(child);
-        }
-    };
-    walk(document);
-    return fmus ? "fmus" : "";
-}
-
-std::string preparationText(const std::string& feature) {
-    if (feature == "chunkedModel") return "is written in chunks";
-    if (feature == "fmus") return "uses FMUs";
-    return "needs \"" + feature + "\"";
-}
-
-void refuseUnprepared(const std::string& path, const std::string& feature) {
-    if (feature.empty()) return;
-    refuse("NEEDS_PREPARATION", "\"" + path + "\" " + preparationText(feature) + ", which this engine's command line does not prepare yet; run it with the app's konjugate --cli.",
-        valuesOf({{"path", path}, {"feature", feature}}), exitInvalidInput);
-}
-
 void refuseUnknownRequirements(const ptree& document) {
     const auto& known = knownRequirements();
     const auto required = document.get_child_optional("requires");
@@ -253,32 +218,56 @@ struct ReadProject {
     toolchains::Needs needs;
 };
 
-// The plugins a project names resolved from the library (pluginResolution.cpp), after the document's preparation.
-DocumentStep pluginStep(const std::string& path, const RunFolders& folders) {
+// What the engine does after the document's preparation (documentPreparation.cpp): the plugins a project names resolved from the library
+// (pluginResolution.cpp), then its FMUs (fmuResolution.cpp), those it keeps unpacked into the cache.
+DocumentStep resolutionStep(const std::string& path, const RunFolders& folders, const fmu::FmuContext& fmus) {
     PluginLibrary library{folders.library, std::filesystem::absolute(std::filesystem::path(path)).parent_path(), konjugateVersion()};
-    return {pluginResolutionNames(), [library](Value& document) { return resolvePlugins(document, library); }};
+    auto names = pluginResolutionNames();
+    for (const auto name : fmu::fmuResolutionNames()) names.push_back(name);
+    return {names, [library, fmus](Value& document) {
+        const bool plugins = resolvePlugins(document, library);
+        return fmu::resolveFmus(document, fmus) || plugins;
+    }};
 }
 
-// A plugin that cannot be used, refused by its code: PLUGIN_NOT_INSTALLED and the rest (src/pluginResolver.mjs's codes).
-[[noreturn]] void refusePlugin(const CodedError& error) {
+// A plugin or an FMU that cannot be used, refused by its code: PLUGIN_NOT_INSTALLED, FMU_NOT_INSTALLED and the rest (the app's resolvers'
+// codes).
+[[noreturn]] void refuseResolution(const CodedError& error, const std::string& code) {
     auto values = Value::object();
-    for (const auto& argument : error.arguments().items) values.set(argument.name, Value::ofString(argument.text));
-    refuse(pluginRefusalCode(error.code()), error.what(), std::move(values), exitInvalidInput);
+    // messageKey names the app's sentence for an FMU refusal (fmuRefusals.mjs); a person reads the message, so the report leaves it out.
+    for (const auto& argument : error.arguments().items) {
+        if (argument.name != "messageKey") values.set(argument.name, Value::ofString(argument.text));
+    }
+    refuse(code, error.what(), std::move(values), exitInvalidInput);
 }
 
-ReadProject readProject(const std::string& path, bool keepText, const RunFolders& folders) {
+ReadProject readProject(const std::string& path, bool keepText, const RunFolders& folders, const std::set<std::string>& switches) {
     ReadProject project;
     project.opened = openOrRefuse(path);
-    if (project.opened.chunked) refuseUnprepared(path, "chunkedModel");
-    // The document as the engine runs it (documentPreparation.cpp, pluginResolution.cpp); the project's own text is kept for what is written
-    // from it.
-    const auto step = pluginStep(path, folders);
+    // A model written in chunks is read whole here, as the app read it for its command line.
+    try {
+        assembleChunkedModel(project.opened);
+    } catch (const ContainerError& error) {
+        refuse(error.code, "Could not read or decode \"" + path + "\": " + error.what(), valuesOf({{"path", path}}), exitInvalidInput);
+    }
+    // The document as the engine runs it (documentPreparation.cpp, pluginResolution.cpp, fmuResolution.cpp); the project's own text is kept
+    // for what is written from it.
+    fmu::FmuContext fmus;
+    fmus.library = folders.library;
+    fmus.cache = folders.cache;
+    fmus.toolchains = folders.toolchains;
+    fmus.attachments = &project.opened.attachments;
+    fmus.noFmus = switches.contains("no-fmus");
+    fmus.buildFmus = switches.contains("build-fmus");
+    const auto step = resolutionStep(path, folders, fmus);
     std::optional<std::string> prepared;
     try {
         prepared = preparedModelText(project.opened.json, &step);
     } catch (const CodedError& error) {
-        if (pluginRefusalCode(error.code()).empty()) throw;
-        refusePlugin(error);
+        const auto plugin = pluginRefusalCode(error.code());
+        const auto fmu = fmu::fmuRefusalCode(error.code());
+        if (plugin.empty() && fmu.empty()) throw;
+        refuseResolution(error, plugin.empty() ? fmu : plugin);
     }
     const auto& runText = prepared ? *prepared : project.opened.json;
     try {
@@ -291,7 +280,6 @@ ReadProject readProject(const std::string& path, bool keepText, const RunFolders
     if (keepText) project.text.swap(project.opened.json);
     else std::string{}.swap(project.opened.json);
     if (prepared) std::string{}.swap(*prepared);
-    refuseUnprepared(path, preparationNeeded(project.document));
     refuseUnknownRequirements(project.document);
     return project;
 }
@@ -672,7 +660,7 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
     const auto csvPath = arguments.value("output-csv");
     const auto kjtPath = arguments.value("output-kjt");
     const auto folders = runFoldersFrom(arguments.argc, arguments.argv);
-    auto project = readProject(arguments.project, true, folders);
+    auto project = readProject(arguments.project, true, folders, arguments.switches);
     Value document;
     try {
         document = jsonText::parse(project.text);
@@ -783,7 +771,7 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
 }
 
 [[noreturn]] void validateCommand(const Arguments& arguments) {
-    auto project = readProject(arguments.project, false, runFoldersFrom(arguments.argc, arguments.argv));
+    auto project = readProject(arguments.project, false, runFoldersFrom(arguments.argc, arguments.argv), arguments.switches);
     const auto result = validateModel(project.document);
     const auto json = validationReportJson(result);
     if (const auto report = arguments.value("report")) {
@@ -823,13 +811,6 @@ void runPortableCommand(int argc, char** argv) {
         validateCommand(arguments);
     } catch (const Refusal& refusal) {
         std::cout.flush();
-        // Started by the app's --cli (src/cliLauncher.mjs), a project the app still prepares itself is handed back to it without a word:
-        // exit status 75, which the launcher takes to run the project on its own path, which says what it says about it.
-        const auto launcher = std::getenv("KONJUGATE_CLI_LAUNCHER");
-        if (launcher && std::string(launcher) == "1" &&
-            (refusal.code == "NEEDS_PREPARATION" || refusal.code == "UNSUPPORTED_VERSION" || refusal.code == "UNSUPPORTED_FILE_FORMAT")) {
-            finish(exitAppPrepares);
-        }
         std::cerr << refusal.code << ": " << refusal.what() << '\n';
         if (refusal.code != "OUTPUT_UNWRITABLE" || !report || refusal.values.member("path") == nullptr || refusal.values.member("path")->text != *report) {
             try {

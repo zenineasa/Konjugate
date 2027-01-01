@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Algebraic states, found states and conditions in every export (docs/proposals/algebraicConstraints.md, Code export, FMU export and SSP
 // export; stages 5, 6 and 7), checked against the engine and against other tools. The models: the diode clamp (a junction's voltage found at every
@@ -68,7 +68,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { generateStandaloneProgram } from '../../src/codeExport.mjs';
 import { describeFmu, generateFmuPackage } from '../../src/fmiExport.mjs';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { runWithEngine } from '../../src/engineAdapter.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
 import { buildSspExport } from '../../src/sspExportBuild.mjs';

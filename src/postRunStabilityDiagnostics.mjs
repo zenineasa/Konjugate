@@ -10,11 +10,10 @@
 // recommends is expressed entirely through the existing `numerics.substepsPerGlobalStep` field via
 // assistantOperations.mjs's existing `updateNode` operation, not a new mutation path.
 //
-// Caller responsibility: `document` passed to either export must already have its FMUs resolved (kind:"fmi" implementations turned
-// into kind:"cpp" by resolveInstalledFmus(), exactly as engineAdapter.mjs's own validateWithEngine()/startEngineRun() already do before
-// writing a .kjt), and `engineArguments` name the folders the engine resolves its plugins from and finds its toolchains in
-// (engineAdapter.mjs engineFolderArguments; docs/proposals/engineCommandLine.md, stage 3) -- this module does not know those folders,
-// which are the Electron main process's (userData).
+// Caller responsibility: `engineArguments` name the folders the engine resolves a document's plugins and FMUs from and finds its
+// toolchains in (engineAdapter.mjs engineFolderArguments; docs/proposals/engineCommandLine.md, stages 3 and 5) -- the engine resolves
+// them itself, as for engineAdapter.mjs's validateWithEngine()/startEngineRun(), and this module does not know those folders, which are
+// the Electron main process's (userData).
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

@@ -1,9 +1,9 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #pragma once
 
 // An FMU imported for Model Exchange as a Konjugate node with events (konjugate::sdk::v1::NodeWithEvents, docs/proposals/modelExchange.md):
-// the driver src/fmiResolver.mjs's generated source hands one FMU's variable table to (makeImportedModelExchange2/3 below). Konjugate
+// the driver engine/src/fmuResolution.cpp's generated source hands one FMU's variable table to (makeImportedModelExchange2/3 below). Konjugate
 // integrates the FMU's equations; the FMU only answers:
 //
 //  - Its continuous states are Rate states of the node. Each is an input of the program (bound to the node's own state, so it is read at

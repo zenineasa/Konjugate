@@ -18,7 +18,7 @@ import { choosePython, createKonjugatePython, downloadSize, missingModules, pack
 import { decodeObjectiveRunResult, encodeObjectiveRunRequest, frame, objectiveErrorLine } from './objectiveTest.mjs';
 import { fitPartSamples, samplePart } from './fittedPartsRunner.mjs';
 import { availableMemory } from './processTreeMemory.mjs';
-import { PluginResolutionError, resolveInstalledPlugins } from './pluginResolver.mjs';
+import { resolveInstalledPlugins } from './pluginResolver.mjs';
 import { checkObjectiveWithEngine, describeNodeProgramWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
 import { everyPlatformPlan, generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
 import { unlessAborted } from './unlessAborted.mjs';
@@ -26,9 +26,6 @@ import { agentConnection } from './mcpServer/connection.mjs';
 import { administratorScript, cancelledByPerson, commandStatus, linkCommand, unlinkCommand } from './konjugateCommand.mjs';
 import { defaultWorkspace as defaultAgentWorkspace } from './mcpServer/workspace.mjs';
 import { installAgentLink } from './agentLinkMain.mjs';
-import { unknownProjectRequirement } from './projectRequirements.mjs';
-import { projectDocumentSignals, resultSignalsToCsv } from './resultExport.mjs';
-import { matchRunConfiguration, splitCliArgs } from './cliArgs.mjs';
 import {
     buildVisualizerDataEntry,
     createVisualizerSession,
@@ -92,7 +89,7 @@ import { isNewerPackageVersion } from './versionCompare.mjs';
 import { checkEntryUpdate, createReleaseFactsCache, fetchRegistryImage, fetchRegistryScreenshot, fetchRemoteRegistry, identifyRegistryImage, installFromRegistryEntry, registryImageUrl, registryScreenshotUrl } from './registryClient.mjs';
 import { inspectFmuArchive, installOrReuseFmu, installProjectAttachments, listInstalledFmus, projectFmuAttachments, uninstallFmu } from './fmuPackage.mjs';
 import { fmuLibraryRows, fmuRemovalRefusal } from './fmuLibrary.mjs';
-import { describeInstalledFmuPorts } from './fmiResolver.mjs';
+import { describeInstalledFmuPorts } from './fmuDescription.mjs';
 import { chooseFmuBinary } from './fmiBinary.mjs';
 import { readPackageSsd } from './sspPackage.mjs';
 import { createTokenStore, sspPackageAtPath } from './sspFiles.mjs';
@@ -2622,7 +2619,7 @@ ipcMain.handle('tutorialCheckPython', async (event, modules) => {
     requireProjectWindow(event, 'Only a project window can check Python for a tutorial.');
     const asked = [modules].flat().filter((module) => tutorialPythonModules.includes(module));
     if (!asked.length) throw new LocalizedError('main.error.notTutorialFile');
-    const python = (await engineOptions(event)).providerToolchains?.python ?? {};
+    const python = (await engineOptions(event, { withPython: true })).providerToolchains?.python ?? {};
     await python.prepare?.();
     return checkPythonModules({ interpreter: python.interpreterPath || null, chosen: Boolean(python.chosen), source: python.source ?? null, modules: asked });
 });
@@ -5916,8 +5913,10 @@ function engineFolders() {
     return { library, toolchains, cache };
 }
 
-const engineOptions = async (event = null) => {
-    const python = await resolvePython();
+// `withPython`: the Python a tutorial's or an extension's module check asks about, found only for them (a run's Python the engine chooses
+// itself, engine/src/toolchains.cpp, so a run does not look for one here).
+const engineOptions = async (event = null, { withPython = false } = {}) => {
+    const python = withPython ? await resolvePython() : null;
     const settings = await providerToolchainStore.get();
     // Zig's cache folder for the engines started (ZIG_GLOBAL_CACHE_DIR, set once: konjugateZig).
     konjugateZig();
@@ -5935,9 +5934,7 @@ const engineOptions = async (event = null) => {
         projectDirectory: projectDirectoryOf(event),
         disabledPluginKeys: disabledExtensionKeys,
         incompatiblePluginKeys,
-        // Same root as plugins above. An FMU is not switched off on its own (its node is), so an "fmu:" key an older Konjugate left in
-        // the shared disabled-extension list is not read.
-        fmuDirectory: packagesDirectory,
+        // The library is where the engine finds installed plugins and FMUs too (engine/src/fmuResolution.cpp).
         folders: engineFolders(),
         // Unpacking Konjugate's compiler or Python for a run, said in every project window as when the app did it.
         onToolchainProgress: (progress) => broadcastToolchainProgress(progress),
@@ -5947,10 +5944,10 @@ const engineOptions = async (event = null) => {
             settings,
             // The Python a tutorial's or an extension's module check asks about (tutorialCheckPython, launcherCheckPython), not a run's:
             // `prepare` makes Konjugate's ready first, as the engine does for a run.
-            python: {
+            ...(python ? { python: {
                 interpreterPath: python.interpreter ?? '', chosen: python.source === 'another' || python.chosen, source: python.source,
                 ...(python.source === 'konjugate' ? { prepare: () => konjugatePython().prepare() } : {})
-            }
+            } } : {})
         }
     };
 };
@@ -5962,9 +5959,10 @@ const launcherHost = registerLauncherHandlers({
 });
 
 const cliUsage = 'Usage: konjugate --cli run <project.kjt> [--target-time <seconds>] [--configuration <name|id|file.json>] '
-    + '[--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]\n'
+    + '[--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>] [--no-fmus | --build-fmus]\n'
     + '       konjugate --cli validate <project.kjt> [--report <file.json>]\n'
     + '       konjugate --cli cat <project.kjt>\n'
+    + '       konjugate --cli describeFmu <file.fmu | installed FMU folder> [--report <file.json>]\n'
     + '       konjugate --cli mcp [--workspace <folder>]\n'
     + pushCliUsage.replace(/^Usage: /, '       ');
 
@@ -6005,189 +6003,16 @@ async function runCliMode() {
         app.exit(await runMcpServerCli(cliArgs.slice(1)));
         return;
     }
-    // `cat` is the engine's (src/cliLauncher.mjs; docs/proposals/engineCommandLine.md, stage 4): here only when there is no engine.
-    if (subcommand === 'cat') {
-        const [, inputPath, ...rest] = cliArgs;
-        app.dock?.hide();
-        if (!inputPath || rest.length > 0) {
-            console.error(cliUsage);
-            app.exit(2);
-            return;
-        }
+    // `run`, `validate`, `cat` and `describeFmu` are the engine's (src/cliLauncher.mjs; docs/proposals/engineCommandLine.md, stages 1 to 5):
+    // here only when there is no engine.
+    if (['run', 'validate', 'cat', 'describeFmu'].includes(subcommand)) {
+        if (subcommand === 'cat') app.dock?.hide();
         console.error('ENGINE_UNAVAILABLE: The simulation engine is unavailable.');
         app.exit(1);
         return;
     }
-    const { positionals, flags } = splitCliArgs(cliArgs.slice(1));
-    const inputPath = positionals[0];
-    if (!subcommand || !inputPath || !['run', 'validate'].includes(subcommand)) {
-        console.error(cliUsage);
-        app.exit(2);
-        return;
-    }
-    // A project the engine hands back (src/cliLauncher.mjs: one the app still prepares itself) runs here, as the engine's own `run` and
-    // `validate` would run it (docs/engineCli.md): the same refusals, `CODE: message` on standard error and in a --report, and the same
-    // outputs, with --cli's exit codes.
-    const report = typeof flags.report === 'string' ? flags.report : null;
-    const writeReport = (answer) => (report ? atomicWriteFile(report, `${JSON.stringify(answer, null, 2)}\n`) : Promise.resolve());
-    const refuse = async (code, message, values, exitCode) => {
-        console.error(`${code}: ${message}`);
-        await writeReport({ ok: false, code, message, values }).catch((error) => console.error(`OUTPUT_UNWRITABLE: Could not write "${report}": ${error.message}.`));
-        app.exit(exitCode);
-    };
-
-    providerToolchainStore = createProviderToolchainStore({ directory: join(app.getPath('userData'), 'providers') });
-    extensionStateStore = createExtensionStateStore({ directory: join(app.getPath('userData'), 'packages') });
-
-    let bundle;
-    try {
-        // KONJUGATE_PASSWORD, not a --password flag, matching the engine's own CLI convention
-        // for the same input -- a password never belongs in shell history or a process list.
-        bundle = await decodeProjectBundle(await readFile(inputPath), { password: process.env.KONJUGATE_PASSWORD });
-        requireAppBundleContent(bundle, createProjectFileError);
-        // FMUs the project keeps, installed where this computer does not have them, so the run can resolve them (stage 8).
-        if (bundle.attachments?.length) bundle.content = (await installProjectAttachments(join(app.getPath('userData'), 'packages'), bundle.content, bundle.attachments)).content;
-    } catch (error) {
-        // The engine's codes (engine/src/projectContainer.cpp) are the app's own (src/projectFile.mjs); a file that is not there, or
-        // cannot be read at all, is the engine's INPUT_NOT_FOUND.
-        const unreadable = typeof error.syscall === 'string';
-        await refuse(error instanceof ProjectFileError ? error.code : unreadable ? 'INPUT_NOT_FOUND' : 'CORRUPT_PAYLOAD',
-            `Could not read or decode "${inputPath}": ${error.message}`, { path: inputPath }, 1);
-        return;
-    }
-    // A feature this version does not know is refused by name, as the app refuses it at open (src/projectRequirements.mjs).
-    const unknownRequirement = unknownProjectRequirement(bundle.document ?? JSON.parse(bundle.content));
-    if (unknownRequirement !== null) {
-        await refuse('UNKNOWN_REQUIREMENT', englishText('projectFile.document.unknownRequirement', { feature: unknownRequirement }), { feature: unknownRequirement }, 1);
-        return;
-    }
-    // A node program's file and folder settings are found from the project's folder, as in the app.
-    const options = { ...await engineOptions(), projectDirectory: dirname(resolve(inputPath)) };
-
-    if (subcommand === 'validate') {
-        const outcome = await validateWithEngine(bundle.content, options);
-        if (!outcome.available) {
-            await refuse('ENGINE_UNAVAILABLE', 'The simulation engine is unavailable.', {}, 1);
-            return;
-        }
-        if (report) {
-            try {
-                await writeReport(outcome.report);
-            } catch (error) {
-                await refuse('OUTPUT_UNWRITABLE', `Could not write "${report}": ${error.message}.`, { path: report, reason: error.message }, 1);
-                return;
-            }
-        } else {
-            console.log(JSON.stringify(outcome.report, null, 2));
-        }
-        app.exit(outcome.report.valid ? 0 : 2);
-        return;
-    }
-
-    const document = JSON.parse(bundle.content);
-    const runConfigurations = Array.isArray(document.runConfigurations) ? document.runConfigurations : [];
-    const requested = typeof flags.configuration === 'string' ? flags.configuration : undefined;
-    let runConfiguration = matchRunConfiguration(runConfigurations, document.activeRunConfigurationId, requested);
-    // A run configuration of its own, in a file, as the engine's low-level `run` takes one.
-    if (!runConfiguration && /\.json$/i.test(requested) && existsSync(requested)) {
-        try {
-            runConfiguration = JSON.parse(await readFile(requested, 'utf8'));
-            if (!runConfiguration || typeof runConfiguration !== 'object' || Array.isArray(runConfiguration)) throw new Error('it does not hold a JSON object');
-        } catch (error) {
-            await refuse('CONFIGURATION_UNREADABLE', `The run configuration "${requested}" could not be read: ${error.message}.`, { configuration: requested, reason: error.message }, 1);
-            return;
-        }
-    }
-    if (!runConfiguration) {
-        await refuse('CONFIGURATION_NOT_FOUND', `No run configuration named or numbered "${requested}".`, { configuration: requested }, 2);
-        return;
-    }
-    // --target-time, or the chosen configuration's own target time.
-    const givenTime = flags['target-time'];
-    const ownTime = typeof runConfiguration.targetTime === 'number' && Number.isFinite(runConfiguration.targetTime) && runConfiguration.targetTime > 0 ? runConfiguration.targetTime : null;
-    const targetTime = givenTime === undefined ? ownTime : typeof givenTime === 'string' && givenTime.trim() ? Number(givenTime) : NaN;
-    if (givenTime === undefined && targetTime === null) {
-        await refuse('TARGET_TIME_REQUIRED', `--target-time <seconds> (a positive number) is required for run: the run configuration "${runConfiguration.name}" gives none.`,
-            { configuration: String(runConfiguration.name) }, 2);
-        return;
-    }
-    if (!Number.isFinite(targetTime) || targetTime <= 0) {
-        await refuse('TARGET_TIME_INVALID', `--target-time <seconds> (a positive number) is required for run, not "${givenTime === true ? '' : givenTime}".`,
-            { given: givenTime === true ? '' : String(givenTime) }, 2);
-        return;
-    }
-
-    const configuration = {
-        ...runConfiguration,
-        targetTime,
-        pacing: { mode: 'fastest' },
-        ...(flags['record-array-parts'] !== undefined ? { recordArrayParts: flags['record-array-parts'] !== 'false' } : {})
-    };
-    console.log(`Running "${inputPath}" with configuration "${runConfiguration.name}" for ${targetTime}s of simulated time...`);
-    // The engine's failure as it said it (`CODE: message`), or said as one.
-    const failed = async (error) => {
-        // A plugin the engine refused, by the code the engine's own run gives it (PLUGIN_NOT_INSTALLED, ...).
-        if (error instanceof PluginResolutionError) {
-            await refuse(error.code, error.message, error.values ?? {}, 1);
-            return;
-        }
-        const [, code = 'ENGINE_FAILURE', message = error.message] = /^([A-Z][A-Z_]*): ([\s\S]*)$/.exec(error.message.trim()) ?? [];
-        await refuse(code, message, { reason: error.message }, 1);
-    };
-    let execution;
-    try {
-        execution = await startEngineRun(
-            // The project as it is: the engine prepares it, its in ports' test signals applied too (docs/proposals/engineCommandLine.md, stage 2).
-            JSON.stringify(document), configuration, options,
-            // Written out whole as a CSV: read as typed columns, no checkpoint (docs/proposals/largerProjects.md, recommendation 15).
-            { retainResult: true, shape: 'columns', checkpoints: 'none' }
-        );
-    } catch (error) {
-        await failed(error);
-        return;
-    }
-    if (!execution.available) {
-        await refuse('ENGINE_UNAVAILABLE', 'The simulation engine is unavailable.', {}, 1);
-        return;
-    }
-
-    let result;
-    try {
-        result = await execution.completion;
-    } catch (error) {
-        await execution.cleanup();
-        await failed(error);
-        return;
-    }
-
-    const written = [];
-    const output = async (path, bytes) => {
-        await atomicWriteFile(path, await bytes());
-        written.push(path);
-        console.log(`Wrote ${path}`);
-    };
-    let writing = null;
-    try {
-        if (flags['output-kjt']) {
-            writing = flags['output-kjt'];
-            await output(writing, async () => encodeProjectFile(stampProjectContent(bundle.content, { version: app.getVersion() }), { result: await readFile(execution.resultPath), attachments: bundle.attachments?.length ? bundle.attachments : null }));
-        }
-        if (flags['output-csv']) {
-            writing = flags['output-csv'];
-            await output(writing, async () => resultSignalsToCsv(result, projectDocumentSignals(document)));
-        }
-        if (!flags['output-kjt'] && !flags['output-csv']) {
-            console.log('Simulation completed. Pass --output-kjt and/or --output-csv to save the result.');
-        }
-        writing = report;
-        await writeReport({ ok: true, configuration: String(runConfiguration.name), targetTime, samples: result.sampleCount ?? result.times?.length ?? 0, written });
-    } catch (error) {
-        await execution.cleanup();
-        await refuse('OUTPUT_UNWRITABLE', `Could not write "${writing}": ${error.message}.`, { path: String(writing), reason: error.message }, 1);
-        return;
-    }
-    await execution.cleanup();
-    app.exit(0);
+    console.error(cliUsage);
+    app.exit(2);
 }
 
 ipcMain.handle('engineCapabilities', async () => getEngineCapabilities(await engineOptions()));

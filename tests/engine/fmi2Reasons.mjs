@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // FMI review #4: an FMI 2.0 export says why it refuses a call, through the host's logger, so Konjugate's own import of it says why a run
 // stopped rather than "it gave no reason": run at a step that is not a whole number of the FMU's own, the error names that step.
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateFmuPackage } from '../../src/fmiExport.mjs';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { fmiNodeFromPorts, implementationForFile } from '../../src/nodeProgram.mjs';
 import { runWithEngine } from '../../src/engineAdapter.mjs';
 import { document } from './fixtures/fmuFidelityFixture.mjs';

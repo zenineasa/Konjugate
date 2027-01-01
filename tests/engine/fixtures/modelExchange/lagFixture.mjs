@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The hand-authored FMI 2.0 Model Exchange FMU Lag (../fmi2LagModelExchangeFixture.cpp), compiled here with a plain compiler invocation and
 // installed, for tests/engine/fmiModelExchangeImport.mjs and tests/engine/fmiModelExchangeEvents.mjs. Its fixed parameters (never, by
@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { zipSync } from 'fflate';
 import { binaryDirectoryCandidates } from '../../../../src/fmiBinary.mjs';
 import { libraryExtension } from '../../../../src/fmiExport.mjs';
-import { describeInstalledFmuPorts } from '../../../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../../../src/fmuDescription.mjs';
 import { installFmuArchive } from '../../../../src/fmuPackage.mjs';
 
 const lagToken = '{konjugate-lag-model-exchange-fixture}';

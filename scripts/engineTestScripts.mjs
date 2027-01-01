@@ -19,6 +19,7 @@ export const engineTestScripts = [
     ['tests/engine/documentPreparation.mjs', withEngine],
     ['tests/engine/toolchainCommands.mjs', withEngine],
     ['tests/engine/projectCatParity.mjs', withEngine],
+    ['tests/engine/fmuResolution.mjs', withEngine],
     ['tests/engine/numericalRegression.mjs', withEngine],
     ['tests/engine/exampleDigests.mjs', withEngine],
     ['tests/engine/growthRates.mjs', withEngine],
@@ -143,6 +144,7 @@ export const engineTestScripts = [
     ['tests/engine/programDescription.mjs', withWebEngine],
     ['tests/engine/programTemplates.mjs', withWebEngine],
     ['tests/engine/webAlgebraicConstraints.mjs', withWebEngine],
+    ['tests/engine/webFmuRefusal.mjs', withWebEngine],
 ].map(([script, engine = false]) => ({ script, withEngine: Boolean(engine), withWebEngine: engine === withWebEngine }));
 
 // The web engine a withWebEngine script finds itself (the threads build first), or null if neither is built.

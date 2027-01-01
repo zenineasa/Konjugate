@@ -1,5 +1,9 @@
 /* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
+// The app's FMU resolver as it was (src/fmiResolver.mjs) before the engine resolved FMUs itself (engine/src/fmuResolution.cpp;
+// docs/proposals/engineCommandLine.md, stage 5): kept here, unchanged but for its imports, as the reference tests/engine/fmuResolution.mjs
+// holds the engine's resolver to, byte for byte.
+
 // Resolves a node's `kind: "fmi"` implementation (see docs/projectSchema.md) into an ordinary
 // `kind: "cpp"` computational-node-provider implementation, exactly like src/pluginResolver.mjs
 // turns `kind: "plugin"` into `kind: "cpp"`/`"python"` before the engine ever sees the document --
@@ -26,13 +30,13 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { chosenFmuInterface, fmuInterfaces, interfaceModelIdentifier, parseModelDescription } from './fmiModelDescription.mjs';
-import { chooseInstalledFmuBinary, describeChosenBinary } from './fmiBinary.mjs';
-import { fittedInUse } from './fittedParts.mjs';
-import { bindingTransformsRequirement, fmuAttachmentsRequirement, fmuStartValuesRequirement } from './nodeProgram.mjs';
-import { installedFmuArchive } from './fmuPackage.mjs';
-import { currentBuildFor, installedBuildInformation } from './fmuBuilds.mjs';
-import { LocalizedError, t } from './i18n.mjs';
+import { chosenFmuInterface, fmuInterfaces, interfaceModelIdentifier, parseModelDescription } from '../../../src/fmiModelDescription.mjs';
+import { chooseInstalledFmuBinary, describeChosenBinary } from '../../../src/fmiBinary.mjs';
+import { fittedInUse } from '../../../src/fittedParts.mjs';
+import { bindingTransformsRequirement, fmuAttachmentsRequirement, fmuStartValuesRequirement } from '../../../src/nodeProgram.mjs';
+import { installedFmuArchive } from '../../../src/fmuPackage.mjs';
+import { currentBuildFor, installedBuildInformation } from '../../../src/fmuBuilds.mjs';
+import { LocalizedError, t } from '../../../src/i18n.mjs';
 
 // Said in the person's language wherever it is shown (src/i18n.mjs LocalizedError), with a code naming the kind of problem.
 export class FmiResolutionError extends LocalizedError {

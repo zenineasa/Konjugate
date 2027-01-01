@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Building an FMU from its sources on import (docs/proposals/sourceFmuImport.md, stage 3), with the FMI Reference FMUs:
 //   1. Every Co-Simulation case of FMI 2.0 and 3.0, its FMU with binaries/ removed, installed, built here and run: every output at
@@ -33,7 +33,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { runWithEngine } from '../../src/engineAdapter.mjs';
 import { buildInstalledFmu, buildsKept, currentBuildFor, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from '../../src/fmuBuilds.mjs';
 import { inspectFmuArchive, installedFmuArchive, installFmuArchive, uninstallFmu } from '../../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
 import { findCCompiler } from '../../src/fmuSourceBuild.mjs';
 import { encodeProjectFile } from '../../src/projectFile.mjs';

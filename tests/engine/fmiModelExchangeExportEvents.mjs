@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The Model Exchange export's events, start time and FMU state, driven call by call through FMPy (fixtures/modelExchange/
 // fmpyModelExchangeExport.py, its "script" task) as a host drives them, FMI 2.0 and 3.0, beside tests/engine/fmiModelExchangeExport.mjs
@@ -28,7 +28,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateFmuPackage } from '../../src/fmiExport.mjs';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
+import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { runWithEngine } from '../../src/engineAdapter.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
 import { decodeProjectFile } from '../../src/projectFile.mjs';

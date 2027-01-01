@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Building an installed FMU from its sources on this computer, and the builds kept (docs/proposals/sourceFmuImport.md, stage 3).
 // A build lives in `fmuBuilds/<key>/` beside the installed FMUs (`<packages>/fmuBuilds`, next to `<packages>/fmus`): the library,
@@ -6,7 +6,7 @@
 // over the FMU archive's SHA-256, the compiler and its version banner, the platform tuple, the full argument lists, the recipe and the
 // FMI headers' own SHA-256, so any change builds again. `byArchive/<archive SHA-256>.json` points at an archive's latest build (`key`)
 // and at the latest build for each modelIdentifier (`byIdentifier`: an FMU whose Co-Simulation and Model Exchange interfaces name
-// different identifiers keeps one build for each), which the resolver runs (src/fmiResolver.mjs) when the FMU has no binary for this
+// different identifiers keeps one build for each), which the engine's resolver runs (engine/src/fmuResolution.cpp) when the FMU has no binary for this
 // computer; it is checked against its SHA-256 first. The
 // project keeps the FMU as it came: nothing here writes into the installed FMU or the project. Konjugate asks before the first build of
 // an archive on this computer (decision 3); `confirmed.json` keeps the archives it may build.

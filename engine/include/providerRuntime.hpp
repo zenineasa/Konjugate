@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #pragma once
 
@@ -33,7 +33,7 @@ struct ProviderConfiguration {
     std::string pythonSdkPath;
     std::string buildDirectory;
     // Where installed FMUs are (the host's packages folder): an imported FMU's generated program names its binary and resources
-    // relative to it (src/fmiResolver.mjs), so the program is the same in every profile. Given to it as KONJUGATE_FMU_DIRECTORY.
+    // relative to it (fmuResolution.cpp), so the program is the same in every profile. Given to it as KONJUGATE_FMU_DIRECTORY.
     std::string fmuDirectory;
     ProviderExecutionMode executionMode = ProviderExecutionMode::pipeWorker;
 };

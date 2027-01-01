@@ -287,6 +287,10 @@ int main(int argc, char** argv) {
     // stage 5).
     if (argc >= 2 && std::string(argv[1]) == "describeFmu") konjugate::fmu::describeFmuCommand(argc, argv);
     if (argc >= 2 && std::string(argv[1]) == "resolveFmus") konjugate::fmu::resolveFmusCommand(argc, argv);
+    // An installed FMU built from its sources, for the app's Build button and for a person (fmuResolution.cpp; docs/engineCli.md).
+    if (argc >= 2 && std::string(argv[1]) == "buildFmu") konjugate::fmu::buildFmuCommand(argc, argv);
+    // The CSV of a result the engine wrote, for the project it is a run of: the app's Export CSV (commandLine.cpp; docs/engineCli.md).
+    if (argc >= 2 && std::string(argv[1]) == "resultCsv") konjugate::resultCsvCommand(argc, argv);
     // Batch runs of a project over a table or a seeded Latin hypercube, in parallel and in slices, and their slices merged (batchRuns.cpp;
     // docs/proposals/engineCommandLine.md, stage 7).
     if (konjugate::isBatchCommand(argc, argv)) konjugate::runBatchCommand(argc, argv);
@@ -374,7 +378,7 @@ int main(int argc, char** argv) {
         konjugate::exitImmediately(0);
     }
     // A shared library built from an FMU's own C or C++ sources (docs/proposals/sourceFmuImport.md): `buildFmuSources <plan.json>
-    // [--compiler <C compiler>] [--cxx-compiler <C++ compiler>] [--print-steps] [--progress]`. The plan (written by src/fmuSourceBuild.mjs) says
+    // [--compiler <C compiler>] [--cxx-compiler <C++ compiler>] [--print-steps] [--progress]`. The plan (as tests/engine/fixtures/fmuSourceBuildReference.mjs writes it; the app builds with buildFmu) says
     // the source root, the object directory, the library to write, the folders searched first (the FMI standard's headers), each
     // source file set and the libraries; the engine turns it into the compiler's argument lists (cppToolchain.cpp, the same
     // compiler discovery, macOS SDK and MSVC environment as buildSharedLibrary) and runs them with a time limit, never through a
@@ -584,6 +588,8 @@ int main(int argc, char** argv) {
                   << indent << name << " cat <project.kjt>   (the project as canonical JSON lines, for Git; never decrypted)\n"
                   << indent << name << " toolchains install [--python] [--zig]\n"
                   << indent << name << " describeFmu <file.fmu> [--report <file.json>]\n"
+                  << indent << name << " buildFmu <installed FMU folder> [--interface coSimulation|modelExchange] [--rebuild] [--prefer] [--confirmed] [--timeout <s>] [--report <file.json>]\n"
+                  << indent << name << " resultCsv <result> --project <project.kjt> --output <file.csv> [--end-time <seconds>]\n"
                   << indent << name << " capabilities | <inspect|validate|run> <project.kjt> [--report report.bin] [--configuration run.json --output result.bin --control-stream protobuf]\n"
                   << indent << name << " session <project.kjt> --configuration session.json   (protobuf commands on stdin, events on stdout)\n"
                   << indent << name << " convert <result> --output <result>   (a result written as it grew, as a project keeps it)\n"

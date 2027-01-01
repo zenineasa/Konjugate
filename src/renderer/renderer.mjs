@@ -134,7 +134,6 @@ import { groupRelationshipBundles } from '../relationshipBundles.mjs';
 import { clearLabelSpot, labelSpotPreferences } from '../labelPlacement.mjs';
 import { nearestSampleIndex, nodeResultSeries, renderBeforeAfterComparison, renderComparisonPanels, renderMeasuredVsSimulatedComparison, resultSeriesForStateIds, ResultPlot, withResetJumps } from './resultPlot.mjs';
 import { partKey, relationshipPartSeries, relationshipResultsEmptyState, samplePartValues, suggestedPlaybackRate } from '../resultSession.mjs';
-import { seriesToCsv, withInstancePaths } from '../resultExport.mjs';
 import { generateStandaloneProgram } from '../codeExport.mjs';
 import { remapIds, createGraphFragment, remapGraphFragment, validateGraphFragment } from '../graphClipboard.mjs';
 import { parseSectionPath, sectionPaths, sectionPathText, sectionTree } from '../librarySections.mjs';
@@ -13053,22 +13052,16 @@ async function discardResultPlayback({ markProjectChanged = false } = {}) {
 
 async function exportResultsCsv() {
     if (!activeResult || !activeEngineJobId) return;
-    // Columns that would share a header (two instances of one component) are told apart by their subsystem's path.
-    const signals = withInstancePaths(model.nodes.filter((node) => !node.deleted).flatMap((node) => node.states.map((state) => ({
-        signalId: state.id,
-        header: `${node.title} — ${state.label}${state.unit ? ` (${state.unit})` : ''}`,
-        path: subsystemPathName(node.subsystemId).replace(/^Model( \/ )?/, '')
-    }))));
-    if (!signals.length) return;
+    if (!model.nodes.some((node) => !node.deleted && node.states.length)) return;
     $('#exportCsvButton').disabled = true;
     try {
-        const series = await window.engine.readResultSeries(activeEngineJobId, signals.map((signal) => signal.signalId), {
-            startTime: 0,
-            endTime: activeResult.availableResultTime ?? Infinity,
-            maxPoints: Infinity
+        // Written by the engine from the run's result (its resultCsv, docs/engineCli.md), headed by the project's nodes and states, as
+        // `konjugate run --output-csv` writes it: columns two instances of one component would share told apart by their subsystem's path.
+        const outcome = await window.projectFiles.exportResultsCsv(`${filenameStem(shownFilename(currentProjectFilename))}.csv`, {
+            jobId: activeEngineJobId,
+            content: await engineContent(serializeProjectDocument()),
+            endTime: activeResult.availableResultTime ?? Infinity
         });
-        const csv = seriesToCsv(series, signals);
-        const outcome = await window.projectFiles.exportResultsCsv(`${filenameStem(shownFilename(currentProjectFilename))}.csv`, csv);
         if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
         if (outcome && tour.active) tutorialExported = true;
     } catch (error) {

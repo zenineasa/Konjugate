@@ -1,6 +1,6 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
-// Hand-rolled CSV reader, symmetric with resultExport.mjs's csvField() writer. Deliberately
+// Hand-rolled CSV reader, symmetric with the engine's CSV writer (csvField in engine/src/commandLine.cpp). Deliberately
 // minimal -- no quoted-field/embedded-newline/BOM handling -- malformed input is rejected with a
 // clear message rather than repaired, matching the "require complete, regularly sampled input"
 // v1 decision in docs/proposals/causalInference.md.

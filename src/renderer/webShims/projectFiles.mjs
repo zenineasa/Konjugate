@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // window.projectFiles for the web shell (docs/proposals/webEdition.md). Load/save (including
 // encrypted .kjt, via browserProjectCodec.mjs's scrypt-based KDF -- the same one desktop uses,
@@ -24,7 +24,11 @@ import { BrowserProjectFileError, decodeProjectContent, encodeProjectContent, in
 import { keepingPlan, keptDocument } from '../../projectKeeping.mjs';
 import { requireAppBundleContent } from '../../projectFileForms.mjs';
 import { rendererResultProjection } from '../../resultSession.mjs';
-import { registerCompletedResult } from '../../webEngineLiveShim.mjs';
+import { registerCompletedResult, webEngineResult } from '../../webEngineLiveShim.mjs';
+import { resultCsvWithWebEngine } from '../../webEngineAdapter.mjs';
+
+// The engine in WebAssembly, where scripts/buildWebShell.mjs copies it (as webShims/engine.mjs names it).
+const engineModuleUrl = new URL('../../engine/konjugateEngine.js', import.meta.url).href;
 
 function isFsaSupported() {
     return typeof window.showOpenFilePicker === 'function' && typeof window.showSaveFilePicker === 'function';
@@ -245,8 +249,12 @@ async function openCausalInferenceInteractionHelp() {
     showGuidePanel({ title: t('toolstrip.causalInferenceButton'), markdown: await response.text(), kind: 'help' }, { startTutorial: startTutorialInPage });
 }
 
-async function exportResultsCsv(suggestedFilename, csv) {
-    downloadBlob(new TextEncoder().encode(csv), suggestedFilename || 'results.csv', 'text/csv');
+// A run's result as CSV, written by the engine in WebAssembly from the result this tab holds, as the desktop's engine writes it.
+async function exportResultsCsv(suggestedFilename, { jobId, content, endTime }) {
+    const result = webEngineResult(jobId);
+    if (!result) throw new Error('That result is no longer open.'); // i18n-ignore: the window says csvFailed
+    const csv = await resultCsvWithWebEngine(engineModuleUrl, result, content, endTime);
+    downloadBlob(csv, suggestedFilename || 'results.csv', 'text/csv');
     return { path: null, fileName: suggestedFilename || 'results.csv' };
 }
 

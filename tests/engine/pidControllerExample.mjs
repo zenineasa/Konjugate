@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The controller example (examples/pidController, docs/proposals/rootPorts.md stage 7), checked against the real engine:
 //   - the committed PidController.fmu, a PI controller drawn from the Modelica Standard Library in OpenModelica, run in Konjugate with
@@ -30,7 +30,7 @@ import { installedPidController } from '../../examples/pidController/buildProjec
 import { unzipSync, zipSync } from 'fflate';
 import { exporterRecipe } from '../../src/fmuRecipes.mjs';
 import { buildInstalledFmu } from '../../src/fmuBuilds.mjs';
-import { findCCompiler } from '../../src/fmuSourceBuild.mjs';
+import { findCCompiler } from './fixtures/fmuSourceBuildReference.mjs';
 import { chooseFmuBinary, platformTuple } from '../../src/fmiBinary.mjs';
 import { parseModelDescription } from '../../src/fmiModelDescription.mjs';
 

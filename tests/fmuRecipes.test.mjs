@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Exporter recipes (docs/proposals/sourceFmuImport.md, stage 4): OpenModelica's, from the PID controller example. Building it and
 // running it against FMPy is tests/engine/pidControllerExample.mjs.
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { exporterRecipe, recipeCompiles } from '../src/fmuRecipes.mjs';
-import { fmuSourceBuildPlan } from '../src/fmuSourceBuild.mjs';
+import { fmuSourceBuildPlan } from './engine/fixtures/fmuSourceBuildReference.mjs';
 import { inspectFmuArchive } from '../src/fmuPackage.mjs';
 
 const openModelica = { id: 'openModelica', name: 'OpenModelica', version: '1.27.1' };

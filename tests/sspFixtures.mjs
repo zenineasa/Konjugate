@@ -12,7 +12,7 @@ import { describeInstalledFmuPorts } from '../src/fmuDescription.mjs';
 import { chooseFmuBinary } from '../src/fmiBinary.mjs';
 import { generateFmuPackage } from '../src/fmiExport.mjs';
 import { buildInstalledFmu } from '../src/fmuBuilds.mjs';
-import { findCCompiler } from '../src/fmuSourceBuild.mjs';
+import { findCCompiler } from './engine/fixtures/fmuSourceBuildReference.mjs';
 import { writeSspArchive } from '../src/sspPackage.mjs';
 import { engineOptions, exampleFolder, exportDocument } from '../scripts/fmiExamples.mjs';
 

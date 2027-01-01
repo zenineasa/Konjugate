@@ -1,7 +1,11 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
-import { subsystemPath } from './components.mjs';
-import { resultSignalSeries } from './resultSession.mjs';
+// The app's CSV writer as it was (src/resultExport.mjs) before Export CSV was written by the engine (its resultCsv, engine/src/commandLine.cpp;
+// docs/engineCli.md): kept here, unchanged but for its imports, as the reference tests/engine/resultCsvParity.mjs and tests/engine/
+// portableCommandLine.mjs hold the engine's CSV to, byte for byte.
+
+import { subsystemPath } from '../../../src/components.mjs';
+import { resultSignalSeries } from '../../../src/resultSession.mjs';
 
 // Derives the same {signalId, header} pairs the renderer's CSV export builds from a live
 // model (node.title/state.label/state.unit), but directly from a parsed project document's raw

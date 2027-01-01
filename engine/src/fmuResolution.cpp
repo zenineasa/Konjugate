@@ -28,6 +28,7 @@
 #include "zipReader.hpp"
 #include <openssl/evp.h>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <functional>
@@ -137,6 +138,11 @@ void describeFmuCommand(int, char**) {
 }
 
 void resolveFmusCommand(int, char**) {
+    std::cerr << "FMU_UNAVAILABLE: This engine is built without FMI (the web edition).\n";
+    exitImmediately(3);
+}
+
+void buildFmuCommand(int, char**) {
     std::cerr << "FMU_UNAVAILABLE: This engine is built without FMI (the web edition).\n";
     exitImmediately(3);
 }
@@ -355,6 +361,18 @@ const std::map<std::string, std::string>& englishCatalog() {
         {"fmuBuild.unsafeFile", "it lists {file}, which is not a path inside its sources"},
         {"fmuBuild.unsafeInclude", "it asks to include {directory}, which is not a folder inside its sources"},
         {"fmuBuild.otherCompiler", "Its build description asks for {asked}; Konjugate builds it with {used}."},
+        {"fmuBuild.cannotBuild", "Konjugate cannot build {name}: {problem}."},
+        {"fmuBuild.cannotBuildWith", "Konjugate cannot build {name} with {compiler}: {reason}. {install}"},
+        {"fmuBuild.noInformation", "{name} carries no build information (no buildDescription.xml and no <SourceFiles>)."},
+        {"fmuBuild.noCompilerMac", "Building this FMU needs Apple's command line tools. Open Terminal, run xcode-select --install, then add the FMU again."},
+        {"fmuBuild.noCompilerWindows", "Building this FMU needs a C compiler. Install Visual Studio Build Tools with 'Desktop development with C++', or set a compiler in Settings › Providers."},
+        {"fmuBuild.noCompilerLinux", "Building this FMU needs a C compiler. Install your distribution's build tools (for example sudo apt install build-essential), or set one in Settings › Providers."},
+        {"fmuBuild.needsFlavor", "Building this FMU needs {compilers}, which this computer does not have. {install}"},
+        {"fmuBuild.needsFlavorWindows", "Building this FMU needs {compilers}, which this computer does not have: install MinGW-w64's GCC (for example with MSYS2) or LLVM's clang, so that gcc or clang runs from a command prompt."},
+        {"fmuBuild.overrideNoC", "The compiler set in Settings › Providers ({compiler}) has no C compiler Konjugate knows beside it. Set a clang++, g++ or cl.exe there."},
+        {"fmuBuild.overrideCDoesNotRun", "The C compiler beside the one set in Settings › Providers ({compiler}) does not run. {install}"},
+        {"fmuBuild.failed", "Konjugate could not build {name}: {message}"},
+        {"fmuBuild.compilerSilent", "The compiler stopped without saying why."},
     };
     return catalog;
 }
@@ -385,6 +403,13 @@ std::string englishMessage(const Value& object) {
 
 std::string englishOf(const Value& value) {
     if (value.isObject() && value.member("message")) return englishMessage(value);
+    // A list said with "or", as en-GB's Intl.ListFormat disjunction says it: "GCC or clang", "a, b or c".
+    if (const auto* either = value.isObject() ? value.member("or") : nullptr; either && either->isArray()) {
+        std::string joined;
+        const auto count = either->items.size();
+        for (std::size_t index = 0; index < count; ++index) joined += (index == 0 ? "" : index + 1 == count ? " or " : ", ") + englishOf(either->items[index]);
+        return joined;
+    }
     if (value.isArray()) {
         std::string joined;
         for (std::size_t index = 0; index < value.items.size(); ++index) joined += (index ? ", " : "") + englishOf(value.items[index]);
@@ -2426,26 +2451,99 @@ std::optional<CCompiler> tryCompiler(const std::string& compiler, const std::vec
     return CCompiler{compiler, flavor, banner};
 }
 
-// The C compiler a build uses: the C driver beside the C++ compiler programs use (Konjugate's own, or the computer's, as the run chooses it),
-// else, for an exporter whose sources need another (OpenModelica's: GCC or clang), one of those found on this computer.
-CCompiler buildCompiler(const FmuContext& context, const std::optional<Recipe>& recipe, const std::string& name) {
-    const std::vector<std::string> flavors = recipe ? recipe->compilerFlavors : std::vector<std::string>{};
-    RunFolders folders{context.library, context.toolchains, context.cache};
-    const auto cxx = toolchains::chosenCppCompiler(folders);
-    if (const auto driver = cDriverFor(cxx); !driver.empty()) {
-        if (auto found = tryCompiler(driver, flavors)) return *found;
+// What the build says when this computer has no C compiler, per platform (src/fmuSourceBuild.mjs missingCompilerMessage, as it was).
+Value missingCompilerMessage() {
+#if defined(__APPLE__)
+    return message("fmuBuild.noCompilerMac");
+#elif defined(_WIN32)
+    return message("fmuBuild.noCompilerWindows");
+#else
+    return message("fmuBuild.noCompilerLinux");
+#endif
+}
+
+// A list said with "or" ("GCC or clang"): the app joins it as the person's language joins one (src/fmuRefusals.mjs).
+Value eitherOf(const std::vector<std::string>& items) {
+    auto value = Value::object();
+    value.set("or", stringArray(items));
+    return value;
+}
+
+// What to install when an FMU's sources need a compiler of `flavors` (an exporter recipe's) and this computer has none of them.
+Value missingFlavorMessage(const std::vector<std::string>& flavors) {
+    std::vector<std::string> names;
+    for (const auto& flavor : flavors) names.push_back(flavor == "gcc" ? "GCC" : flavor == "clang" ? "clang" : flavor == "msvc" ? "MSVC" : flavor);
+#if defined(_WIN32)
+    return message("fmuBuild.needsFlavorWindows", {{"compilers", eitherOf(names)}});
+#else
+    return message("fmuBuild.needsFlavor", {{"compilers", eitherOf(names)}, {"install", missingCompilerMessage()}});
+#endif
+}
+
+#if defined(_WIN32)
+// MSVC's cl.exe as vswhere finds it (the Visual Studio Installer's own locator): the latest installation with the x64 build tools, its
+// default tools version, the host and target of this computer's architecture.
+std::optional<std::string> msvcByVswhere() {
+    const auto variable = [](const char* name) { const char* value = std::getenv(name); return value ? std::string(value) : std::string(); };
+    auto programFiles = variable("ProgramFiles(x86)");
+    if (programFiles.empty()) programFiles = variable("ProgramFiles");
+    if (programFiles.empty()) programFiles = "C:\\Program Files (x86)";
+    const auto vswhere = programFiles + "\\Microsoft Visual Studio\\Installer\\vswhere.exe";
+    std::error_code error;
+    if (!std::filesystem::exists(pathOfUtf8(vswhere), error)) return std::nullopt;
+    const auto found = cppToolchain::runProgram(vswhere, {"-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"});
+    if (!found.success) return std::nullopt;
+    std::istringstream lines(found.output);
+    std::string installation;
+    while (std::getline(lines, installation) && trimmed(installation).empty()) {}
+    installation = trimmed(installation);
+    if (installation.empty()) return std::nullopt;
+    const auto version = readBytes(pathOfUtf8(installation + "\\VC\\Auxiliary\\Build\\Microsoft.VCToolsVersion.default.txt"));
+    if (!version || trimmed(*version).empty()) return std::nullopt;
+#if defined(_M_ARM64) || defined(__aarch64__)
+    const std::string host = "arm64";
+#else
+    const std::string host = "x64";
+#endif
+    const auto compiler = installation + "\\VC\\Tools\\MSVC\\" + trimmed(*version) + "\\bin\\Host" + host + "\\" + host + "\\cl.exe";
+    return std::filesystem::exists(pathOfUtf8(compiler), error) ? std::optional<std::string>(compiler) : std::nullopt;
+}
+#endif
+
+// The C compiler a build uses, as the app found it (src/fmuSourceBuild.mjs findCCompiler, as it was): the C driver beside `cxxOverride` (the
+// C++ compiler set in Settings › Providers, or Konjugate's own when it is the one chosen: toolchains::settingsCppCompiler), else the
+// platform's own, kept to `flavors` (an exporter recipe's compilerFlavors) looked for in that order. The compiler, or what to install.
+struct FoundCompiler {
+    std::optional<CCompiler> compiler;
+    Value problem;
+};
+
+FoundCompiler findCCompiler(const std::string& cxxOverride, const std::vector<std::string>& flavors) {
+    if (!cxxOverride.empty()) {
+        const auto driver = cDriverFor(cxxOverride);
+        if (driver.empty()) return {std::nullopt, message("fmuBuild.overrideNoC", {{"compiler", Value::ofString(cxxOverride)}})};
+        if (auto found = tryCompiler(driver, flavors)) return {found, {}};
+        return {std::nullopt, message("fmuBuild.overrideCDoesNotRun", {{"compiler", Value::ofString(driver)}, {"install", missingCompilerMessage()}})};
     }
     std::vector<std::string> candidates;
 #if defined(__APPLE__)
     if (const auto found = cppToolchain::runProgram("xcrun", {"-find", "clang"}); found.success && !trimmed(found.output).empty()) candidates.push_back(trimmed(found.output));
 #elif defined(_WIN32)
-    candidates = {"clang", "gcc"};
+    if (!flavors.empty()) {
+        for (const auto& flavor : flavors) if (flavor != "msvc") candidates.push_back(flavor);
+        if (std::find(flavors.begin(), flavors.end(), "msvc") != flavors.end()) {
+            if (const auto msvc = msvcByVswhere()) candidates.push_back(*msvc);
+        }
+    } else {
+        if (const auto msvc = msvcByVswhere()) candidates.push_back(*msvc);
+        candidates.push_back("clang");
+        candidates.push_back("gcc");
+    }
 #else
     candidates = {"cc", "gcc", "clang"};
 #endif
-    for (const auto& candidate : candidates) if (auto found = tryCompiler(candidate, flavors)) return *found;
-    refuseFmu("fmuBuildFailed", "fmuBuild.noCompilerFound", "Konjugate cannot build " + name + ": no C compiler " + (flavors.empty() ? std::string() : "of the kinds its sources need (" +
-        joined(flavors, ", ") + ") ") + "was found. Run konjugate toolchains install --zig, or install a C compiler.", {{"name", name}});
+    for (const auto& candidate : candidates) if (auto found = tryCompiler(candidate, flavors)) return {found, {}};
+    return {std::nullopt, flavors.empty() ? missingCompilerMessage() : missingFlavorMessage(flavors)};
 }
 
 std::string headersSha256(const std::filesystem::path& headers) {
@@ -2487,21 +2585,56 @@ void writeJsonWhole(const std::filesystem::path& path, const Value& value) {
     }
 }
 
-// The archive's pointer to its latest build and to the build for this modelIdentifier.
-void pointTo(const std::filesystem::path& builds, const std::string& archiveSha256, const std::string& key, const std::string& modelIdentifier) {
+// Adds an archive to confirmed.json, one engine at a time (`confirmed.json.lock`, taken over when it is older than a minute, as a crashed
+// engine leaves it), so builds of different archives confirmed at once are all kept.
+void rememberConfirmedArchive(const std::filesystem::path& builds, const std::string& archiveSha256) {
+    const auto path = builds / "confirmed.json";
+    const auto lock = builds / "confirmed.json.lock";
+    for (;;) {
+        if (const auto handle = std::fopen(utf8OfPath(lock).c_str(), "wx")) {
+            std::fclose(handle);
+            break;
+        }
+        std::error_code error;
+        const auto written = std::filesystem::last_write_time(lock, error);
+        if (!error && std::filesystem::file_time_type::clock::now() - written > std::chrono::minutes(1)) {
+            std::filesystem::remove(lock, error);
+            continue;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    std::error_code ignored;
+    try {
+        auto confirmed = readJsonFile(path).value_or(Value::array());
+        if (!confirmed.isArray()) confirmed = Value::array();
+        if (std::none_of(confirmed.items.begin(), confirmed.items.end(), [&](const Value& item) { return item.isString() && item.text == archiveSha256; })) {
+            confirmed.items.push_back(Value::ofString(archiveSha256));
+            writeJsonWhole(path, confirmed);
+        }
+    } catch (...) {
+        std::filesystem::remove(lock, ignored);
+        throw;
+    }
+    std::filesystem::remove(lock, ignored);
+}
+
+// The archive's pointer to its latest build and to the build for this modelIdentifier; run in place of a binary of its own when the person
+// asked for it (`prefer`), or asked before.
+void pointTo(const std::filesystem::path& builds, const std::string& archiveSha256, const std::string& key, const std::string& modelIdentifier, bool prefer = false) {
     const auto before = readPointer(builds, archiveSha256);
     auto byIdentifier = Value::object();
     if (before) for (const auto& [identifier, value] : before->byIdentifier) byIdentifier.set(identifier, Value::ofString(value));
     byIdentifier.set(modelIdentifier, Value::ofString(key));
     auto pointer = Value::object();
     pointer.set("key", Value::ofString(key));
-    if (before && before->preferred) pointer.set("preferred", Value::ofBoolean(true));
+    if (prefer || (before && before->preferred)) pointer.set("preferred", Value::ofBoolean(true));
     pointer.set("byIdentifier", std::move(byIdentifier));
     std::error_code error;
     std::filesystem::create_directories(builds / "byArchive", error);
     writeJsonWhole(builds / "byArchive" / (archiveSha256 + ".json"), pointer);
 }
 
+// The first line of a failed build's log a person needs: the compiler's first error, else its first words; empty when it said nothing.
 std::string firstError(const std::string& log) {
     std::istringstream lines(log);
     std::string line;
@@ -2514,7 +2647,7 @@ std::string firstError(const std::string& log) {
         if (std::regex_search(line, errorLine) && !std::regex_match(line, compilingFailed)) return line;
         if (firstWords.empty() && !(line.size() >= 8 && line.compare(line.size() - 8, 8, " failed:") == 0)) firstWords = line;
     }
-    return firstWords.empty() ? std::string("The compiler stopped without saying why.") : firstWords;
+    return firstWords;
 }
 
 std::string isoNow() {
@@ -2539,25 +2672,104 @@ std::filesystem::path cacheRoot(const FmuContext& context) {
     return std::filesystem::temp_directory_path(error) / "konjugate-engine-cache";
 }
 
-// Builds the FMU's sources for the node's interface into the cache, as the app's Build from its sources builds them into the library, or
-// finds that build there. Throws a refusal naming why it cannot be built, or the compiler's first error.
-std::optional<std::filesystem::path> builtHere(const FmuContext& context, Located& located, const Description& description, const std::string& fmuInterface) {
+// A refusal saying a sentence the app has (`sentence`, message()): its key as the messageKey, its values as the refusal's, a sentence or
+// list among them as `<name>Json` (src/fmuRefusals.mjs).
+[[noreturn]] void refuseSaying(const std::string& code, const Value& sentence, const Values& more = {}) {
+    Values values = more;
+    if (const auto* given = sentence.member("values"); given && given->isObject()) {
+        for (const auto& [name, value] : given->members) {
+            if (value.isString()) values.emplace_back(name, value.text);
+            else values.emplace_back(name + "Json", jsonText::stringify(value));
+        }
+    }
+    refuseFmu(code, jsonText::stringOf(sentence.member("message")), englishOf(sentence), values);
+}
+
+// A build that ran and failed: the compiler's first error (empty when it said nothing) and its whole output.
+struct BuildFailure : std::runtime_error {
+    BuildFailure(std::string firstGiven, std::string logGiven) : std::runtime_error(firstGiven), first(std::move(firstGiven)), log(std::move(logGiven)) {}
+    std::string first;
+    std::string log;
+};
+
+// The family of a compiler a build description asks for (src/fmuSourceBuild.mjs, as it was): msvc, clang, gcc or its own name.
+std::string compilerFamily(const std::string& name) {
+    auto text = fileNameOf(name);
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    static const std::regex cl(R"(^cl(\.exe)?$)");
+    static const std::regex msvc("msvc|microsoft");
+    static const std::regex gcc(R"(gcc|g\+\+|^cc$)");
+    if (std::regex_search(text, cl) || std::regex_search(text, msvc)) return "msvc";
+    if (text.find("clang") != std::string::npos) return "clang";
+    if (std::regex_search(text, gcc)) return "gcc";
+    return text;
+}
+
+// How a build from sources goes (the app's Build button, `buildFmu`; a run's --build-fmus): where its builds are kept, the C compiler given
+// (else found as the app finds it), whether it builds again when a build is kept, runs in place of the FMU's own binary, may run without
+// asking, and its progress and whether it should stop.
+struct BuildRequest {
+    std::filesystem::path builds;
+    std::string compiler;
+    bool force = false;
+    bool prefer = false;
+    bool confirmed = true;
+    int timeoutSeconds = 300; // the whole build's limit (five minutes, as the app always built)
+    std::function<void(std::size_t, std::size_t, const std::string&)> onStep;
+    std::function<bool()> cancelled;
+};
+
+// "built" or "cached" with the build's record and library; "confirm" with what the person is asked before the first build of an archive on
+// this computer; "cancelled".
+struct BuildOutcome {
+    std::string status;
+    Value record;
+    std::filesystem::path libraryPath;
+    Value notes = Value::array();
+    Value summary;
+};
+
+// Builds the FMU at `root` from its sources for the interface a node runs it in (`fmuInterface`, "" for its default), as the app's Build from
+// its sources built it (src/fmuBuilds.mjs buildInstalledFmu and src/fmuSourceBuild.mjs, as they were), or finds that build: the same plan,
+// compiler, key, record and pointer, so a build either made is the other's. Refuses (CodedError) what cannot be built, saying why; throws
+// BuildFailure for a build that failed.
+BuildOutcome buildFromSources(const FmuContext& context, const std::filesystem::path& root, const Description& description, const std::optional<std::string>& archiveSha256,
+                              const std::string& fmuInterface, const BuildRequest& request) {
     const auto& name = description.modelName;
-    const auto archiveSha256 = archiveOf(located);
     if (!archiveSha256 || !isSha256Text(*archiveSha256)) {
         refuseFmu("fmuBuildFailed", "fmuBuild.cannotBuild", "Konjugate cannot build " + name + ": its archive is not known (install it again in the app).", {{"name", name}});
     }
-    FmuFiles files{located.root};
+    FmuFiles files{root};
     const auto build = buildInformationOf(files, description, fmuInterface);
     if (!build) refuseFmu("fmuBuildFailed", "fmuBuild.noInformation", name + " carries no build information (no buildDescription.xml and no <SourceFiles>).", {{"name", name}});
-    if (!build->problems.empty()) {
-        refuseFmu("fmuBuildFailed", "fmuBuild.cannotBuild", "Konjugate cannot build " + name + ": " + englishOf(build->problems.front()) + ".",
-            {{"name", name}, {"problemJson", jsonText::stringify(build->problems.front())}});
+    const auto cannotBuild = [&](const Value& problem) {
+        refuseSaying("fmuBuildFailed", message("fmuBuild.cannotBuild", {{"name", Value::ofString(name)}, {"problem", problem}}));
+    };
+    if (!build->problems.empty()) cannotBuild(build->problems.front());
+    const RunFolders folders{context.library, context.toolchains, context.cache};
+    std::optional<CCompiler> compiler;
+    if (!request.compiler.empty()) {
+        compiler = tryCompiler(request.compiler, {});
+        if (!compiler) refuseSaying("fmuBuildFailed", missingCompilerMessage());
+    } else {
+        auto found = findCCompiler(toolchains::settingsCppCompiler(folders), {});
+        if (!found.compiler) refuseSaying("fmuBuildFailed", found.problem);
+        compiler = found.compiler;
     }
-    const auto compiler = buildCompiler(context, build->recipe, name);
+    const auto& recipe = build->recipe;
+    // An exporter whose sources compile with some compilers only (OpenModelica's: GCC or clang) is built with one of them, found on this
+    // computer when the compiler is another (MSVC, on Windows), or refused saying why and what to install.
+    if (recipe && !recipe->compilerFlavors.empty() && std::find(recipe->compilerFlavors.begin(), recipe->compilerFlavors.end(), compiler->flavor) == recipe->compilerFlavors.end()) {
+        auto fitting = findCCompiler({}, recipe->compilerFlavors);
+        if (!fitting.compiler) {
+            refuseSaying("fmuBuildFailed", message("fmuBuild.cannotBuildWith", {{"name", Value::ofString(name)}, {"compiler", Value::ofString(compiler->banner)},
+                {"reason", message("fmuBuild.openModelicaGnuC")}, {"install", fitting.problem}}));
+        }
+        compiler = fitting.compiler;
+    }
     const auto sdk = engineSdkDirectory();
     const auto headersDirectory = sdk / "include" / "fmiStandard";
-    const auto builds = cacheRoot(context) / "fmuBuilds";
+    const auto& builds = request.builds;
     std::error_code error;
     std::filesystem::create_directories(builds, error);
     const auto folder = builds / ("building-" + randomSuffix());
@@ -2571,28 +2783,30 @@ std::optional<std::filesystem::path> builtHere(const FmuContext& context, Locate
         }
     } cleanup{folder, {}};
     std::filesystem::create_directories(folder, error);
-    std::filesystem::copy(located.root / "sources", folder / "sources", std::filesystem::copy_options::recursive, error);
+    std::filesystem::copy(root / "sources", folder / "sources", std::filesystem::copy_options::recursive, error);
     if (error) refuseFmu("fmuBuildFailed", "fmuBuild.cannotBuild", "Konjugate cannot build " + name + ": its sources could not be copied (" + error.message() + ").", {{"name", name}});
     const auto modelIdentifier = build->modelIdentifier.value_or(description.modelIdentifier);
     const auto libraryName = modelIdentifier + thisMachine().extension;
 
-    // The plan (src/fmuSourceBuild.mjs fmuSourceBuildPlan).
+    // The plan (src/fmuSourceBuild.mjs fmuSourceBuildPlan, as it was).
     const int major = description.fmi3() ? 3 : 2;
     cppToolchain::SourceLibraryPlan plan;
     plan.sourceRoot = folder / "sources";
     plan.objectDirectory = folder / "objects";
     plan.artifactPath = folder / pathOfUtf8(libraryName);
-    plan.timeoutSeconds = 300;
+    plan.timeoutSeconds = request.timeoutSeconds;
     plan.includeFirst.push_back(headersDirectory / ("fmi" + std::to_string(major)));
-    const auto& recipe = build->recipe;
-    if (!build->configuration) refuseFmu("fmuBuildFailed", "fmuBuild.cannotBuild", "Konjugate cannot build " + name + ": it says nothing about building it.", {{"name", name}});
+    if (!build->configuration) cannotBuild(message("fmuBuild.saysNothing"));
+    BuildOutcome outcome;
+    std::optional<Value> refusedOption;
     for (const auto& set : build->configuration->sourceFileSets) {
         const auto language = languageOf(set.language);
         if (!language) continue;
         const auto [flags, refused] = set.compilerOptions ? compilerOptionsOf(*set.compilerOptions) : std::pair<std::vector<std::string>, std::optional<std::string>>{};
-        if (refused) {
-            const auto problem = message("fmuBuild.refusedOption", {{"option", Value::ofString(*refused)}});
-            refuseFmu("fmuBuildFailed", "fmuBuild.cannotBuild", "Konjugate cannot build " + name + ": " + englishOf(problem) + ".", {{"name", name}, {"problemJson", jsonText::stringify(problem)}});
+        if (refused && !refusedOption) refusedOption = message("fmuBuild.refusedOption", {{"option", Value::ofString(*refused)}});
+        // A build description asking for another compiler is said, and built with this one.
+        if (set.compiler && compilerFamily(*set.compiler) != compilerFamily(compiler->flavor)) {
+            outcome.notes.items.push_back(message("fmuBuild.otherCompiler", {{"asked", Value::ofString(*set.compiler)}, {"used", Value::ofString(compiler->flavor)}}));
         }
         cppToolchain::SourceSet entry;
         entry.language = language->language;
@@ -2605,18 +2819,19 @@ std::optional<std::filesystem::path> builtHere(const FmuContext& context, Locate
         if (recipe) for (const auto& directory : recipe->includeDirectories) entry.includeDirectories.push_back(directory);
         entry.options = flags;
         if (recipe) {
-            if (const auto found = recipe->compilerOptions.find(compiler.flavor); found != recipe->compilerOptions.end()) for (const auto& option : found->second) entry.options.push_back(option);
+            if (const auto found = recipe->compilerOptions.find(compiler->flavor); found != recipe->compilerOptions.end()) for (const auto& option : found->second) entry.options.push_back(option);
         }
         plan.sets.push_back(std::move(entry));
     }
+    if (refusedOption) cannotBuild(*refusedOption);
     plan.libraries = {"m"};
     if (recipe) for (const auto& library : recipe->libraries) if (std::find(plan.libraries.begin(), plan.libraries.end(), library) == plan.libraries.end()) plan.libraries.push_back(library);
     plan.threads = recipe && recipe->threads;
     const bool anyCxx = std::any_of(plan.sets.begin(), plan.sets.end(), [](const auto& set) { return set.language == "c++"; });
-    const auto cxx = anyCxx ? (cxxDriverFor(compiler.compiler).empty() ? compiler.compiler : cxxDriverFor(compiler.compiler)) : std::string();
-    const auto steps = cppToolchain::sourceLibrarySteps(plan, compiler.compiler, cxx);
+    const auto cxx = anyCxx ? (cxxDriverFor(compiler->compiler).empty() ? compiler->compiler : cxxDriverFor(compiler->compiler)) : std::string();
+    const auto steps = cppToolchain::sourceLibrarySteps(plan, compiler->compiler, cxx);
 
-    // The key: the same as the app makes for the same compiler (src/fmuBuilds.mjs buildKey), over the steps with the build's folders named alike.
+    // The key (src/fmuBuilds.mjs buildKey, as it was), over the steps with the build's folders named alike.
     auto stepsValue = Value::array();
     for (const auto& step : steps) {
         auto entry = Value::object();
@@ -2629,8 +2844,8 @@ std::optional<std::filesystem::path> builtHere(const FmuContext& context, Locate
     const auto portable = jsonText::parse(replacedAll(replacedAll(jsonText::stringify(stepsValue), inner(folder), "<build>"), inner(headersDirectory), "<headers>"));
     auto keyed = Value::object();
     keyed.set("archiveSha256", Value::ofString(*archiveSha256));
-    keyed.set("compiler", Value::ofString(compiler.compiler));
-    keyed.set("banner", Value::ofString(compiler.banner));
+    keyed.set("compiler", Value::ofString(compiler->compiler));
+    keyed.set("banner", Value::ofString(compiler->banner));
     keyed.set("tuple", Value::ofString(platformTuple()));
     keyed.set("steps", portable);
     Value recipeValue;
@@ -2642,11 +2857,61 @@ std::optional<std::filesystem::path> builtHere(const FmuContext& context, Locate
     keyed.set("recipe", recipeValue);
     keyed.set("headers", Value::ofString(headersSha256(headersDirectory)));
     const auto key = sha256Hex(jsonText::stringify(keyed));
-    if (cachedBuild(builds, key)) {
-        pointTo(builds, *archiveSha256, key, modelIdentifier);
-        return builds / key;
+    const auto kept = [&]() -> bool {
+        auto cached = cachedBuild(builds, key);
+        if (!cached) return false;
+        pointTo(builds, *archiveSha256, key, modelIdentifier, request.prefer);
+        outcome.status = "cached";
+        outcome.record = cached->record;
+        outcome.libraryPath = cached->libraryPath;
+        return true;
+    };
+    if (!request.force && kept()) return outcome;
+    // Konjugate asks before the first build of an archive on this computer (confirmed.json keeps the archives it may build).
+    const auto confirmedPath = builds / "confirmed.json";
+    auto confirmed = readJsonFile(confirmedPath).value_or(Value::array());
+    if (!confirmed.isArray()) confirmed = Value::array();
+    const bool known = std::any_of(confirmed.items.begin(), confirmed.items.end(), [&](const Value& item) { return item.isString() && item.text == *archiveSha256; });
+    if (!known) {
+        if (!request.confirmed) {
+            auto summary = Value::object();
+            summary.set("name", Value::ofString(name));
+            summary.set("modelIdentifier", Value::ofString(modelIdentifier));
+            summary.set("fmiVersion", Value::ofString(description.fmiVersion));
+            summary.set("tuple", Value::ofString(platformTuple()));
+            summary.set("sourceFileCount", Value::ofNumber(build->sourceFileCount));
+            summary.set("language", Value::ofString(build->language));
+            summary.set("from", Value::ofString(build->from));
+            if (build->exporter) {
+                auto exporter = Value::object();
+                exporter.set("id", Value::ofString(build->exporter->id));
+                exporter.set("name", Value::ofString(build->exporter->name));
+                exporter.set("version", Value::ofString(build->exporter->version));
+                summary.set("exporter", std::move(exporter));
+            } else {
+                summary.set("exporter", Value());
+            }
+            summary.set("compiler", Value::ofString(compiler->compiler));
+            summary.set("banner", Value::ofString(compiler->banner));
+            summary.set("notes", outcome.notes);
+            std::vector<std::string> sourceFiles;
+            std::vector<std::string> definitions;
+            for (const auto& set : plan.sets) {
+                sourceFiles.insert(sourceFiles.end(), set.files.begin(), set.files.end());
+                for (const auto& definition : set.definitions) if (std::find(definitions.begin(), definitions.end(), definition) == definitions.end()) definitions.push_back(definition);
+            }
+            summary.set("files", stringArray(sourceFiles));
+            summary.set("definitions", stringArray(definitions));
+            summary.set("recipe", recipe ? Value::ofString(recipe->name) : Value());
+            summary.set("hasOwnBinary", Value::ofBoolean(request.prefer));
+            outcome.status = "confirm";
+            outcome.summary = std::move(summary);
+            return outcome;
+        }
+        // Read again and written under a lock of its own: two engines confirming different archives at once keep both.
+        rememberConfirmedArchive(builds, *archiveSha256);
     }
-    // One build of a key at a time (another engine building the same FMU): wait for it, then take its build.
+    // One build of a key at a time (another window's or engine's building the same FMU): wait for it, then take its build.
     const auto lock = builds / (key + ".lock");
     for (;;) {
         std::error_code lockError;
@@ -2661,17 +2926,30 @@ std::optional<std::filesystem::path> builtHere(const FmuContext& context, Locate
             std::filesystem::remove(lock, lockError);
             continue;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        if (!std::filesystem::exists(lock, lockError) && cachedBuild(builds, key)) {
-            pointTo(builds, *archiveSha256, key, modelIdentifier);
-            return builds / key;
+        if (request.cancelled && request.cancelled()) {
+            outcome.status = "cancelled";
+            return outcome;
         }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        if (!std::filesystem::exists(lock, lockError) && kept()) return outcome;
     }
-    std::cerr << "Building " << name << " from its sources with " << compiler.banner << " (--build-fmus).\n";
+    std::cerr << "Building " << name << " from its sources with " << compiler->banner << ".\n";
+    bool stopped = false;
     try {
-        cppToolchain::buildSourceLibrary(plan, steps);
+        cppToolchain::buildSourceLibrary(plan, steps, [&](std::size_t index, std::size_t count, const cppToolchain::BuildStep& step) {
+            // Stopped between steps: the file being compiled is finished first.
+            if (request.cancelled && request.cancelled()) {
+                stopped = true;
+                throw std::runtime_error("cancelled");
+            }
+            if (request.onStep) request.onStep(index, count, step.what);
+        });
     } catch (const std::exception& failure) {
-        refuseFmu("fmuBuildFailed", "fmuBuild.failed", "Konjugate could not build " + name + ": " + firstError(failure.what()), {{"name", name}, {"message", firstError(failure.what())}});
+        if (stopped) {
+            outcome.status = "cancelled";
+            return outcome;
+        }
+        throw BuildFailure(firstError(failure.what()), trimmed(failure.what()));
     }
     const auto library = readBytes(plan.artifactPath).value_or("");
     auto record = Value::object();
@@ -2681,8 +2959,8 @@ std::optional<std::filesystem::path> builtHere(const FmuContext& context, Locate
     record.set("modelIdentifier", Value::ofString(modelIdentifier));
     record.set("fmiVersion", Value::ofString(description.fmiVersion));
     record.set("tuple", Value::ofString(platformTuple()));
-    record.set("compiler", Value::ofString(compiler.compiler));
-    record.set("banner", Value::ofString(compiler.banner));
+    record.set("compiler", Value::ofString(compiler->compiler));
+    record.set("banner", Value::ofString(compiler->banner));
     record.set("recipe", recipeValue);
     record.set("from", Value::ofString(build->from));
     record.set("sourceFileCount", Value::ofNumber(build->sourceFileCount));
@@ -2690,12 +2968,15 @@ std::optional<std::filesystem::path> builtHere(const FmuContext& context, Locate
     record.set("library", Value::ofString(libraryName));
     record.set("librarySha256", Value::ofString(sha256Hex(library)));
     record.set("builtAt", Value::ofString(isoNow()));
-    std::string log;
+    std::vector<std::string> logLines;
     for (const auto& step : portable.items) {
-        log += jsonText::stringOf(step.member("what")) + "\n  " + jsonText::stringOf(step.member("compiler"));
-        if (const auto* arguments = step.member("arguments")) for (const auto& argument : arguments->items) log += " " + argument.text;
-        log += "\n";
+        std::string line = jsonText::stringOf(step.member("what")) + "\n  " + jsonText::stringOf(step.member("compiler"));
+        if (const auto* arguments = step.member("arguments")) for (const auto& argument : arguments->items) line += " " + argument.text;
+        logLines.push_back(std::move(line));
     }
+    std::string log;
+    for (std::size_t index = 0; index < logLines.size(); ++index) log += (index ? "\n" : "") + logLines[index];
+    log += "\n";
     const auto partial = builds / (key + ".partial");
     std::filesystem::remove_all(partial, error);
     std::filesystem::create_directories(partial, error);
@@ -2704,9 +2985,26 @@ std::optional<std::filesystem::path> builtHere(const FmuContext& context, Locate
     writeWhole(partial / "build.json", jsonText::stringify(record, 2));
     std::filesystem::remove_all(builds / key, error);
     std::filesystem::rename(partial, builds / key, error);
-    if (error) refuseFmu("fmuBuildFailed", "fmuBuild.failed", "Konjugate could not keep the build of " + name + ": " + error.message(), {{"name", name}, {"message", error.message()}});
-    pointTo(builds, *archiveSha256, key, modelIdentifier);
-    return builds / key;
+    if (error) throw BuildFailure("Konjugate could not keep the build of " + name + ": " + error.message(), error.message());
+    pointTo(builds, *archiveSha256, key, modelIdentifier, request.prefer);
+    outcome.status = "built";
+    outcome.record = std::move(record);
+    outcome.libraryPath = builds / key / pathOfUtf8(libraryName);
+    return outcome;
+}
+
+// Builds the FMU's sources for the node's interface into the cache, as the app's Build from its sources builds them into the library, or
+// finds that build there (a run's --build-fmus). Throws a refusal naming why it cannot be built, or the compiler's first error.
+std::optional<std::filesystem::path> builtHere(const FmuContext& context, Located& located, const Description& description, const std::string& fmuInterface) {
+    BuildRequest request;
+    request.builds = cacheRoot(context) / "fmuBuilds";
+    try {
+        const auto outcome = buildFromSources(context, located.root, description, archiveOf(located), fmuInterface, request);
+        return outcome.libraryPath.parent_path();
+    } catch (const BuildFailure& failure) {
+        const auto first = failure.first.empty() ? std::string("The compiler stopped without saying why.") : failure.first;
+        refuseFmu("fmuBuildFailed", "fmuBuild.failed", "Konjugate could not build " + description.modelName + ": " + first, {{"name", description.modelName}, {"message", first}});
+    }
 }
 
 // ---- Kept FMUs, unpacked into the cache by their archive's SHA-256 -------------------------------------------------------------------
@@ -3261,6 +3559,126 @@ void describeFmuCommand(int argc, char** argv) {
             report.set("values", std::move(values));
             try { writeWhole(pathOfUtf8(reportPath), jsonText::stringify(report)); } catch (const std::exception&) {}
         }
+        exitImmediately(3);
+    } catch (const std::exception& error) {
+        std::cerr << "ENGINE_FAILURE: " << error.what() << '\n';
+        exitImmediately(5);
+    }
+}
+
+void buildFmuCommand(int argc, char** argv) {
+    const std::string usage = invokedName() + " buildFmu <installed FMU folder> [--interface coSimulation|modelExchange] [--compiler <C compiler>] [--rebuild] [--prefer] "
+        "[--confirmed] [--timeout <seconds>] [--progress] [--report <file.json>] [--library <dir>] [--toolchains <dir>] [--cache <dir>]";
+    if (argc < 3 || std::string(argv[2]).rfind("--", 0) == 0) {
+        std::cerr << "INVALID_USAGE: Usage: " << usage << '\n';
+        exitImmediately(64);
+    }
+    std::string reportPath;
+    std::string fmuInterface;
+    BuildRequest request;
+    request.confirmed = false;
+    bool progress = false;
+    bool stopOnInputEnd = false;
+    for (int index = 3; index < argc; ++index) {
+        const std::string token = argv[index];
+        const bool hasValue = index + 1 < argc;
+        if (token == "--report" && hasValue) reportPath = argv[++index];
+        else if (token == "--interface" && hasValue && (std::string(argv[index + 1]) == "coSimulation" || std::string(argv[index + 1]) == "modelExchange")) fmuInterface = argv[++index];
+        else if (token == "--compiler" && hasValue) request.compiler = argv[++index];
+        else if (token == "--rebuild") request.force = true;
+        else if (token == "--prefer") request.prefer = true;
+        else if (token == "--confirmed") request.confirmed = true;
+        else if (token == "--timeout" && hasValue) {
+            const std::string given = argv[++index];
+            char* end = nullptr;
+            const long seconds = std::strtol(given.c_str(), &end, 10);
+            if (given.empty() || *end != '\0' || seconds < 1 || seconds > 86400) {
+                std::cerr << "INVALID_USAGE: buildFmu --timeout takes a whole number of seconds from 1 to 86400. Usage: " << usage << '\n';
+                exitImmediately(64);
+            }
+            request.timeoutSeconds = static_cast<int>(seconds);
+        }
+        else if (token == "--progress") progress = true;
+        else if (token == "--stop-on-stdin-end") stopOnInputEnd = true;
+        else if (token.rfind("--", 0) == 0 && isFolderOption(token.substr(2)) && hasValue) ++index;
+        else {
+            std::cerr << "INVALID_USAGE: buildFmu does not take " << token << ". Usage: " << usage << '\n';
+            exitImmediately(64);
+        }
+    }
+    const auto folders = runFoldersFrom(argc, argv);
+    FmuContext context;
+    context.library = folders.library;
+    context.cache = folders.cache;
+    context.toolchains = folders.toolchains;
+    // Asked to stop (the app's Cancel): its standard input ended. The build stops before its next step.
+    static std::atomic<bool> stop{false};
+    if (stopOnInputEnd) {
+        std::thread([] {
+            char buffer[256];
+            while (std::fread(buffer, 1, sizeof buffer, stdin) > 0) {}
+            stop = true;
+        }).detach();
+        request.cancelled = [] { return stop.load(); };
+    }
+    if (progress) {
+        request.onStep = [](std::size_t index, std::size_t count, const std::string& what) {
+            std::cout << "step " << (index + 1) << " of " << count << ": " << what << '\n' << std::flush;
+        };
+    }
+    const auto write = [&](const Value& report) {
+        const auto text = jsonText::stringify(report);
+        if (reportPath.empty()) { std::cout << text << '\n' << std::flush; return; }
+        writeWhole(pathOfUtf8(reportPath), text);
+    };
+    std::string name;
+    try {
+        const auto root = normalAbsolute(pathOfUtf8(argv[2]));
+        const auto xmlText = readBytes(root / "modelDescription.xml");
+        if (!isDirectory(root) || !xmlText) refuseFmu("fmuNotInstalled", "fmiResolver.notInstalledFolder", utf8OfPath(root) + " holds no installed FMU (no modelDescription.xml).", {{"path", utf8OfPath(root)}});
+        const auto description = describedOrRefused(*xmlText);
+        name = description.modelName;
+        if (progress) std::cout << "building: " << name << '\n' << std::flush;
+        // An FMU installed in the library keeps its builds beside it, as the app keeps them; any other, in the cache.
+        request.builds = !context.library.empty() && strictlyInside(root, normalAbsolute(context.library / "fmus")) ? normalAbsolute(context.library / "fmuBuilds") : cacheRoot(context) / "fmuBuilds";
+        const auto outcome = buildFromSources(context, root, description, installedArchiveSha256(root), fmuInterface, request);
+        auto report = Value::object();
+        report.set("status", Value::ofString(outcome.status));
+        report.set("name", Value::ofString(name));
+        if (outcome.status == "built" || outcome.status == "cached") {
+            report.set("record", outcome.record);
+            report.set("libraryPath", Value::ofString(utf8OfPath(outcome.libraryPath)));
+            report.set("notes", outcome.notes);
+            if (!reportPath.empty()) std::cerr << (outcome.status == "built" ? "Built " : "Already built: ") << utf8OfPath(outcome.libraryPath) << '\n';
+        } else if (outcome.status == "confirm") {
+            report.set("summary", outcome.summary);
+            std::cerr << name << " has not been built on this computer before. Building it runs its code's compiler; run again with --confirmed to build it.\n";
+        }
+        write(report);
+        exitImmediately(0);
+    } catch (const BuildFailure& failure) {
+        const auto first = failure.first.empty() ? std::string("The compiler stopped without saying why.") : failure.first;
+        std::cerr << "FMU_BUILD_FAILED: Konjugate could not build " << name << ": " << first << '\n';
+        auto report = Value::object();
+        report.set("status", Value::ofString("failed"));
+        report.set("name", Value::ofString(name));
+        report.set("code", Value::ofString("FMU_BUILD_FAILED"));
+        report.set("message", Value::ofString(failure.first));
+        report.set("log", Value::ofString(failure.log));
+        try { write(report); } catch (const std::exception&) {}
+        exitImmediately(3);
+    } catch (const CodedError& error) {
+        const auto code = fmuRefusalCode(error.code());
+        std::cerr << (code.empty() ? error.code() : code) << ": " << error.what() << '\n';
+        auto values = Value::object();
+        for (const auto& argument : error.arguments().items) values.set(argument.name, Value::ofString(argument.text));
+        auto report = Value::object();
+        report.set("status", Value::ofString("refused"));
+        report.set("name", Value::ofString(name));
+        report.set("code", Value::ofString(code.empty() ? error.code() : code));
+        report.set("message", Value::ofString(error.what()));
+        report.set("values", std::move(values));
+        try { write(report); } catch (const std::exception&) {}
         exitImmediately(3);
     } catch (const std::exception& error) {
         std::cerr << "ENGINE_FAILURE: " << error.what() << '\n';

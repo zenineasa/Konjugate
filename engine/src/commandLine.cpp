@@ -10,6 +10,7 @@
 #include "modelValidator.hpp"
 #include "pluginResolution.hpp"
 #include "projectContainer.hpp"
+#include "resultWriter.hpp"
 #include "runFolders.hpp"
 #include "simulationRunner.hpp"
 #include "toolchains.hpp"
@@ -629,7 +630,7 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
     exitImmediately(status);
 }
 
-// A CSV field as src/resultExport.mjs writes one: quoted, its quotes doubled, when it holds a quote, a comma or a line end.
+// A CSV field as the app's former writer wrote one (tests/engine/fixtures/resultExportReference.mjs): quoted, its quotes doubled, when it holds a quote, a comma or a line end.
 std::string csvField(const std::string& text) {
     if (text.find_first_of("\",\n") == std::string::npos) return text;
     std::string out = "\"";
@@ -852,7 +853,123 @@ void runPortableCommand(int argc, char** argv) {
     }
 }
 
-ResultColumns readResultColumns(const std::string& bytes) {
+void forEachResultBatch(const std::string& bytes, const std::function<void(const std::vector<double>& stateIds)>& begin,
+    const std::function<void(const protocol::SampleBatch& batch)>& visit);
+
+void resultCsvCommand(int argc, char** argv) {
+    const std::string usage = invokedName() + " resultCsv <result> --project <project.kjt | model.json> --output <file.csv> [--end-time <seconds>]";
+    try {
+        std::optional<std::string> resultPath, projectPath, outputPath;
+        double endTime = std::numeric_limits<double>::infinity();
+        for (int index = 2; index < argc; ++index) {
+            const std::string token = argv[index];
+            const bool hasValue = index + 1 < argc;
+            if (token == "--project" && hasValue) projectPath = argv[++index];
+            else if (token == "--output" && hasValue) outputPath = argv[++index];
+            else if (token == "--end-time" && hasValue) {
+                const std::string given = argv[++index];
+                char* end = nullptr;
+                endTime = std::strtod(given.c_str(), &end);
+                if (given.empty() || end != given.c_str() + given.size() || std::isnan(endTime)) {
+                    refuse("INVALID_USAGE", "--end-time <seconds> is a number, not \"" + given + "\". Usage: " + usage, valuesOf({{"given", given}}), exitUsage);
+                }
+            } else if (token.rfind("--", 0) != 0 && !resultPath) resultPath = token;
+            else refuse("INVALID_USAGE", "resultCsv does not take " + token + ". Usage: " + usage, valuesOf({{"option", token}}), exitUsage);
+        }
+        if (!resultPath || !projectPath || !outputPath) refuse("INVALID_USAGE", "Usage: " + usage, Value::object(), exitUsage);
+        // The project's own document, as it is written (not as the engine prepares it): the CSV is headed by its nodes and states.
+        std::string json;
+        if (hasKjtExtension(*projectPath)) {
+            auto opened = openOrRefuse(*projectPath);
+            try {
+                assembleChunkedModel(opened);
+            } catch (const ContainerError& error) {
+                refuse(error.code, "Could not read or decode \"" + *projectPath + "\": " + error.what(), valuesOf({{"path", *projectPath}}), exitInvalidInput);
+            }
+            json.swap(opened.json);
+        } else {
+            std::ifstream stream(std::filesystem::u8path(*projectPath), std::ios::binary);
+            if (!stream) refuse("INPUT_NOT_FOUND", "Could not read \"" + *projectPath + "\".", valuesOf({{"path", *projectPath}}), exitInvalidInput);
+            json.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+        }
+        std::optional<Value> document;
+        try {
+            document = jsonText::parse(json);
+        } catch (const std::exception&) {
+            refuse("CORRUPT_PAYLOAD", "Could not read or decode \"" + *projectPath + "\": the project's model is not valid JSON.", valuesOf({{"path", *projectPath}}), exitInvalidInput);
+        }
+        std::string{}.swap(json);
+        const auto result = std::filesystem::u8path(*resultPath);
+        if (std::error_code missing; !std::filesystem::is_regular_file(result, missing)) {
+            refuse("INPUT_NOT_FOUND", "Could not read \"" + *resultPath + "\".", valuesOf({{"path", *resultPath}}), exitInvalidInput);
+        }
+        // Written beside the output a part at a time, then put in its place.
+        const auto output = std::filesystem::u8path(*outputPath);
+        const auto temporary = std::filesystem::path(output.string() + ".tmp");
+        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+        if (!stream) refuse("OUTPUT_UNWRITABLE", "Could not write \"" + *outputPath + "\": the file could not be created.", valuesOf({{"path", *outputPath}}), exitFailed);
+        std::string csv;
+        std::optional<ResultCsvWriter> writer;
+        const auto begin = [&](const std::vector<double>& stateIds) {
+            writer.emplace(*document, stateIds, endTime);
+            csv = writer->header();
+        };
+        const auto flush = [&](bool always) {
+            if (!always && csv.size() < (1u << 20)) return;
+            stream.write(csv.data(), static_cast<std::streamsize>(csv.size()));
+            csv.clear();
+        };
+        try {
+            if (isGrowingResult(result)) {
+                readGrowingResult(result, [&](const protocol::ResultRunHeader& header) {
+                    std::vector<double> stateIds;
+                    for (const auto& state : header.state_table().states()) stateIds.push_back(static_cast<double>(state.state_id()));
+                    begin(stateIds);
+                }, [&](std::uint64_t, double time, const std::vector<double>& states, const std::vector<double>&, const protocol::ResultCheckpoint*, bool) {
+                    writer->appendRow(csv, time, states.data());
+                    flush(false);
+                });
+            } else {
+                std::ifstream input(result, std::ios::binary);
+                const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+                forEachResultBatch(bytes, begin, [&](const protocol::SampleBatch& batch) {
+                    const auto width = static_cast<std::size_t>(batch.state_count());
+                    for (int sample = 0; sample < batch.times_size(); ++sample) {
+                        writer->appendRow(csv, batch.times(sample), batch.values().data() + static_cast<std::size_t>(sample) * width);
+                        flush(false);
+                    }
+                });
+            }
+        } catch (const std::exception& error) {
+            stream.close();
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+            refuse("RESULT_UNREADABLE", "Could not read the result \"" + *resultPath + "\": " + error.what(), valuesOf({{"path", *resultPath}, {"reason", error.what()}}), exitInvalidInput);
+        }
+        if (!writer) begin({});
+        flush(true);
+        stream.close();
+        std::error_code error;
+        if (stream) std::filesystem::rename(temporary, output, error);
+        if (!stream || error) {
+            std::filesystem::remove(temporary, error);
+            refuse("OUTPUT_UNWRITABLE", "Could not write \"" + *outputPath + "\".", valuesOf({{"path", *outputPath}}), exitFailed);
+        }
+        finish(0);
+    } catch (const Refusal& refusal) {
+        std::cout.flush();
+        std::cerr << refusal.code << ": " << refusal.what() << '\n';
+        finish(refusal.exitStatus);
+    } catch (const std::exception& error) {
+        std::cout.flush();
+        std::cerr << "ENGINE_FAILURE: " << error.what() << '\n';
+        finish(exitFailed);
+    }
+}
+
+// Each batch of a result file of version 2, in order: its times and its values, sample by sample in the state table's order.
+void forEachResultBatch(const std::string& bytes, const std::function<void(const std::vector<double>& stateIds)>& begin,
+    const std::function<void(const protocol::SampleBatch& batch)>& visit) {
     if (bytes.size() < 16 || bytes.compare(0, 4, "KJR\x02", 4) != 0 || bytes.compare(bytes.size() - 4, 4, "KJIX") != 0) {
         throw std::runtime_error("It is not a result file of version 2.");
     }
@@ -867,11 +984,12 @@ ResultColumns readResultColumns(const std::string& bytes) {
     if (indexLength > indexLengthOffset || !index.ParseFromArray(bytes.data() + indexLengthOffset - indexLength, static_cast<int>(indexLength))) {
         throw std::runtime_error("Its index cannot be read.");
     }
-    ResultColumns columns;
-    for (const auto& state : header.state_table().states()) columns.stateIds.push_back(static_cast<double>(state.state_id()));
-    const auto width = columns.stateIds.size();
+    std::vector<double> stateIds;
+    for (const auto& state : header.state_table().states()) stateIds.push_back(static_cast<double>(state.state_id()));
+    begin(stateIds);
+    const auto width = stateIds.size();
+    protocol::SampleBatch batch;
     for (const auto& entry : index.batches()) {
-        protocol::SampleBatch batch;
         const auto offset = entry.offset() + 4;
         if (offset + entry.length() > bytes.size() || !batch.ParseFromArray(bytes.data() + offset, static_cast<int>(entry.length()))) {
             throw std::runtime_error("Its samples cannot be read.");
@@ -879,13 +997,20 @@ ResultColumns readResultColumns(const std::string& bytes) {
         if (batch.state_count() != width || static_cast<std::size_t>(batch.values_size()) != static_cast<std::size_t>(batch.times_size()) * width) {
             throw std::runtime_error("A batch of its samples is inconsistent with its index.");
         }
+        visit(batch);
+    }
+}
+
+ResultColumns readResultColumns(const std::string& bytes) {
+    ResultColumns columns;
+    forEachResultBatch(bytes, [&](const std::vector<double>& stateIds) { columns.stateIds = stateIds; }, [&](const protocol::SampleBatch& batch) {
         columns.times.insert(columns.times.end(), batch.times().begin(), batch.times().end());
         columns.values.insert(columns.values.end(), batch.values().begin(), batch.values().end());
-    }
+    });
     return columns;
 }
 
-std::string resultCsv(const Value& document, const ResultColumns& result) {
+ResultCsvWriter::ResultCsvWriter(const Value& document, const std::vector<double>& stateIds, double endTime) : endTime_(endTime) {
     struct Signal {
         double stateId;
         bool hasId;
@@ -928,38 +1053,39 @@ std::string resultCsv(const Value& document, const ResultColumns& result) {
             }
         }
     }
-    // src/resultExport.mjs withInstancePaths: a header two columns would share is given its subsystem's path.
+    // withInstancePaths (tests/engine/fixtures/resultExportReference.mjs): a header two columns would share is given its subsystem's path.
     std::map<std::string, std::size_t> counts;
     for (const auto& signal : signals) ++counts[signal.header];
     for (auto& signal : signals) if (counts[signal.header] > 1 && !signal.path.empty()) signal.header = signal.path + " / " + signal.header;
 
-    const auto& field = csvField;
-    const auto width = result.stateIds.size();
-    std::vector<std::optional<std::size_t>> positions;
-    bool anyFound = false;
+    header_ = csvField("time (s)");
     for (const auto& signal : signals) {
+        header_ += "," + csvField(signal.header);
         std::optional<std::size_t> position;
         if (signal.hasId) {
-            for (std::size_t index = 0; index < width; ++index) if (result.stateIds[index] == signal.stateId) { position = index; break; }
+            for (std::size_t index = 0; index < stateIds.size(); ++index) if (stateIds[index] == signal.stateId) { position = index; break; }
         }
-        anyFound = anyFound || position.has_value();
-        positions.push_back(position);
+        anyFound_ = anyFound_ || position.has_value();
+        positions_.push_back(position);
     }
-    std::string csv = field("time (s)");
-    for (const auto& signal : signals) csv += "," + field(signal.header);
-    if (anyFound) {
-        for (std::size_t sample = 0; sample < result.times.size(); ++sample) {
-            const double time = result.times[sample];
-            // resultSignalSeries's window, from 0 to Infinity.
-            if (time < 0 || time > std::numeric_limits<double>::infinity()) continue;
-            csv += '\n';
-            csv += field(jsonText::numberText(time));
-            for (const auto& position : positions) {
-                csv += ',';
-                if (position) csv += field(jsonText::numberText(result.values[sample * width + *position]));
-            }
-        }
+}
+
+void ResultCsvWriter::appendRow(std::string& csv, double time, const double* values) const {
+    // resultSignalSeries's window: from 0 to the end of what the result holds (the app's availableResultTime, else Infinity).
+    if (!anyFound_ || time < 0 || time > endTime_) return;
+    csv += '\n';
+    csv += csvField(jsonText::numberText(time));
+    for (const auto& position : positions_) {
+        csv += ',';
+        if (position) csv += csvField(jsonText::numberText(values[*position]));
     }
+}
+
+std::string resultCsv(const Value& document, const ResultColumns& result) {
+    const ResultCsvWriter writer(document, result.stateIds);
+    std::string csv = writer.header();
+    const auto width = result.stateIds.size();
+    for (std::size_t sample = 0; sample < result.times.size(); ++sample) writer.appendRow(csv, result.times[sample], result.values.data() + sample * width);
     return csv;
 }
 

@@ -1292,6 +1292,34 @@ void completeProviders(ptree& providers, const RunFolders& folders, const Needs&
 
 std::string chosenCppCompiler(const RunFolders& folders) { return chooseCompiler(portableSettings(), folders.toolchains, folders.cache); }
 
+// The app's resolveCppCompiler with its source `settings` or `konjugate` (src/konjugateCompiler.mjs chooseCppCompiler): the path set in
+// Settings › Providers, else Konjugate's own when it is the choice (or, automatically, when it is there) and could be made ready; a compiler
+// named by KONJUGATE_CXX, automatically, as the engine's builds always took it. Empty for this computer's own, found as it is found.
+std::string settingsCppCompiler(const RunFolders& folders) {
+    const auto settings = portableSettings();
+    const auto* cpp = settings.member("cpp");
+    const auto choice = cpp && cpp->isObject() ? jsonText::stringOf(cpp->member("choice")) : std::string();
+    const auto* compilerPath = cpp && cpp->isObject() ? cpp->member("compilerPath") : nullptr;
+    const auto path = compilerPath && compilerPath->isString() ? compilerPath->text : std::string();
+    if (!path.empty() && (choice == "other" || choice.empty())) return path;
+    if (choice == "computer") return {};
+    if (choice != "konjugate" && !environmentText("KONJUGATE_CXX").empty()) return environmentText("KONJUGATE_CXX");
+    const auto found = findToolchain("zig", folders.toolchains, false);
+#ifdef __APPLE__
+    const bool usable = found && found->darwinHeaders;
+#else
+    const bool usable = found.has_value();
+#endif
+    if (!usable) return {};
+    try {
+        return readyZig(folders.toolchains).value_or("");
+    } catch (const ToolchainError& error) {
+        report("zig", "failed", 0, 0, error.code);
+        std::cerr << "Konjugate's compiler could not be prepared: " << error.what() << std::endl;
+        return {};
+    }
+}
+
 void installCommand(int argc, char** argv) {
     const std::string usage = invokedName() + " toolchains install [--python] [--zig] [--toolchains <dir>]";
     std::set<std::string> names;

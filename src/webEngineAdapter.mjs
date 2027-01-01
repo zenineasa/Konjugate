@@ -36,7 +36,7 @@
 // protobufjs-free path) should not fail to load over a problem that is not theirs. Confirmed by
 // testing this exact failure mode in a real Chromium renderer: a static top-level import here
 // broke the whole module, including run()/capabilities(), even when validate() was never called.
-import { decodeResultColumns, decodeResultFile } from './engineProtocol.mjs';
+import { decodeResultColumns, decodeResultFile, encodeResultSamplesFile } from './engineProtocol.mjs';
 import { fitArguments } from './fitArguments.mjs';
 import { encodeProjectContent } from './browserProjectCodec.mjs';
 // An in port's test signal is applied for the engine, as on the desktop (docs/proposals/rootPorts.md, stage 6).
@@ -207,6 +207,24 @@ export async function validateWithWebEngine(engineModuleUrl, content) {
         acceptedExitCodes: [0, 2]
     });
     return { available: true, report };
+}
+
+// A run's result as CSV, as the desktop's Export CSV writes it: the engine's resultCsv (docs/engineCli.md) over the result held here
+// (`result`, columns or samples, given to the engine as a result of version 2) for the project it is a run of, the samples up to `endTime`.
+export async function resultCsvWithWebEngine(engineModuleUrl, result, content, endTime = Infinity) {
+    return runOneShot(engineModuleUrl, {
+        setup: async (Module, directory) => {
+            const resultPath = `${directory}/result.bin`;
+            const projectPath = `${directory}/input.kjt`;
+            const outputPath = `${directory}/results.csv`;
+            Module.FS.writeFile(resultPath, encodeResultSamplesFile(result));
+            Module.FS.writeFile(projectPath, await encodeProjectContent(content));
+            return { resultPath, projectPath, outputPath };
+        },
+        argv: ({ resultPath, projectPath, outputPath }) => ['resultCsv', resultPath, '--project', projectPath, '--output', outputPath,
+            ...(Number.isFinite(endTime) ? ['--end-time', String(endTime)] : [])],
+        readOutput: async (Module, { outputPath }) => Module.FS.readFile(outputPath)
+    });
 }
 
 export async function checkSubstepConvergenceWithWebEngine() {

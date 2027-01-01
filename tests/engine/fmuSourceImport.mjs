@@ -35,7 +35,7 @@ import { buildInstalledFmu, buildsKept, currentBuildFor, fmuWithThisComputersBin
 import { inspectFmuArchive, installedFmuArchive, installFmuArchive, uninstallFmu } from '../../src/fmuPackage.mjs';
 import { describeInstalledFmuPorts } from '../../src/fmuDescription.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
-import { findCCompiler } from '../../src/fmuSourceBuild.mjs';
+import { findCCompiler } from './fixtures/fmuSourceBuildReference.mjs';
 import { encodeProjectFile } from '../../src/projectFile.mjs';
 import { referenceCases, referenceFmuArchive, referenceHostDocument } from './fixtures/referenceFmuFidelity.mjs';
 
@@ -124,13 +124,23 @@ try {
     const askedAgain = [];
     const second = await build(cached, { confirm: async () => { askedAgain.push(true); return true; } });
     assert.deepEqual([second.status, second.record.key, askedAgain.length], ['cached', first.record.key, 0], 'A second build builds nothing and asks nothing.');
-    const changed = await build(cached, { compiler: { ...compiler, banner: `${compiler.banner} (updated)` }, confirm: async () => { askedAgain.push(true); return true; } });
+    // Another compiler (the engine asks the compiler its version itself): the same one, updated, says another banner, here a script
+    // that says it and runs the compiler; on Windows, where a script is no program, the compiler named by another spelling of its path.
+    let updated;
+    if (process.platform === 'win32') {
+        updated = { ...compiler, compiler: compiler.compiler.toUpperCase() };
+    } else {
+        updated = { ...compiler, compiler: join(packages, 'updatedCompiler') };
+        await writeFile(updated.compiler, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo '${compiler.banner} (updated)'; exit 0; fi\nexec '${compiler.compiler}' "$@"\n`);
+        await chmod(updated.compiler, 0o755);
+    }
+    const changed = await build(cached, { compiler: updated, confirm: async () => { askedAgain.push(true); return true; } });
     assert.equal(changed.status, 'built', 'Another compiler builds again.');
     assert.notEqual(changed.record.key, first.record.key);
     assert.equal(askedAgain.length, 0, 'An archive once confirmed is built again without asking.');
     await writeFile(changed.libraryPath, 'not a library');
     assert.equal(await currentBuildFor(packages, changed.record.archiveSha256), null, 'A corrupted library is not run.');
-    assert.equal((await build(cached, { compiler: { ...compiler, banner: `${compiler.banner} (updated)` } })).status, 'built', 'A corrupted library is built again.');
+    assert.equal((await build(cached, { compiler: updated })).status, 'built', 'A corrupted library is built again.');
     await removeBuilds(packages, first.record.archiveSha256);
     const together = await Promise.all([build(cached), build(cached)]);
     assert.deepEqual(together.map((outcome) => outcome.status).sort(), ['built', 'cached'], 'Two builds of one FMU at once build once.');
@@ -140,7 +150,8 @@ try {
     const feedthrough = await install(edited(await referenceFmuArchive('3.0', 'Feedthrough')));
     assert.equal((await build(feedthrough, { confirm: async () => false })).status, 'declined');
     await assert.rejects(runCase(feedthrough, referenceCases.cases.find((item) => item.name === 'Feedthrough')), /needs to be built from its sources on this computer/);
-    assert.match((await build(feedthrough, { compiler: { message: 'Building this FMU needs a C compiler.' } })).message, /needs a C compiler/);
+    // A compiler that does not run: what to install on this computer.
+    assert.match((await build(feedthrough, { compiler: { compiler: join(packages, 'noSuchCompiler') } })).message, /^Building this FMU needs (a C compiler|Apple's command line tools)\./);
     const brokenSource = await install(edited(dahlquist, (files) => { files['sources/model.c'] = strToU8('this is not C;\n'); }));
     const broken = await build(brokenSource);
     assert.equal(broken.status, 'failed');
@@ -155,7 +166,7 @@ try {
     assert.match(await refusal(describe('', '<SourceFile name="../../escape.c"/>')), /not a path inside its sources/);
     if (process.platform !== 'win32') {
         const hanging = join(packages, 'hangingCompiler');
-        await writeFile(hanging, '#!/bin/sh\nsleep 60\n');
+        await writeFile(hanging, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "a compiler that hangs"; exit 0; fi\nsleep 60\n');
         await chmod(hanging, 0o755);
         const slow = await build(await install(edited(dahlquist, (files) => { files['sources/note.txt'] = strToU8('another archive'); })), { compiler: { compiler: hanging, flavor: 'clang', banner: 'a compiler that hangs' }, timeoutSeconds: 1 });
         assert.equal(slow.status, 'failed');

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Deliberately Buffer-free (Uint8Array/DataView/TextDecoder only), unlike a first pass at this
 // file that leaned on Node's Buffer global throughout. That worked for years because every real
@@ -951,6 +951,66 @@ export function resultColumnSample(columns, index) {
 // Every sample of a result held as columns, in decodeResultFile's shape.
 export function resultColumnSamples(columns) {
     return Array.from({ length: columns.times.length }, (_, index) => resultColumnSample(columns, index));
+}
+
+// A result held in memory (decodeResultColumns' columns, or decodeResultFile's samples) as the engine reads a result of version 2
+// (docs/resultFileFormat.md): its state table and its samples, nothing else (no metadata, checkpoints or parts). The web edition gives it to
+// the engine's resultCsv, which writes Export CSV there as it does on the desktop.
+export function encodeResultSamplesFile(result) {
+    const columns = isResultColumns(result);
+    const stateIds = columns ? [...result.stateIds].map(Number) : [...new Set((result.samples ?? []).flatMap((sample) => sample.states.map((state) => Number(state.stateId))))];
+    const width = stateIds.length;
+    const count = columns ? result.times.length : (result.samples?.length ?? 0);
+    const place = new Map(stateIds.map((stateId, index) => [stateId, index]));
+    const timeOf = (index) => (columns ? result.times[index] : Number(result.samples[index].time));
+    const valuesOf = (index, into, at) => {
+        if (columns) {
+            into.set(result.values.subarray(index * width, (index + 1) * width), at);
+            return;
+        }
+        into.fill(Number.NaN, at, at + width);
+        for (const state of result.samples[index].states) into[at + place.get(Number(state.stateId))] = Number(state.value);
+    };
+    const packedDoubles = (number, numbers) => encodedMessageField(number, new Uint8Array(numbers.buffer, numbers.byteOffset, numbers.byteLength));
+    const header = concatBytes([
+        encodedField(1, 0, encodeVarint(2)),
+        encodedMessageField(3, concatBytes(stateIds.map((stateId) => encodedMessageField(1, encodedField(1, 0, encodeVarint(stateId))))))
+    ]);
+    const parts = [new TextEncoder().encode('KJR\x02'), new Uint8Array(4), header];
+    writeUInt32BE(parts[1], 0, header.length);
+    let position = 8 + header.length;
+    const entries = [];
+    // At most 4,096 samples to a batch, as the engine writes them, and fewer for a wide model, so a batch stays within 64 MB.
+    const perBatch = Math.max(1, Math.min(4096, Math.floor((1 << 23) / Math.max(1, width))));
+    for (let first = 0; first < count; first += perBatch) {
+        const many = Math.min(perBatch, count - first);
+        const times = new Float64Array(many);
+        const values = new Float64Array(many * width);
+        for (let index = 0; index < many; index += 1) {
+            times[index] = timeOf(first + index);
+            valuesOf(first + index, values, index * width);
+        }
+        const batch = concatBytes([packedDoubles(1, times), encodedField(2, 0, encodeVarint(width)), ...(values.length ? [packedDoubles(3, values)] : [])]);
+        const length = new Uint8Array(4);
+        writeUInt32BE(length, 0, batch.length);
+        parts.push(length, batch);
+        entries.push(concatBytes([encodedDoubleFieldAny(1, times[0]), encodedDoubleFieldAny(2, times[many - 1]), encodedField(3, 0, encodeVarint(position)),
+            encodedField(4, 0, encodeVarint(batch.length)), encodedField(5, 0, encodeVarint(many))]));
+        position += 4 + batch.length;
+    }
+    const index = concatBytes([encodedField(1, 0, encodeVarint(2)), encodedField(2, 0, encodeVarint(count)), ...entries.map((entry) => encodedMessageField(3, entry))]);
+    const ending = new Uint8Array(8);
+    writeUInt32BE(ending, 0, index.length);
+    ending.set(new TextEncoder().encode('KJIX'), 4);
+    parts.push(index, ending);
+    return concatBytes(parts);
+}
+
+// A double field whatever its value (a time may be any number the run wrote).
+function encodedDoubleFieldAny(number, value) {
+    const payload = new Uint8Array(8);
+    writeDoubleLE(payload, 0, value);
+    return encodedField(number, 1, payload);
 }
 
 // The one checkpoint nearest a time (the earlier of two as near), decoded from the result's bytes without decoding the others, as

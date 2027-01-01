@@ -44,7 +44,7 @@ import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
 import { unzipSync, zipSync } from 'fflate';
 import { exporterRecipe } from '../../src/fmuRecipes.mjs';
 import { buildInstalledFmu } from '../../src/fmuBuilds.mjs';
-import { findCCompiler } from '../../src/fmuSourceBuild.mjs';
+import { findCCompiler } from './fixtures/fmuSourceBuildReference.mjs';
 import { engineOptionsFor, installReferenceFmu, referenceFmuArchive } from './fixtures/referenceFmuFidelity.mjs';
 import { installLagFmu } from './fixtures/modelExchange/lagFixture.mjs';
 

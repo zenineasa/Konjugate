@@ -34,7 +34,7 @@ import { resolveInstalledFmus } from './fixtures/fmiResolverReference.mjs';
 import { stampProjectContent } from '../../src/ownership.mjs';
 import { withArrayLiveLinked } from '../../src/relationshipArrays.mjs';
 import { decodeValidationReport } from '../../src/reportProtocol.mjs';
-import { projectDocumentSignals, resultSignalsToCsv } from '../../src/resultExport.mjs';
+import { projectDocumentSignals, resultSignalsToCsv } from './fixtures/resultExportReference.mjs';
 import { executionProjectDocument } from '../../src/subsystems.mjs';
 
 const executable = process.argv[2];

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The reader a window's result is played from and forked by (src/indexedResultReader.mjs): its checkpoints, read from the file one at a
 // time, are what reading the whole file gives.
@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decodeResultFile } from '../src/engineProtocol.mjs';
 import { openIndexedResult } from '../src/indexedResultReader.mjs';
-import { seriesToCsv } from '../src/resultExport.mjs';
+import { seriesToCsv } from './engine/fixtures/resultExportReference.mjs';
 import { rendererResultProjection } from '../src/resultSession.mjs';
 import { plotPointsForWidth, samplesToAStretch } from '../src/signalEnvelope.mjs';
 import { resultFile } from './fixtures/engineMessages.mjs';

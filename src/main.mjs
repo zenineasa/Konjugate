@@ -19,7 +19,7 @@ import { decodeObjectiveRunResult, encodeObjectiveRunRequest, frame, objectiveEr
 import { fitPartSamples, samplePart } from './fittedPartsRunner.mjs';
 import { availableMemory } from './processTreeMemory.mjs';
 import { resolveInstalledPlugins } from './pluginResolver.mjs';
-import { checkObjectiveWithEngine, describeNodeProgramWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
+import { checkObjectiveWithEngine, describeNodeProgramWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, exportResultCsvWithEngine, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
 import { everyPlatformPlan, generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
 import { unlessAborted } from './unlessAborted.mjs';
 import { agentConnection } from './mcpServer/connection.mjs';
@@ -97,7 +97,6 @@ import { importSspSystem } from './sspImport.mjs';
 import { buildSspExport, checkSspExport } from './sspExportBuild.mjs';
 import { packageFmuAttachments, readIncludedProject } from './sspIncludedProject.mjs';
 import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from './fmuBuilds.mjs';
-import { findCCompiler } from './fmuSourceBuild.mjs';
 import { createPackedToolchain, toolchainResourcesDirectory } from './appToolchains.mjs';
 import { snapLayout } from './snapEnvironment.mjs';
 import { appFolders } from './cliLauncher.mjs';
@@ -2982,24 +2981,24 @@ async function confirmFmuBuild(window, summary) {
 
 async function buildFmuHere(event, { guid, version, force = false, prefer = false, fmuInterface = null }) {
     const window = getWindowFromEvent(event);
-    const engineOptions = { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged };
-    const engine = await resolveEnginePath(engineOptions);
+    const engine = await resolveEnginePath({ applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged });
     if (!engine) return { status: 'refused', message: t('main.fmu.noEngine') };
-    const chosen = await resolveCppCompiler();
-    const compiler = await findCCompiler({ cxxOverride: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null });
+    const { library, toolchains, cache, settings } = appFolders(app.getPath('userData'));
     const controller = new AbortController();
     fmuBuildControllers.get(event.sender.id)?.abort();
     fmuBuildControllers.set(event.sender.id, controller);
     try {
+        // Built by the engine (`konjugate buildFmu`, engine/src/fmuResolution.cpp) with the compiler Settings › Providers choose.
         return await buildInstalledFmu({
-            fmuDirectory: join(app.getPath('userData'), 'packages'), guid, version, engine, sdkPath: cppProviderSdkPath(engineOptions), compiler, force, prefer,
+            fmuDirectory: library, guid, version, engine, force, prefer, folders: { toolchains, cache }, environment: { KONJUGATE_PROVIDER_SETTINGS: settings },
             fmuInterface: fmuInterface === 'modelExchange' || fmuInterface === 'coSimulation' ? fmuInterface : null,
             confirm: (summary) => confirmFmuBuild(window, summary),
             onProgress: (progress) => { if (!event.sender.isDestroyed()) event.sender.send('fmuBuildProgress', { guid, version, ...progress }); },
+            onToolchainProgress: (progress) => broadcastToolchainProgress(progress),
             signal: controller.signal
         });
     } catch (error) {
-        return { status: 'failed', message: error.message };
+        return { status: 'failed', message: localizedMessage(error) };
     } finally {
         if (fmuBuildControllers.get(event.sender.id) === controller) fmuBuildControllers.delete(event.sender.id);
     }
@@ -4180,7 +4179,13 @@ ipcMain.handle('componentEditInWindow', async (_event, { path }) => {
     return true;
 });
 
-ipcMain.handle('projectExportResultsCsv', async (event, { suggestedFilename, csv }) => {
+// A run's result as CSV (Export CSV): written by the engine from the result's file (its resultCsv, docs/engineCli.md), headed by the
+// project's nodes and states, as `konjugate run --output-csv` writes it.
+ipcMain.handle('projectExportResultsCsv', async (event, { suggestedFilename, jobId, content: given, endTime }) => {
+    if (!senderIsProjectWindow(event)) return null;
+    const content = engineContentOf(given, event);
+    const stored = completedEngineResults.get(jobId);
+    if (!stored?.path) throw new Error('That result is no longer open.'); // i18n-ignore: the window says csvFailed
     const targetWindow = getWindowFromEvent(event);
     const result = await dialog.showSaveDialog(targetWindow, {
         title: t('dialog.exportResultsCsv'),
@@ -4190,7 +4195,7 @@ ipcMain.handle('projectExportResultsCsv', async (event, { suggestedFilename, csv
     if (result.canceled) return null;
     let path = result.filePath;
     if (!path.toLowerCase().endsWith('.csv')) path += '.csv';
-    await writeFile(path, csv, 'utf8');
+    await exportResultCsvWithEngine({ resultPath: stored.path, content, endTime, outputPath: path }, { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged });
     return { path, fileName: basename(path) };
 });
 

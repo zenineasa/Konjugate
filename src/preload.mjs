@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 
@@ -182,7 +182,8 @@ contextBridge.exposeInMainWorld('projectFiles', {
     readTransferPart: (token, index) => ipcRenderer.invoke('projectTransferPart', { token, index }),
     beginTransfer: (core, count) => ipcRenderer.invoke('projectTransferBegin', { core, count }),
     putTransferPart: (token, index, part) => ipcRenderer.invoke('projectTransferPut', { token, index, part }),
-    exportResultsCsv: (suggestedFilename, csv) => ipcRenderer.invoke('projectExportResultsCsv', { suggestedFilename, csv }),
+    // A run's result as CSV, written by the engine where the person chooses: { jobId, content (the project, as a run is given it), endTime }.
+    exportResultsCsv: (suggestedFilename, { jobId, content, endTime }) => ipcRenderer.invoke('projectExportResultsCsv', { suggestedFilename, jobId, content, endTime }),
     exportGeneratedProgram: (suggestedFilename, source, kind) => ipcRenderer.invoke('projectExportGeneratedProgram', { suggestedFilename, source, kind }),
     exportFmu: (suggestedFilename, document, modelName, fmiVersion, stopTime = null, fmuInterface = null, includeSources = false, everyPlatform = false, modelExchange = false) => ipcRenderer.invoke('projectExportFmu', { suggestedFilename, document, modelName, fmiVersion, stopTime, fmuInterface, includeSources, everyPlatform, modelExchange }),
     // Every platform (docs/proposals/oneCompilerEveryPlatform.md, Part C2): what this installation would build and leave out, the

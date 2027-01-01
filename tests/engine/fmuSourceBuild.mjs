@@ -1,8 +1,8 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The engine's buildFmuSources (docs/proposals/sourceFmuImport.md, stage 2): every Co-Simulation FMU of the FMI Reference FMUs (FMI 2.0
 // and 3.0, the release the import fidelity checks use) is built from its own sources with this computer's C compiler, as the plan of
-// src/fmuSourceBuild.mjs says, into a library for this computer's processor; --print-steps gives the argument lists; a compile error
+// the app's former plan (fixtures/fmuSourceBuildReference.mjs) says, into a library for this computer's processor; --print-steps gives the argument lists; a compile error
 // names the file; a compiler that hangs is stopped at the time limit; and an argument is never read by a shell.
 //
 //   node tests/engine/fmuSourceBuild.mjs [path/to/konjugateEngine]
@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { runEngine } from '../../src/engineAdapter.mjs';
 import { binaryArchitectures, fmiArchitecture } from '../../src/fmiBinary.mjs';
 import { inspectFmuArchive } from '../../src/fmuPackage.mjs';
-import { findCCompiler, fmiStandardHeadersDirectory, fmuSourceBuildPlan, runProgram } from '../../src/fmuSourceBuild.mjs';
+import { findCCompiler, fmiStandardHeadersDirectory, fmuSourceBuildPlan, runProgram } from './fixtures/fmuSourceBuildReference.mjs';
 import { referenceCases, referenceFmuArchive } from './fixtures/referenceFmuFidelity.mjs';
 
 const root = join(import.meta.dirname, '..', '..');

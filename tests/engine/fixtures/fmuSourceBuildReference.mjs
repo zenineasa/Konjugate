@@ -1,4 +1,8 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
+
+// The app's plan and compiler finding for FMU builds as they were (src/fmuSourceBuild.mjs) before the engine built FMUs for the Build button
+// (`konjugate buildFmu`, engine/src/fmuResolution.cpp): kept here, unchanged but for its imports, as the reference the engine's builds are held
+// to (fmuBuildsReference.mjs, tests/engine/fmuBuildCommand.mjs), and for the checks that write a plan for the engine's buildFmuSources.
 
 // Building an FMU from its sources, the plan and the compiler (docs/proposals/sourceFmuImport.md, stage 2). From what the FMU says
 // (fmuBuildInformation, src/fmuBuildInformation.mjs) this makes the plan the engine's buildFmuSources command reads: each source file
@@ -11,8 +15,8 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { recipeCompiles } from './fmuRecipes.mjs';
-import { formatList, t } from './i18n.mjs';
+import { recipeCompiles } from '../../../src/fmuRecipes.mjs';
+import { formatList, t } from '../../../src/i18n.mjs';
 
 // A path's last part, whichever separator it uses (a Windows path read on any computer, as Settings may hold one).
 const fileName = (path) => String(path).split(/[\\/]/).pop();

@@ -32,7 +32,7 @@ import { installFmuArchive } from '../../../src/fmuPackage.mjs';
 import { describeInstalledFmuPorts } from '../../../src/fmuDescription.mjs';
 import { runWithEngine } from '../../../src/engineAdapter.mjs';
 import { buildInstalledFmu } from '../../../src/fmuBuilds.mjs';
-import { findCCompiler } from '../../../src/fmuSourceBuild.mjs';
+import { findCCompiler } from './fmuSourceBuildReference.mjs';
 import { downloadVerified } from './downloadVerified.mjs';
 
 // This folder's referenceFmus/, from the checkout: next to this file, or, where this file is bundled into the packaged app's main.mjs

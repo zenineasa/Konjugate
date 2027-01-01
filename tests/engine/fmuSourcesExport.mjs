@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // An FMU exported with its C++ sources (docs/proposals/oneCompilerEveryPlatform.md, Part C1, recommendation 14), in FMI 2.0 and 3.0:
 // sources/ holds the generated model, the glue, the one Konjugate header they include, a build description and a README, and an FMI 2.0
@@ -19,7 +19,7 @@ import { strFromU8, unzipSync, zipSync } from 'fflate';
 import { generateFmuPackage } from '../../src/fmiExport.mjs';
 import { buildInstalledFmu } from '../../src/fmuBuilds.mjs';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { findCCompiler } from '../../src/fmuSourceBuild.mjs';
+import { findCCompiler } from './fixtures/fmuSourceBuildReference.mjs';
 import { document as fixtureDocument, fmpyPlatforms, globalTimeStep } from './fixtures/fmuFidelityFixture.mjs';
 import { pid, pidCpp } from './fixtures/programModels.mjs';
 

@@ -58,4 +58,10 @@ std::string fmuRefusalCode(const std::string& code);
 // (ports, About this FMU, how it runs here), as JSON on stdout or in the report. Exits.
 [[noreturn]] void describeFmuCommand(int argc, char** argv);
 
+// `buildFmu <installed FMU folder> [--interface coSimulation|modelExchange] [--compiler <C compiler>] [--rebuild] [--prefer] [--confirmed]
+// [--progress] [--report <file.json>] [--library <dir>] [--toolchains <dir>] [--cache <dir>]`: the FMU built from its sources for this
+// computer, as the app's Build button builds it (docs/engineCli.md), into the library's fmuBuilds beside it when it is installed there, else
+// the cache's; `{ status, ... }` as JSON on stdout or in the report. Exits.
+[[noreturn]] void buildFmuCommand(int argc, char** argv);
+
 }

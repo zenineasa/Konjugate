@@ -11,7 +11,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describeInstalledFmuPorts } from '../../../../src/fmuDescription.mjs';
 import { buildInstalledFmu } from '../../../../src/fmuBuilds.mjs';
 import { installFmuArchive } from '../../../../src/fmuPackage.mjs';
-import { findCCompiler } from '../../../../src/fmuSourceBuild.mjs';
+import { findCCompiler } from '../fmuSourceBuildReference.mjs';
 import { referenceFmuArchive } from '../referenceFmuFidelity.mjs';
 
 const root = join(import.meta.dirname, '..', '..', '..', '..');

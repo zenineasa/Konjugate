@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // An FMU's C++ sources (docs/proposals/oneCompilerEveryPlatform.md, Part C1, recommendation 14): what an export with "Include its C++
 // sources" writes under sources/, the FMI 2.0 description listing them, the README, the merge keeping them, and Konjugate's own importer
@@ -11,7 +11,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { buildDescriptionXml, describeFmu, fmuSourceEntries, mergeFmuPackages, sourcesReadme } from '../src/fmiExport.mjs';
 import { exporterRecipe } from '../src/fmuRecipes.mjs';
 import { recogniseExporter } from '../src/fmuBuildInformation.mjs';
-import { cxxDriverFor, fmuSourceBuildPlan } from '../src/fmuSourceBuild.mjs';
+import { cxxDriverFor, fmuSourceBuildPlan } from './engine/fixtures/fmuSourceBuildReference.mjs';
 import { executionProjectDocument } from '../src/subsystems.mjs';
 import { document as fixtureDocument } from './engine/fixtures/fmuFidelityFixture.mjs';
 

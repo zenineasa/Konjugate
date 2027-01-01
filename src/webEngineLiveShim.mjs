@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Presents webEngineWorker.mjs's one-shot batch run (default web build) or
 // webEngineLiveRunWorker.mjs's real live/streaming run (web-threads build) through the SAME
@@ -216,6 +216,11 @@ export async function scheduleWebEngineLiveParameterValue(jobId, parameterId, sc
     if (!job.liveParameterIds.has(parameterId)) throw new Error('That parameter is not available for live control.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     sendLiveCommand(job, { ...parameterScheduleCommand(parameterId, schedule), ...heldUntil(applyAt) });
     return { parameterId, ...schedule };
+}
+
+// The whole result a job holds (columns or samples), or null: what Export CSV gives the engine.
+export function webEngineResult(jobId) {
+    return jobs.get(jobId) ?? null;
 }
 
 export async function readWebEngineResultSeries(jobId, signalIds, options) {

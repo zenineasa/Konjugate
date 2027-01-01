@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Konjugate inside its strict snap (docs/proposals/oneCompilerEveryPlatform.md, Part E, recommendation 26), checked where snapd's AppArmor
 // profile applies: run inside the snap's confinement by the release's strictSnap job (.github/workflows/release.yml), with the snap's own
@@ -36,7 +36,7 @@ import { executionProjectDocument } from '../../src/subsystems.mjs';
 import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
 import { buildInstalledFmu } from '../../src/fmuBuilds.mjs';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { findCCompiler } from '../../src/fmuSourceBuild.mjs';
+import { findCCompiler } from '../engine/fixtures/fmuSourceBuildReference.mjs';
 import { createKonjugatePython, shippedPython } from '../../src/pythonToolchain.mjs';
 import { document as conductionDocument, example, pid, pidCpp } from '../engine/fixtures/programModels.mjs';
 import { document as fixtureDocument, orderedStateNames } from '../engine/fixtures/fmuFidelityFixture.mjs';

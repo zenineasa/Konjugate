@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The release's crossBuiltFmus check, on one runner (docs/proposals/oneCompilerEveryPlatform.md, "The release check", recommendation 16):
 // each Every platform FMU scripts/crossBuildFmus.mjs built on another computer is simulated with FMPy on this one, its binary for this
@@ -19,7 +19,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { generateFmuPackage } from '../../src/fmiExport.mjs';
 import { buildInstalledFmu } from '../../src/fmuBuilds.mjs';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { findCCompiler } from '../../src/fmuSourceBuild.mjs';
+import { findCCompiler } from './fixtures/fmuSourceBuildReference.mjs';
 import { platformKey } from '../../src/toolchainPins.mjs';
 import { crossBuiltCases } from '../../scripts/crossBuildFmus.mjs';
 import { engineOptions, engineReference } from '../../scripts/fmiExamples.mjs';

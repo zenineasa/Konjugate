@@ -49,7 +49,7 @@ import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
 import { buildSspExport } from '../../src/sspExportBuild.mjs';
 import { parseSsd } from '../../src/sspModel.mjs';
 import { buildInstalledFmu } from '../../src/fmuBuilds.mjs';
-import { findCCompiler } from '../../src/fmuSourceBuild.mjs';
+import { findCCompiler } from './fixtures/fmuSourceBuildReference.mjs';
 import { exportDocument, fmiExamples } from '../../scripts/fmiExamples.mjs';
 import { document as programDocument, example } from './fixtures/programModels.mjs';
 import { addScheduledNode } from './fixtures/scheduledNodeFixture.mjs';

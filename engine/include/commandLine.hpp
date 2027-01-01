@@ -16,6 +16,8 @@
 
 #include "jsonText.hpp"
 #include "projectContainer.hpp"
+#include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,10 +37,31 @@ struct ResultColumns {
 };
 ResultColumns readResultColumns(const std::string& bytes);
 
-// The CSV of a run (src/resultExport.mjs, resultSignalsToCsv with projectDocumentSignals): a `time (s)` column, then one column per state
+// The CSV of a run (the app's Export CSV and `run --output-csv`; the former JS writer is tests/engine/fixtures/resultExportReference.mjs): a `time (s)` column, then one column per state
 // of every node that is not deleted, in the document's order, headed `Node — State (unit)` (with the subsystem's path before it when two
 // headers would be the same), one row per sample, each number as String(number) writes it.
 std::string resultCsv(const jsonText::Value& document, const ResultColumns& result);
+
+// That CSV written a sample at a time, for a result too large to hold as columns: the header line for the document's states, then each
+// sample's row (`values` in the order of `stateIds`, the result's state table), those from 0 to `endTime` only.
+class ResultCsvWriter {
+public:
+    ResultCsvWriter(const jsonText::Value& document, const std::vector<double>& stateIds, double endTime = std::numeric_limits<double>::infinity());
+    const std::string& header() const { return header_; }
+    // A line end and the sample's row appended to `csv`; nothing when the sample is outside the window or no column is in the result.
+    void appendRow(std::string& csv, double time, const double* values) const;
+
+private:
+    std::string header_;
+    std::vector<std::optional<std::size_t>> positions_;
+    bool anyFound_ = false;
+    double endTime_;
+};
+
+// `resultCsv <result> --project <project.kjt | model.json> --output <file.csv> [--end-time <seconds>]`: the CSV of a result the engine wrote
+// (version 2, as a project keeps it, or 3, as it grew), for the project it is a run of, as `run --output-csv` writes it: what the app's
+// Export CSV writes (docs/engineCli.md). Exits.
+[[noreturn]] void resultCsvCommand(int argc, char** argv);
 
 // A project's saved JSON after one more save by something that did not edit it (src/ownership.mjs, stampProjectContent): the same content
 // with the ownership block's save times and Konjugate version brought up to date, written as JSON.stringify(document, null, 4) and a line

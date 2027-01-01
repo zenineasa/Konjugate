@@ -262,6 +262,23 @@ export async function describeNodeProgramWithEngine({ kind, sourcePath, settings
 // docs/proposals/engineCommandLine.md).
 const documentOf = (content) => (typeof content === 'string' ? JSON.parse(content) : content);
 
+// A run's result as CSV, as the app's Export CSV writes it: the engine's resultCsv (docs/engineCli.md) over the result's file (`resultPath`,
+// as the run wrote it) for the project it is a run of (`content`, as a run is given it), the samples up to `endTime`, written to `outputPath`.
+export async function exportResultCsvWithEngine({ resultPath, content, endTime = Infinity, outputPath }, options) {
+    const executable = await resolveEnginePath(options);
+    if (!executable) throw new Error('The engine is not available.'); // i18n-ignore: the window says csvFailed
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateCsv-'));
+    try {
+        const projectPath = join(directory, 'input.kjt');
+        await writeFile(projectPath, await encodeEngineInput(content));
+        const args = ['resultCsv', resultPath, '--project', projectPath, '--output', outputPath, ...(Number.isFinite(endTime) ? ['--end-time', String(endTime)] : [])];
+        const { code, diagnostics } = await runEngine(executable, args);
+        if (code !== 0) throw diagnostics.trim() ? new Error(diagnostics.trim()) : new LocalizedError('engine.process.exited', { code: String(code) });
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+}
+
 export async function validateWithEngine(content, options) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };

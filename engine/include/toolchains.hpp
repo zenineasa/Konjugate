@@ -55,6 +55,10 @@ void completeProviders(boost::property_tree::ptree& providers, const RunFolders&
 // build from its sources takes its C driver from (--build-fmus). Empty when there is none.
 std::string chosenCppCompiler(const RunFolders& folders);
 
+// The C++ compiler set in Settings › Providers, or Konjugate's own when it is the one chosen, as the app passes it to an FMU's build from
+// its sources (the C driver beside it builds it); empty when the build looks for this computer's own C compiler.
+std::string settingsCppCompiler(const RunFolders& folders);
+
 // `konjugate toolchains install [--python] [--zig] [--toolchains <dir>]`: the release's archives for this computer, downloaded, checked
 // against its signed manifest and unpacked into the toolchains folder. Never returns.
 [[noreturn]] void installCommand(int argc, char** argv);

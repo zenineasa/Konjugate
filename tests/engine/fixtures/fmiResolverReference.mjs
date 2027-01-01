@@ -35,7 +35,7 @@ import { chooseInstalledFmuBinary, describeChosenBinary } from '../../../src/fmi
 import { fittedInUse } from '../../../src/fittedParts.mjs';
 import { bindingTransformsRequirement, fmuAttachmentsRequirement, fmuStartValuesRequirement } from '../../../src/nodeProgram.mjs';
 import { installedFmuArchive } from '../../../src/fmuPackage.mjs';
-import { currentBuildFor, installedBuildInformation } from '../../../src/fmuBuilds.mjs';
+import { currentBuildFor, installedBuildInformation } from './fmuBuildsReference.mjs';
 import { LocalizedError, t } from '../../../src/i18n.mjs';
 
 // Said in the person's language wherever it is shown (src/i18n.mjs LocalizedError), with a code naming the kind of problem.

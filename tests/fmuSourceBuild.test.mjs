@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The plan and the compiler for building an FMU from its sources (docs/proposals/sourceFmuImport.md, stage 2). The engine's own build
 // of the Reference FMUs is tests/engine/fmuSourceBuild.mjs.
@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fmuBuildInformation } from '../src/fmuBuildInformation.mjs';
 import { parseModelDescription } from '../src/fmiModelDescription.mjs';
-import { cDriverFor, compilerOptionsOf, findCCompiler, fmuSourceBuildPlan, languageOf, missingCompilerMessage, missingFlavorMessage, runProgram } from '../src/fmuSourceBuild.mjs';
+import { cDriverFor, compilerOptionsOf, findCCompiler, fmuSourceBuildPlan, languageOf, missingCompilerMessage, missingFlavorMessage, runProgram } from './engine/fixtures/fmuSourceBuildReference.mjs';
 
 const here = join(import.meta.dirname, 'fixtures', 'fmuSources', 'referenceFmus');
 const referenceBuild = async (version, buildDescriptionXml = null) => fmuBuildInformation({

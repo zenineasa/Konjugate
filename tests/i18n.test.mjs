@@ -552,7 +552,7 @@ test('a data log or logger table that cannot be read, and the assistant\'s error
 });
 
 test('why the engine stopped, an FMU cannot be built or does not step evenly, a plugin cannot run and a model cannot be exported, in the person\'s language', async () => {
-    const { missingCompilerMessage, missingFlavorMessage } = await import('../src/fmuSourceBuild.mjs');
+    const { missingCompilerMessage, missingFlavorMessage } = await import('./engine/fixtures/fmuSourceBuildReference.mjs');
     const { fmuStepSentences } = await import('../src/fmuSteps.mjs');
     const { PluginResolutionError } = await import('../src/pluginReferences.mjs');
     const { doubleLiteral } = await import('../src/codeExport.mjs');

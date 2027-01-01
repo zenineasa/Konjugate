@@ -5,7 +5,7 @@
 // key for it, and a sentence within it as `<name>Json` ({ message, values }, the engine's message object). Said here in the person's language,
 // with the code the app's resolver gave it when the app resolved FMUs itself.
 
-import { LocalizedError, joinList, messagePart, t } from './i18n.mjs';
+import { LocalizedError, formatList, joinList, messagePart, t } from './i18n.mjs';
 
 // Said in the person's language wherever it is shown (src/i18n.mjs LocalizedError), with a code naming the kind of problem.
 export class FmiResolutionError extends LocalizedError {
@@ -26,6 +26,8 @@ function partValues(values) {
 
 function partOf(value) {
     if (isEngineMessage(value)) return messagePart(value.message, partValues(value.values));
+    // A list said with "or" ({ or: [...] }: "GCC or clang"), as the language says one.
+    if (value && typeof value === 'object' && Array.isArray(value.or)) return formatList(value.or.map((item) => (isEngineMessage(item) ? t(item.message, partValues(item.values)) : String(item))), 'disjunction');
     if (Array.isArray(value)) return joinList(value.map((item) => (isEngineMessage(item) ? t(item.message, partValues(item.values)) : String(item))));
     return value;
 }

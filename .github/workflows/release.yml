@@ -1026,7 +1026,7 @@ jobs:
               uses: actions/attest-build-provenance@v4
               with:
                   subject-path: out/release/*
-            - uses: softprops/action-gh-release@v2
+            - uses: softprops/action-gh-release@v3
               with:
                   files: out/release/*
                   body_path: ${{ runner.temp }}/releaseNotes.md

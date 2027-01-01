@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #pragma once
 
@@ -47,6 +47,18 @@ public:
     virtual std::string readChunkJson(std::size_t index) = 0;
 };
 
+// A file a project keeps (container version 2): listed in its header by kind ("fmu"), a name to show, its length and SHA-256, after the
+// project's results; `offset` is where it starts in the payload (after decryption, for an encrypted project), and `bytes` the file itself,
+// checked against its SHA-256, which a project the command line writes keeps as it was.
+struct ProjectAttachment {
+    std::string kind;
+    std::string name;
+    std::string sha256;
+    std::size_t offset = 0;
+    std::size_t length = 0;
+    std::string bytes;
+};
+
 struct OpenedProject {
     std::string format;
     std::uint8_t version = 0;
@@ -54,6 +66,7 @@ struct OpenedProject {
     bool chunked = false;
     std::string json;
     std::unique_ptr<ChunkedModelReader> chunks;
+    std::vector<ProjectAttachment> attachments;
 };
 
 // Abstraction over a model document, whether held as one full ptree (unchunked files, keeping the

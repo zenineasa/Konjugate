@@ -1,6 +1,7 @@
 /* Copyright © 2027 Zenin Easa Panthakkalakath */
 
 #include "commandLine.hpp"
+#include "documentPreparation.hpp"
 #include "engineProtocol.pb.h"
 #include "konjugate/processExit.hpp"
 #include "messageArguments.hpp"
@@ -183,88 +184,37 @@ ptree parsedTree(const std::string& json) {
 }
 
 bool present(const ptree& tree, const std::string& key) { return static_cast<bool>(tree.get_child_optional(key)); }
-bool holdsSomething(const ptree& tree, const std::string& key) {
-    const auto child = tree.get_child_optional(key);
-    return child && (!child->empty() || (!child->data().empty() && child->data() != "null"));
-}
 std::vector<std::string> listed(const ptree& tree, const std::string& key) {
     std::vector<std::string> names;
     if (const auto child = tree.get_child_optional(key)) for (const auto& entry : *child) names.push_back(entry.second.data());
     return names;
 }
 
-// What the app still prepares before the engine is given a project (docs/proposals/engineCommandLine.md, "Today"; until stage 2 moves it
-// into the engine, and stages 3 and 5 the plugins, programs and FMUs): the name of the first thing this project needs of that, or "" for a
-// project the app would hand the engine as it is (src/main.mjs runCliMode: withArrayLiveLinked, applyRootPortSignals, executionProjectDocument,
-// engineDocument; src/engineAdapter.mjs resolveForEngine, preparePython, withCompilerReady). tests/engine/portableCommandLine.mjs holds
-// this to the app: every bundled example it takes is one the app's preparation leaves unchanged.
+// What the app still prepares before the engine is given a project (docs/proposals/engineCommandLine.md, "Today"; until stages 3 and 5
+// move the plugins, programs and FMUs into the engine): the name of the first thing this project needs of that, or "" for one the engine
+// runs on its own. It reads the project as the engine prepared it (documentPreparation.cpp, stage 2: subsystems, groups, arrays, algebraic
+// states and in ports' test signals), so a program inside a component's definition, which preparing takes out, is no reason to hand it
+// back. tests/engine/portableCommandLine.mjs holds this to the app: every bundled example it takes gives the app's outputs to the byte.
 std::string preparationNeeded(const ptree& document) {
     for (const auto& name : listed(document, "requires")) {
-        if (name == "rootPortSignals" || name == "fmuStartValues" || name == "fmuAttachments" || name == "bindingTransforms") return name;
+        if (name == "fmuStartValues" || name == "fmuAttachments" || name == "bindingTransforms") return name;
     }
     std::string implementation;
-    bool subsystemTrace = false, arrayMember = false;
     const std::function<void(const ptree&)> walk = [&](const ptree& tree) {
         for (const auto& [key, child] : tree) {
             if (key == "implementation" && implementation.empty()) {
                 const auto kind = child.get<std::string>("kind", "");
                 implementation = kind == "fmi" ? "fmus" : present(child, "pluginId") || kind == "plugin" ? "plugins" : "programs";
-            } else if (key == "definitionKey" || key == "subsystemId") {
-                subsystemTrace = true;
-            } else if (key == "arrayId") {
-                arrayMember = true;
             }
             if (!child.empty()) walk(child);
         }
     };
     walk(document);
-    if (!implementation.empty()) return implementation;
-    bool exposed = false;
-    if (const auto shared = document.get_child_optional("sharedParameters")) for (const auto& entry : *shared) exposed = exposed || present(entry.second, "exposed");
-    if (holdsSomething(document, "subsystems") || holdsSomething(document, "subsystemDefinitions") || present(document, "component") || subsystemTrace || exposed) {
-        return "subsystems";
-    }
-    if (holdsSomething(document, "edgeGroups")) return "relationshipGroups";
-    const auto required = listed(document, "requires");
-    const auto requiresFeature = [&](const std::string& name) { return std::find(required.begin(), required.end(), name) != required.end(); };
-    bool arraysSentinel = false, algebraicSentinel = false, conditions = false;
-    if (const auto edges = document.get_child_optional("edges")) {
-        for (const auto& entry : *edges) {
-            const auto sentinel = entry.second.get_optional<std::string>("sentinel");
-            if (sentinel && *sentinel == "relationshipArrays") arraysSentinel = true;
-            if (sentinel && *sentinel == "algebraicStates") algebraicSentinel = true;
-            if (!sentinel && holdsSomething(entry.second, "conditions")) conditions = true;
-        }
-    }
-    if (present(document, "relationshipArrays") || arrayMember || arraysSentinel || requiresFeature("relationshipArrays")) return "relationshipArrays";
-    // Algebraic states (src/algebraicStates.mjs, markAlgebraicStates) as a saved project has them: marked, with their sentinel and every
-    // state's kind said; or none of it. Anything between is what the app's preparation would change.
-    bool instant = false, kindSaid = false, startsNear = false;
-    if (const auto nodes = document.get_child_optional("nodes")) {
-        for (const auto& node : *nodes) {
-            if (holdsSomething(node.second, "conditions")) conditions = true;
-            if (const auto states = node.second.get_child_optional("states")) {
-                for (const auto& state : *states) {
-                    const auto kind = state.second.get_optional<std::string>("kind");
-                    if (kind && (*kind == "algebraic" || *kind == "found")) instant = true;
-                    else if (kind) kindSaid = true;
-                    if (present(state.second, "initialValueFixed")) startsNear = true;
-                }
-            }
-        }
-    }
-    const bool needed = instant || conditions;
-    const bool marked = requiresFeature("algebraicStates");
-    if (needed ? !(marked && algebraicSentinel && (!instant || kindSaid)) : (marked || algebraicSentinel || startsNear)) return "algebraicStates";
-    return "";
+    return implementation;
 }
 
 std::string preparationText(const std::string& feature) {
     if (feature == "chunkedModel") return "is written in chunks";
-    if (feature == "subsystems") return "uses subsystems or components";
-    if (feature == "relationshipGroups") return "uses relationship groups";
-    if (feature == "relationshipArrays") return "uses relationship arrays";
-    if (feature == "algebraicStates") return "has algebraic states or conditions not marked as a saved project marks them";
     if (feature == "programs") return "runs programs";
     if (feature == "plugins") return "uses plugins";
     if (feature == "fmus") return "uses FMUs";
@@ -301,13 +251,16 @@ ReadProject readProject(const std::string& path, bool keepText) {
     ReadProject project;
     project.opened = openOrRefuse(path);
     if (project.opened.chunked) refuseUnprepared(path, "chunkedModel");
+    // The document as the engine runs it (documentPreparation.cpp); the project's own text is kept for what is written from it.
+    auto prepared = preparedModelText(project.opened.json);
     try {
-        project.document = parsedTree(project.opened.json);
+        project.document = parsedTree(prepared ? *prepared : project.opened.json);
     } catch (const std::exception& error) {
         refuse("CORRUPT_PAYLOAD", "Could not read or decode \"" + path + "\": the project's model is not valid JSON.", valuesOf({{"path", path}}), exitInvalidInput);
     }
     if (keepText) project.text.swap(project.opened.json);
     else std::string{}.swap(project.opened.json);
+    if (prepared) std::string{}.swap(*prepared);
     refuseUnprepared(path, preparationNeeded(project.document));
     refuseUnknownRequirements(project.document);
     return project;
@@ -772,7 +725,7 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
     if (kjtPath) {
         output(*kjtPath, [&] {
             const auto now = static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
-            return encodedProjectFile(stampedProjectContent(project.text, &document, now, konjugateVersion()), resultBytes);
+            return encodedProjectFile(stampedProjectContent(project.text, &document, now, konjugateVersion()), resultBytes, project.opened.attachments);
         });
     }
     if (csvPath) output(*csvPath, [&] { return resultCsv(document, columns); });
@@ -993,7 +946,7 @@ std::string stampedProjectContent(const std::string& content, const Value* docum
     return jsonText::stringify(stamped, 4) + "\n";
 }
 
-std::string encodedProjectFile(const std::string& content, const std::string& result) {
+std::string encodedProjectFile(const std::string& content, const std::string& result, const std::vector<ProjectAttachment>& attachments) {
     // src/projectFile.mjs encodeModelSection: the text itself (gzip level 9), or, past the longest text JavaScript holds, the same model
     // written compact (level 6); a model longer than that is written in chunks, which this does not write yet.
     constexpr std::size_t maximumTextLength = (std::size_t{1} << 29) - 24;
@@ -1009,9 +962,21 @@ std::string encodedProjectFile(const std::string& content, const std::string& re
     metadata.set("compression", Value::ofString("gzip"));
     metadata.set("modelPayloadLength", Value::ofNumber(static_cast<double>(model.size())));
     metadata.set("resultPayloadLength", Value::ofNumber(static_cast<double>(result.size())));
+    if (!attachments.empty()) {
+        auto listed = Value::array();
+        for (const auto& attachment : attachments) {
+            auto entry = Value::object();
+            entry.set("kind", Value::ofString(attachment.kind));
+            entry.set("name", Value::ofString(attachment.name));
+            entry.set("length", Value::ofNumber(static_cast<double>(attachment.bytes.size())));
+            entry.set("sha256", Value::ofString(attachment.sha256));
+            listed.items.push_back(std::move(entry));
+        }
+        metadata.set("attachments", std::move(listed));
+    }
     const auto header = jsonText::stringify(metadata, 0);
     std::string file("KJTF", 4);
-    file += static_cast<char>(1);
+    file += static_cast<char>(attachments.empty() ? 1 : 2);
     file += static_cast<char>(1);
     const auto length = static_cast<std::uint32_t>(header.size());
     file += static_cast<char>((length >> 24) & 0xff);
@@ -1021,6 +986,7 @@ std::string encodedProjectFile(const std::string& content, const std::string& re
     file += header;
     file += model;
     file += result;
+    for (const auto& attachment : attachments) file += attachment.bytes;
     return file;
 }
 

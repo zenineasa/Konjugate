@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Where a model names an installed plugin's provider (`implementation.kind: "plugin"`, docs/projectSchema.md), without a disk: finding
 // those references in a model, resolving each through a function the host supplies (the desktop reads the plugin's directory, the web
@@ -48,6 +48,8 @@ const neededReference = (implementation) => isPluginReference(implementation) &&
 // node }), awaiting them in turn. Returns the model as JSON text, and the text unchanged when it holds no reference. `owned`: `content` is the caller's own
 // document, changed in place and given back as a document (a model too large for one text never becomes one: docs/proposals/largerProjects.md).
 export async function resolveReferencesInDocument(content, resolveImplementation, { owned = false } = {}) {
+    // Text naming no implementation is given back as it is, unread: a large model is not parsed for nothing.
+    if (typeof content === 'string' && !content.includes('\\u') && !content.includes('"implementation"')) return content;
     const document = typeof content === 'string' ? JSON.parse(content) : owned ? content : structuredClone(content);
     let changed = false;
     for (const [holder, implementation, owner] of implementationsOf(document)) {

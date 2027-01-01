@@ -1,7 +1,8 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 import { LocalizedError } from './i18n.mjs';
 import { nodeConditionParameters } from './conditions.mjs';
+import { arrayLiveVariables } from './relationshipArrays.mjs';
 // Project-level shared parameters: a top-level `sharedParameters` array of parameter definitions
 // (id, name, symbol, value, unit, mode, optional control) that any relationship or source-term
 // parameter can link to through `sharedParameterId`. The engine resolves links itself, so a
@@ -16,7 +17,9 @@ export function controlParameterId(parameter) {
 }
 
 // Ids that accept live control: every live shared parameter plus every unlinked live parameter
-// (a linked parameter takes its mode from its shared definition and is controlled through it).
+// (a linked parameter takes its mode from its shared definition and is controlled through it), and every relationship array's own live
+// parameter, by the id of the shared parameter the engine links it to as it prepares the project (withArrayLiveLinked, in the engine
+// since docs/proposals/engineCommandLine.md, stage 2), which `document`, the project as it is, does not hold yet.
 export function liveControlParameterIds(document) {
     const isUnlinkedLive = (parameter) => parameter.sharedParameterId === undefined && parameter.mode === 'live';
     return new Set([
@@ -25,7 +28,8 @@ export function liveControlParameterIds(document) {
         ...(document.nodes ?? []).flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => (term.parameters ?? [])
             .filter(isUnlinkedLive).map((parameter) => parameter.id))),
         // A node's conditions' parameters are the node's (docs/proposals/algebraicConstraints.md, Conditions and found states).
-        ...(document.nodes ?? []).flatMap((node) => nodeConditionParameters(node).filter(isUnlinkedLive).map((parameter) => parameter.id))
+        ...(document.nodes ?? []).flatMap((node) => nodeConditionParameters(node).filter(isUnlinkedLive).map((parameter) => parameter.id)),
+        ...arrayLiveVariables(document).map((variable) => variable.parameterId)
     ]);
 }
 

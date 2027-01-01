@@ -6,7 +6,7 @@ tags: [graph, edge-groups, relationships, project-file, compatibility, larger-pr
 status: stable
 ---
 
-<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- Copyright © 2026-2027 Zenin Easa Panthakkalakath -->
 
 # Relationship arrays
 
@@ -101,7 +101,7 @@ Opened in the app off the screen (`npm run benchmark:largeModels -- --family all
 
 ## How the engine runs it
 
-The engine reads arrays itself (`engine/src/relationshipArrays.cpp`): what the app gives it for validation, runs, fits and live sessions keeps every array packed as the file holds it (`contentForEngine`, `src/components.mjs`, desktop and web; `engineDocument`, `src/edgeGroups.mjs`, from the canvas), and the headless `--cli` gives it the file's own model. The engine passes over the sentinel, knows `relationshipArrays` in `requires`, and hands validation and the compiled plan each member in turn, a relationship made from the definition for that member and dropped after it, after the model's own relationships and in the order `src/relationshipArrays.mjs` expands them, so the tree never holds an array's members all at once. A fit, which writes the values it tries into the model's relationships, works on them expanded. An array the engine cannot read is refused by validation, naming it ("The relationship array "Pulses" cannot be read."). Code and FMU export are given every array expanded (`stripEdgeGroups`), each member keeping its array's id, and write an array's members as loops (below).
+The engine reads arrays itself (`engine/src/relationshipArrays.cpp`): the app gives it the project as it is for validation, runs, fits and live sessions, desktop and web, and the engine packs every array as a file holds it as it prepares the project (`engine/src/documentPreparation.cpp`, the same document as `engineDocument` in `src/edgeGroups.mjs` makes; [Engine CLI](engineCli.md)), as the headless `--cli` does for the file's own model. The engine passes over the sentinel, knows `relationshipArrays` in `requires`, and hands validation and the compiled plan each member in turn, a relationship made from the definition for that member and dropped after it, after the model's own relationships and in the order `src/relationshipArrays.mjs` expands them, so the tree never holds an array's members all at once. A fit, which writes the values it tries into the model's relationships, works on them expanded. An array the engine cannot read is refused by validation, naming it ("The relationship array "Pulses" cannot be read."). Code and FMU export are given every array expanded (`stripEdgeGroups`), each member keeping its array's id, and write an array's members as loops (below).
 
 A model with an array runs exactly as the same model with the array stored as separate relationships, every sample to the bit: `tests/engine/relationshipArrays.mjs` proves it on six models (pulses at crossings that add up as kicks, a sparse list of pairs, a pulse strength per member, detached members, pulses on a level, a relationship group of equations), under Dormand–Prince with event location and under Euler, and on the Firefly Synchrony example stored as one array; and that an engine from before arrays refuses such a file, as invalid for its sentinel and, without it, by name. Every model without an array validates to the same report, byte for byte, and runs to the same numbers.
 

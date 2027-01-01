@@ -22,14 +22,10 @@ import { resolveInstalledPlugins } from './pluginResolver.mjs';
 import { checkObjectiveWithEngine, describeNodeProgramWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
 import { everyPlatformPlan, generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
 import { unlessAborted } from './unlessAborted.mjs';
-import { executionProjectDocument } from './subsystems.mjs';
-import { applyRootPortSignals } from './components.mjs';
 import { agentConnection } from './mcpServer/connection.mjs';
 import { administratorScript, cancelledByPerson, commandStatus, linkCommand, unlinkCommand } from './konjugateCommand.mjs';
 import { defaultWorkspace as defaultAgentWorkspace } from './mcpServer/workspace.mjs';
 import { installAgentLink } from './agentLinkMain.mjs';
-import { engineDocument } from './edgeGroups.mjs';
-import { withArrayLiveLinked } from './relationshipArrays.mjs';
 import { unknownProjectRequirement } from './projectRequirements.mjs';
 import { projectDocumentSignals, resultSignalsToCsv } from './resultExport.mjs';
 import { matchRunConfiguration, splitCliArgs } from './cliArgs.mjs';
@@ -6103,8 +6099,8 @@ async function runCliMode() {
     let execution;
     try {
         execution = await startEngineRun(
-            // The project run on its own: its in ports' test signals applied (docs/proposals/rootPorts.md, stage 6).
-            JSON.stringify(engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(document))))), configuration, options,
+            // The project as it is: the engine prepares it, its in ports' test signals applied too (docs/proposals/engineCommandLine.md, stage 2).
+            JSON.stringify(document), configuration, options,
             // Written out whole as a CSV: read as typed columns, no checkpoint (docs/proposals/largerProjects.md, recommendation 15).
             { retainResult: true, shape: 'columns', checkpoints: 'none' }
         );

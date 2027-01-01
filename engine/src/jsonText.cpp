@@ -166,6 +166,8 @@ private:
             ++position_;
             return value;
         }
+        // Room for the keys of most objects of a model at once, rather than growing one key at a time.
+        value.members.reserve(8);
         while (true) {
             skipWhitespace();
             if (position_ >= text_.size() || text_[position_] != '"') fail();
@@ -174,7 +176,11 @@ private:
             if (position_ >= text_.size() || text_[position_] != ':') fail();
             ++position_;
             skipWhitespace();
-            value.set(key, parseValue(depth + 1));
+            auto item = parseValue(depth + 1);
+            // A key given twice keeps its first place and takes the last value, as JSON.parse does.
+            auto* same = value.member(key);
+            if (same) *same = std::move(item);
+            else value.members.emplace_back(std::move(key), std::move(item));
             skipWhitespace();
             if (position_ >= text_.size()) fail();
             if (text_[position_] == ',') { ++position_; continue; }
@@ -288,7 +294,15 @@ private:
             if (position_ < text_.size() && (text_[position_] == '+' || text_[position_] == '-')) ++position_;
             if (digits() == 0) fail();
         }
-        const std::string number(text_.substr(start, position_ - start));
+        // strtod needs the number ended; a short one is copied to the stack rather than into a string of its own.
+        const auto length = position_ - start;
+        char buffer[64];
+        if (length < sizeof buffer) {
+            text_.copy(buffer, length, start);
+            buffer[length] = '\0';
+            return std::strtod(buffer, nullptr);
+        }
+        const std::string number(text_.substr(start, length));
         return std::strtod(number.c_str(), nullptr);
     }
 
@@ -319,15 +333,17 @@ std::vector<const std::pair<std::string, Value>*> orderedMembers(const Value& va
     return indexes;
 }
 
+void appendQuoted(std::string& out, std::string_view text);
+void appendNumber(std::string& out, double value);
+
 void write(std::string& out, const Value& value, const std::string& gap, std::string& indent) {
     switch (value.kind) {
     case Value::Kind::null: out += "null"; return;
     case Value::Kind::boolean: out += value.boolean ? "true" : "false"; return;
-    case Value::Kind::number: out += std::isfinite(value.number) ? numberText(value.number) : "null"; return;
-    case Value::Kind::string: out += quoted(value.text); return;
+    case Value::Kind::number: if (std::isfinite(value.number)) appendNumber(out, value.number); else out += "null"; return;
+    case Value::Kind::string: appendQuoted(out, value.text); return;
     case Value::Kind::array: {
         if (value.items.empty()) { out += "[]"; return; }
-        const auto outer = indent;
         indent += gap;
         out += '[';
         for (std::size_t index = 0; index < value.items.size(); ++index) {
@@ -335,28 +351,33 @@ void write(std::string& out, const Value& value, const std::string& gap, std::st
             if (!gap.empty()) { out += '\n'; out += indent; }
             write(out, value.items[index], gap, indent);
         }
-        if (!gap.empty()) { out += '\n'; out += outer; }
+        indent.resize(indent.size() - gap.size());
+        if (!gap.empty()) { out += '\n'; out += indent; }
         out += ']';
-        indent = outer;
         return;
     }
     case Value::Kind::object: {
         if (value.members.empty()) { out += "{}"; return; }
-        const auto outer = indent;
         indent += gap;
         out += '{';
         bool first = true;
-        for (const auto* member : orderedMembers(value)) {
+        const auto one = [&](const std::pair<std::string, Value>& member) {
             if (!first) out += ',';
             first = false;
             if (!gap.empty()) { out += '\n'; out += indent; }
-            out += quoted(member->first);
+            appendQuoted(out, member.first);
             out += gap.empty() ? ":" : ": ";
-            write(out, member->second, gap, indent);
+            write(out, member.second, gap, indent);
+        };
+        // Integer keys first, in the order of their numbers; an object with none (almost every one) in the order its keys were set.
+        if (std::none_of(value.members.begin(), value.members.end(), [](const auto& member) { return isArrayIndex(member.first); })) {
+            for (const auto& member : value.members) one(member);
+        } else {
+            for (const auto* member : orderedMembers(value)) one(*member);
         }
-        if (!gap.empty()) { out += '\n'; out += outer; }
+        indent.resize(indent.size() - gap.size());
+        if (!gap.empty()) { out += '\n'; out += indent; }
         out += '}';
-        indent = outer;
         return;
     }
     }
@@ -376,6 +397,23 @@ const Value* Value::member(std::string_view key) const {
     return nullptr;
 }
 
+Value* Value::member(std::string_view key) {
+    if (kind != Kind::object) return nullptr;
+    for (auto& member : members) if (member.first == key) return &member.second;
+    return nullptr;
+}
+
+bool Value::erase(std::string_view key) {
+    if (kind != Kind::object) return false;
+    for (auto entry = members.begin(); entry != members.end(); ++entry) {
+        if (entry->first == key) {
+            members.erase(entry);
+            return true;
+        }
+    }
+    return false;
+}
+
 void Value::set(const std::string& key, Value value) {
     for (auto& member : members) {
         if (member.first == key) {
@@ -387,6 +425,8 @@ void Value::set(const std::string& key, Value value) {
 }
 
 Value parse(std::string_view text) {
+    // Text all ASCII (most models) is UTF-8 as it is, parsed where it lies.
+    if (std::all_of(text.begin(), text.end(), [](char character) { return static_cast<unsigned char>(character) < 0x80; })) return Parser(text).document();
     const auto decoded = asDecodedUtf8(text);
     return Parser(decoded).document();
 }
@@ -399,6 +439,28 @@ std::string stringify(const Value& value, int indent) {
 }
 
 std::string numberText(double value) {
+    std::string out;
+    appendNumber(out, value);
+    return out;
+}
+
+namespace {
+std::string numberTextOf(double value);
+
+void appendNumber(std::string& out, double value) {
+    // A whole number JavaScript holds exactly (below 2^53) is written as its digits, which is what the rule below gives it.
+    if (value == std::trunc(value) && std::fabs(value) < 9007199254740992.0 && value != 0) {
+        char buffer[24];
+        const auto written = std::to_chars(buffer, buffer + sizeof buffer, static_cast<long long>(value));
+        out.append(buffer, written.ptr);
+        return;
+    }
+    out += numberTextOf(value);
+}
+}
+
+namespace {
+std::string numberTextOf(double value) {
     if (std::isnan(value)) return "NaN";
     if (value == 0) return "0";
     if (std::isinf(value)) return value < 0 ? "-Infinity" : "Infinity";
@@ -419,11 +481,28 @@ std::string numberText(double value) {
     const int shown = n - 1;
     return sign + digits.substr(0, 1) + (k > 1 ? "." + digits.substr(1) : std::string()) + "e" + (shown < 0 ? "-" : "+") + std::to_string(std::abs(shown));
 }
+}
 
 std::string quoted(std::string_view text) {
+    std::string out;
+    appendQuoted(out, text);
+    return out;
+}
+
+namespace {
+void appendQuoted(std::string& out, std::string_view text) {
     static const char hex[] = "0123456789abcdef";
-    std::string out = "\"";
+    out += '"';
     for (std::size_t index = 0; index < text.size();) {
+        // A run of characters written as they are, appended at once.
+        const auto start = index;
+        while (index < text.size()) {
+            const auto byte = static_cast<unsigned char>(text[index]);
+            if (byte < 0x20 || byte >= 0x80 || byte == '"' || byte == '\\') break;
+            ++index;
+        }
+        if (index > start) out.append(text.data() + start, index - start);
+        if (index == text.size()) break;
         const auto byte = static_cast<unsigned char>(text[index]);
         if (byte >= 0x80) {
             const auto start = index;
@@ -459,7 +538,7 @@ std::string quoted(std::string_view text) {
         }
     }
     out += '"';
-    return out;
+}
 }
 
 std::string stringOf(const Value* value) {

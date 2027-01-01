@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Worker entry point for the web-threads build's real live/streaming run (docs/proposals/
 // webEdition.md, phase 6 live runs) -- the counterpart to webEngineWorker.mjs's batch fallback,
@@ -41,7 +41,6 @@
 
 import { decodeResultColumns, decodeResultFile, FramedEngineEventDecoder } from './engineProtocol.mjs';
 import { encodeProjectContent } from './browserProjectCodec.mjs';
-import { contentForEngine } from './components.mjs';
 import { ensureCppProvidersReady, ensurePythonProvidersReady } from './webEngineAdapter.mjs';
 import { drainStdinBytes } from './webEngineStdinBuffer.mjs';
 import { startEngineModule } from './webEngineLoad.mjs';
@@ -74,7 +73,7 @@ self.onmessage = async (startEvent) => {
         await ensureCppProvidersReady(Module, content);
         const inputPath = '/live/input.kjt';
         const configurationPath = '/live/runConfiguration.json';
-        Module.FS.writeFile(inputPath, await encodeProjectContent(contentForEngine(content)));
+        Module.FS.writeFile(inputPath, await encodeProjectContent(content));
         Module.FS.writeFile(configurationPath, JSON.stringify(configuration));
 
         const readAndPostSnapshot = () => {

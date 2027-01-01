@@ -160,6 +160,7 @@ add_library(konjugateCore STATIC
     src/causalInference.cpp
     src/causalInferenceReport.cpp
     src/commandLine.cpp
+    src/documentPreparation.cpp
     src/finiteDifferenceGradient.cpp
     src/jsonText.cpp
     src/modelValidator.cpp

@@ -39,6 +39,10 @@ struct Value {
     bool isNumber() const { return kind == Kind::number; }
     // An object's member, or null when it has none (undefined).
     const Value* member(std::string_view key) const;
+    Value* member(std::string_view key);
+    bool has(std::string_view key) const { return member(key) != nullptr; }
+    // As `delete object[key]`: whether it was there.
+    bool erase(std::string_view key);
     // As `object[key] = value`: in its place when the key is there, else last.
     void set(const std::string& key, Value value);
 };

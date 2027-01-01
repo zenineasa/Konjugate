@@ -168,8 +168,8 @@ test('run accepts --record-array-parts before or after the project path without 
 });
 
 // The engine's run and the app's own give the same files (docs/proposals/engineCommandLine.md, stage 1): the CSV byte for byte, and the
-// project written with its result the same but for the second it was saved at, its result the same samples to the bit. A project the
-// engine hands back (subsystems here) goes the app's way both times. The engine on its own writes the same CSV as the app's --cli.
+// project written with its result the same but for the second it was saved at, its result the same samples to the bit. A project with
+// subsystems, which the engine prepares itself since stage 2, too. The engine on its own writes the same CSV as the app's --cli.
 test('run gives the same CSV and project through the engine as through the app\'s own path, byte for byte', { timeout: 600000 }, async () => {
     const { resolveEnginePath } = await import('../src/enginePath.mjs');
     const engine = await resolveEnginePath({ applicationPath: root, resourcesPath: '', packaged: false });
@@ -204,7 +204,7 @@ test('run gives the same CSV and project through the engine as through the app\'
         assert.deepEqual(engineResult.stateIds, appResult.stateIds);
         assert.ok(Buffer.from(engineResult.times.buffer).equals(Buffer.from(appResult.times.buffer)), `${project}: the results' times differ.`);
         assert.ok(Buffer.from(engineResult.values.buffer).equals(Buffer.from(appResult.values.buffer)), `${project}: the results' values differ.`);
-        if (engine && project !== nested) {
+        if (engine) {
             const alone = join(folder, `parity${index}-alone.csv`);
             const code = await new Promise((resolve, reject) => {
                 const child = spawn(engine, ['run', project, ...options, '--output-csv', alone], { stdio: 'ignore' });

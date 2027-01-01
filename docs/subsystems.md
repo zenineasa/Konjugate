@@ -6,7 +6,7 @@ tags: [subsystems, components, hierarchy, canvas, ports, parameters, reuse, link
 status: stable
 ---
 
-<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- Copyright © 2026-2027 Zenin Easa Panthakkalakath -->
 
 # Subsystems
 
@@ -57,7 +57,7 @@ Every subsystem is an instance of a component definition (`src/components.mjs`, 
 - **Copy and paste.** Copying a selected subsystem copies its component document; pasting places it as an independent copy with a definition of its own, as pasting a node makes a new node. Copying nodes never carries keys, and a node that leaves an instance (moved out, or its instance dissolved) loses its keys, so it is never mistaken for an entity of another definition.
 - **Results.** Where a state is listed out of context, a node is named by its subsystem's path when another node has the same name ("Pump 2 / Impeller"): CSV export (desktop and the command line, only for columns whose headers would otherwise repeat, so other exports are unchanged), and the state pickers of the twin and causal-inference mappings.
 - **Relationship arrays.** An array every node of which is inside an instance is the component's: its definition holds the array's entry packed, each instance has an entry of its own made from it (with `definitionKey`), and placing, copying, saving as a component file or to the library and placing another instance never make its members, however many there are. An array crossing the boundary stays the model's. See [Arrays in components](relationshipArrays.md#arrays-in-components).
-- **What the engine sees.** `executionProjectDocument` strips subsystems, definitions, component blocks and keys (`stripComponents`), so the engine is given the same flat graph as ever.
+- **What the engine sees.** The engine flattens the project it is given as it prepares it (`engine/src/documentPreparation.cpp`, [Engine CLI](engineCli.md)): it strips subsystems, definitions, component blocks and keys, as `executionProjectDocument` (`stripComponents`) does in the app for the exports, so the engine runs the same flat graph as ever.
 
 ## Component files
 

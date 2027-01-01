@@ -30,9 +30,6 @@ import { forEachResultBatch } from '../../src/engineProtocol.mjs';
 import { startEngineRun } from '../../src/engineAdapter.mjs';
 import { installProjectAttachments } from '../../src/fmuPackage.mjs';
 import { decodeProjectBundle } from '../../src/projectFile.mjs';
-import { applyRootPortSignals } from '../../src/components.mjs';
-import { executionProjectDocument } from '../../src/subsystems.mjs';
-import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
 import { copyrightNotice } from '../../scripts/copyrightNotice.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -69,8 +66,9 @@ async function examples(directory) {
 
 // A project that carries files (container version 2: an FMU's archive, docs/proposals/fmuImportWorkflow.md stage 8) is run as the app's
 // own command line runs it (src/main.mjs runCliMode, docs/engineCli.md): each attachment checked against its SHA-256 as it is read,
-// its FMUs installed into a library of the run's own, and the document run through the app's engine adapter, which resolves an FMU node
-// for the engine; the engine binary itself reads container version 1 only and knows nothing of FMUs. The same engine, the result file
+// its FMUs installed into a library of the run's own, and the document, as it is, run through the app's engine adapter, which resolves an
+// FMU node for the engine, which prepares the rest itself; the engine binary reads container version 2 but does not install an FMU it
+// keeps yet (docs/proposals/engineCommandLine.md, stage 5). The same engine, the result file
 // it wrote hashed as every other's. null for a project without attachments, which the engine binary runs directly.
 async function runWithAttachments(path, configurationFile, outputPath) {
     const bundle = await decodeProjectBundle(await readFile(path));
@@ -79,7 +77,7 @@ async function runWithAttachments(path, configurationFile, outputPath) {
     let execution;
     try {
         const content = (await installProjectAttachments(packages, bundle.content, bundle.attachments)).content;
-        const runnable = JSON.stringify(stripEdgeGroups(executionProjectDocument(applyRootPortSignals(JSON.parse(content)))));
+        const runnable = content;
         process.env.KONJUGATE_ENGINE_PATH = executable;
         const options = { applicationPath: root, resourcesPath: '', packaged: false, fmuDirectory: packages, disabledFmuKeys: [] };
         execution = await startEngineRun(runnable, { ...configurationFile, pacing: { mode: 'fastest' } }, options, { retainResult: true });

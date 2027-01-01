@@ -13,6 +13,7 @@
 // UNSUPPORTED_FILE_FORMAT.
 
 #include "jsonText.hpp"
+#include "projectContainer.hpp"
 #include <string>
 #include <vector>
 
@@ -42,8 +43,9 @@ std::string resultCsv(const jsonText::Value& document, const ResultColumns& resu
 // end; content that is not a project document is returned as it is. `now` is seconds since 1970 (UTC).
 std::string stampedProjectContent(const std::string& content, const jsonText::Value* document, long long now, const std::string& version);
 
-// The bytes of a .kjt project holding `content` and one result (src/projectFile.mjs, encodeProjectFile with `result`).
-std::string encodedProjectFile(const std::string& content, const std::string& result);
+// The bytes of a .kjt project holding `content`, one result and the files it keeps (src/projectFile.mjs, encodeProjectFile with `result`
+// and `attachments`): container version 2 when it keeps any.
+std::string encodedProjectFile(const std::string& content, const std::string& result, const std::vector<ProjectAttachment>& attachments = {});
 
 // The Konjugate release this engine belongs to (package.json's version when it was built), as a saved project names it.
 std::string konjugateVersion();

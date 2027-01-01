@@ -16,6 +16,7 @@ export const engineTestScripts = [
     ['tests/engine/engineCompatibility.mjs', withEngine],
     ['tests/engine/inspectCliContract.mjs', withEngine],
     ['tests/engine/portableCommandLine.mjs', withEngine],
+    ['tests/engine/documentPreparation.mjs', withEngine],
     ['tests/engine/numericalRegression.mjs', withEngine],
     ['tests/engine/exampleDigests.mjs', withEngine],
     ['tests/engine/growthRates.mjs', withEngine],

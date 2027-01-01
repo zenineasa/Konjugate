@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #include "projectContainer.hpp"
 #include "wholeModelIntegration.hpp"
@@ -90,7 +90,8 @@ ParsedHeader parseContainerHeader(const std::filesystem::path& path, std::ifstre
     parsed.fileSize = fileSize;
     parsed.format = "kjt";
     parsed.version = prefix[4];
-    if (parsed.version != 1) throw ContainerError("UNSUPPORTED_VERSION", "The Konjugate container version is not supported.");
+    // Version 2 is a project that keeps files after its results (attachments: an FMU's archive, docs/proposals/fmuImportWorkflow.md stage 8).
+    if (parsed.version != 1 && parsed.version != 2) throw ContainerError("UNSUPPORTED_VERSION", "The Konjugate container version is not supported.");
     parsed.flags = prefix[5];
     const std::size_t headerLength = (static_cast<std::size_t>(prefix[6]) << 24) |
         (static_cast<std::size_t>(prefix[7]) << 16) | (static_cast<std::size_t>(prefix[8]) << 8) | prefix[9];
@@ -256,6 +257,25 @@ std::string sha256HexStream(std::ifstream& stream, std::size_t offset, std::size
     return hex;
 }
 
+// The files a project keeps, as its header lists them (src/projectFile.mjs decodeProjectBundle): each after the results, in order.
+std::vector<ProjectAttachment> listedAttachments(const boost::property_tree::ptree& metadata) {
+    std::vector<ProjectAttachment> attachments;
+    const auto entries = metadata.get_child_optional("attachments");
+    if (!entries) return attachments;
+    for (const auto& [unusedKey, entry] : *entries) {
+        ProjectAttachment attachment;
+        const auto length = entry.get_child_optional("length");
+        const auto parsed = length ? parseStrictUnsigned(*length) : std::nullopt;
+        if (!parsed) throw ContainerError("CORRUPT_PAYLOAD", "The project payload sections are damaged.");
+        attachment.length = *parsed;
+        attachment.kind = entry.get<std::string>("kind", "");
+        attachment.name = entry.get<std::string>("name", "");
+        attachment.sha256 = entry.get<std::string>("sha256", "");
+        attachments.push_back(std::move(attachment));
+    }
+    return attachments;
+}
+
 std::pair<std::size_t, std::size_t> validatedSectionLengths(const boost::property_tree::ptree& metadata, std::size_t totalSize) {
     std::size_t modelPayloadLength = totalSize;
     if (const auto explicitLength = metadata.get_child_optional("modelPayloadLength")) {
@@ -278,10 +298,36 @@ std::pair<std::size_t, std::size_t> validatedSectionLengths(const boost::propert
         if (!parsed) throw ContainerError("CORRUPT_PAYLOAD", "The project payload sections are damaged.");
         totalResultLength = *parsed;
     }
-    if (modelPayloadLength == 0 || modelPayloadLength > totalSize || totalResultLength != totalSize - modelPayloadLength) {
+    std::size_t totalAttachmentLength = 0;
+    for (const auto& attachment : listedAttachments(metadata)) {
+        if (attachment.length > totalSize - totalAttachmentLength) throw ContainerError("CORRUPT_PAYLOAD", "The project payload sections are damaged.");
+        totalAttachmentLength += attachment.length;
+    }
+    if (modelPayloadLength == 0 || modelPayloadLength > totalSize || totalResultLength > totalSize - modelPayloadLength ||
+        totalAttachmentLength != totalSize - modelPayloadLength - totalResultLength) {
         throw ContainerError("CORRUPT_PAYLOAD", "The project payload sections are damaged.");
     }
     return {modelPayloadLength, totalResultLength};
+}
+
+// The attachments listed, each where it is in the payload and checked against the SHA-256 the header gives it, by which the document refers
+// to it (src/projectFile.mjs decodeProjectBundle: projectFile.attachmentDamaged), and kept, for a project the command line writes. What is
+// in them is read in stage 5 (FMUs in the engine).
+template <typename BytesFn>
+std::vector<ProjectAttachment> checkedAttachments(const boost::property_tree::ptree& metadata, std::size_t firstOffset, BytesFn bytesOf) {
+    auto attachments = listedAttachments(metadata);
+    std::size_t offset = firstOffset;
+    for (std::size_t index = 0; index < attachments.size(); ++index) {
+        auto& attachment = attachments[index];
+        attachment.offset = offset;
+        offset += attachment.length;
+        attachment.bytes = bytesOf(attachment.offset, attachment.length);
+        if (attachment.sha256.empty() ||
+            sha256HexBytes(reinterpret_cast<const unsigned char*>(attachment.bytes.data()), attachment.bytes.size()) != attachment.sha256) {
+            throw ContainerError("CORRUPT_PAYLOAD", "The file \"" + (attachment.name.empty() ? std::to_string(index + 1) : attachment.name) + "\" the project keeps is damaged.");
+        }
+    }
+    return attachments;
 }
 
 bool isChunkedModelHeader(const boost::property_tree::ptree& metadata) {
@@ -685,7 +731,8 @@ OpenedProject openProject(const std::filesystem::path& path, const std::string& 
     if (result.encrypted) {
         auto plaintext = decrypt(parsed, stream, password);
         const auto [modelPayloadLength, totalResultLength] = validatedSectionLengths(parsed.metadata, plaintext.size());
-        static_cast<void>(totalResultLength);
+        result.attachments = checkedAttachments(parsed.metadata, modelPayloadLength + totalResultLength,
+            [&](std::size_t offset, std::size_t length) { return std::string(reinterpret_cast<const char*>(plaintext.data() + offset), length); });
         plaintext.resize(modelPayloadLength);
         if (auto unpacked = unpackEncryptedChunkedModel(plaintext)) {
             auto table = parseAndVerifyChunkTable(
@@ -711,7 +758,11 @@ OpenedProject openProject(const std::filesystem::path& path, const std::string& 
 
     const auto payloadLength = parsed.fileSize - parsed.payloadStart;
     const auto [modelPayloadLength, totalResultLength] = validatedSectionLengths(parsed.metadata, payloadLength);
-    static_cast<void>(totalResultLength);
+    result.attachments = checkedAttachments(parsed.metadata, modelPayloadLength + totalResultLength,
+        [&](std::size_t offset, std::size_t length) {
+            const auto bytes = readExactBytes(stream, parsed.payloadStart + offset, length);
+            return std::string(bytes.begin(), bytes.end());
+        });
     if (isChunkedModelHeader(parsed.metadata)) {
         auto table = parseAndVerifyChunkTable(
             parsed.metadata,

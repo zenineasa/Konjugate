@@ -166,12 +166,11 @@ import {
     expandEdgeGroup,
     hydrateEdgeGroups,
     resolveGroupEdgeForPair,
-    engineDocument,
     stripEdgeGroups,
     unresolvedGroupSymbols
 } from '../edgeGroups.mjs';
 import {
-    arrayMemberAt, arrayMemberById, withArrayMemberImplementation, arrayLiveVariables, arrayTuningVariables, changeArrayDefinition, withArrayLiveLinked, checkRelationshipArray, withArrayFittedValues, withArrayTuningLinked, withArrayTwinLinked, detachArrayMember, fileFormOfHeld, heldComponentBlock, setArrayMemberParameter, unpackRecords, heldRelationshipArrays, largestArrayId, memberCount, relationshipsAlike, separateHeldArray, storeGroupAsRelationshipArray, storeHeldAsArray
+    arrayMemberAt, arrayMemberById, withArrayMemberImplementation, arrayLiveVariables, arrayTuningVariables, changeArrayDefinition, checkRelationshipArray, withArrayFittedValues, withArrayTuningLinked, withArrayTwinLinked, detachArrayMember, fileFormOfHeld, heldComponentBlock, setArrayMemberParameter, unpackRecords, heldRelationshipArrays, largestArrayId, memberCount, relationshipsAlike, separateHeldArray, storeGroupAsRelationshipArray, storeHeldAsArray
 } from '../relationshipArrays.mjs';
 import { endNode, membersMade, modelRelationships, resetMembersMade } from '../modelRelationships.mjs';
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
@@ -2773,12 +2772,12 @@ function arrayMemberNameById(id) {
     return found ? arrayMemberName(found.record, found.member) : undefined;
 }
 
-// A document as the engine is given it, however a run, a fit or a comparison reaches it: an array's live parameter linked to a shared
-// parameter of its own (first, so its id is the one the live controls use), its in ports' test signals applied, its components flattened,
-// its groups' records taken off and its relationship arrays packed as a file holds them (engineDocument).
+// A document as the engine is given it, however a run, a fit or a comparison reaches it: the project as it is. The engine prepares it
+// itself (docs/proposals/engineCommandLine.md, stage 2): an array's live parameter linked to a shared parameter of its own (first, so its
+// id is the one the live controls use), its in ports' test signals applied, its components flattened, its groups' records taken off, its
+// relationship arrays packed as a file holds them and its algebraic states marked, as this did before.
 function documentForEngine(document_) {
-    // executionProjectDocument gives a copy of its own (stripComponents), which engineDocument may change in place.
-    return engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(document_))), { owned: true });
+    return document_;
 }
 
 // How many relationships the model has: its own and every member of its packed arrays.
@@ -11733,7 +11732,8 @@ async function checkNodeConvergence(nodeId) {
     if (!activeResult) return;
     convergenceCheckState.set(nodeId, { status: 'checking' });
     renderStabilityFindings();
-    const document_ = engineDocument(executionProjectDocument(applyRootPortSignals(serializeProjectDocument())));
+    // The project as it is: the engine prepares it (docs/proposals/engineCommandLine.md, stage 2).
+    const document_ = serializeProjectDocument();
     const runConfiguration = {
         name: 'stabilityConvergenceCheck',
         targetTime: activeResult.targetTime, globalTimeStep: activeResult.globalTimeStep, outputInterval: activeResult.outputInterval

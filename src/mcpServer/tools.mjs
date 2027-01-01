@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The tools of Konjugate's MCP server (docs/proposals/mcpServer.md, "The tools"): a few large ones, each taking a whole step of the
 // work. Stage 2: while the app is open, the projects in its windows are models too, by the window's id ("w3", from list_app_projects),
@@ -55,9 +55,10 @@ const offeredMethods = integrationMethods.filter((method) => method.offered !== 
 // Adaptive, as the Run dialog calls it.
 const defaultMethod = 'dormandPrince54';
 
-// The document as the engine reads it, prepared as the app prepares a run (documentForEngine): a component's ports, subsystems opened
-// up, relationship groups taken out, and every relationship array packed as a file holds it, which the engine expands itself, so no
-// member is made here however many an array has (docs/relationshipArrays.md).
+// The document as the engine runs it, prepared as the engine prepares the project it is given (docs/proposals/engineCommandLine.md,
+// stage 2): a component's ports, subsystems opened up, relationship groups taken out, and every relationship array packed as a file holds
+// it, which the engine expands itself, so no member is made here however many an array has (docs/relationshipArrays.md). Only to name
+// the states and nodes of a run's results (entityIndex): the engine is given the project as it is.
 // An array's live parameter linked first to the shared parameter the engine changes for every member.
 export const executionDocument = (document) => engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(document))));
 
@@ -645,7 +646,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             const unplaced = operations.filter((operation) => operation.kind === 'addNode' && operation.position === undefined && operation.ref)
                 .map((operation) => prepared.temporaryReferences[operation.ref]).filter((nodeId) => nodeId !== undefined);
             layOutNewNodes(prepared.document, unplaced);
-            const validation = await validateWithEngine(JSON.stringify(executionDocument(prepared.document)), engineOptions);
+            const validation = await validateWithEngine(JSON.stringify(prepared.document), engineOptions);
             if (!validation.available) throw new Error('Konjugate\'s engine was not found, so the change could not be checked. Nothing was changed.');
             if (!validation.report.valid) {
                 const problems = problemLines(validation.report.issues, prepared.document);
@@ -711,7 +712,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             };
             const prepared = executionDocument(entry.document);
             const started = Date.now();
-            const execution = await startEngineRun(JSON.stringify(prepared), configuration, engineOptions, { retainResult: true, checkpoints: 'none' });
+            const execution = await startEngineRun(JSON.stringify(entry.document), configuration, engineOptions, { retainResult: true, checkpoints: 'none' });
             if (!execution.available) throw new Error('Konjugate\'s engine was not found, so the model could not be run.');
             progress(0, undefined, 'Running');
             let stoppedBy = null;
@@ -848,7 +849,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             let fit;
             try {
                 // An array's parameter linked to a shared parameter of its own for the fit: one variable for every member.
-                fit = await fitWithEngine(JSON.stringify(executionDocument(withArrayTuningLinked(document))), measured, { backend: 'automatic', maxIterations: maxSimulations, maxSeconds }, {
+                fit = await fitWithEngine(JSON.stringify(withArrayTuningLinked(document)), measured, { backend: 'automatic', maxIterations: maxSimulations, maxSeconds }, {
                     ...engineOptions,
                     onStart: ({ requestStop: stop }) => {
                         requestStop = stop;

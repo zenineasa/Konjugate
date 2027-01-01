@@ -1,13 +1,14 @@
 /* Copyright © 2027 Zenin Easa Panthakkalakath */
 
-// The engine's command line as a person or a script uses it (docs/engineCli.md; docs/proposals/engineCommandLine.md, stage 1):
+// The engine's command line as a person or a script uses it (docs/engineCli.md; docs/proposals/engineCommandLine.md, stages 1 and 2):
 //   - each refusal of `run` and `validate` with its code on standard error (`CODE: message`), its exit status, and the same code and values
 //     in a --report; started by the app's launcher (KONJUGATE_CLI_LAUNCHER=1), a project the app still prepares is handed back with 75;
 //   - the low-level forms the app's live runs and validations use, unchanged;
-//   - for every bundled example, either the engine hands it back to the app, or the app's own preparation would leave it as it is, and then
-//     the engine's JSON report, CSV and written project are the app's to the byte (src/main.mjs runCliMode as it was: validateWithEngine,
-//     startEngineRun with the prepared document, resultSignalsToCsv, stampProjectContent and encodeProjectFile);
-//   - the same for a project made to test the writing of numbers, text and the ownership block.
+//   - for every bundled example, either the engine hands it back to the app, or it prepares it as the app did (`prepare`), and then the
+//     engine's JSON report, CSV and written project are the app's to the byte (src/main.mjs runCliMode as it was: validateWithEngine,
+//     startEngineRun with the document the app prepared, resultSignalsToCsv, stampProjectContent and encodeProjectFile);
+//   - the same for a project made to test the writing of numbers, text and the ownership block, for one with subsystems, and for one that
+//     keeps a file (container version 2), which the project written keeps as it was.
 //
 //   node tests/engine/portableCommandLine.mjs <konjugateEngine>
 
@@ -16,7 +17,6 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { matchRunConfiguration } from '../../src/cliArgs.mjs';
 import { applyRootPortSignals } from '../../src/components.mjs';
@@ -113,18 +113,21 @@ try {
     const unlocked = await engine(['validate', locked], { KONJUGATE_PASSWORD: 'correct horse' });
     assert.equal(unlocked.code, 0, unlocked.stderr);
     const keepsFiles = await project(model(), { attachments: [{ kind: 'fmu', name: 'Some.fmu', buffer: Buffer.from('an archive') }] });
-    await refused(['run', keepsFiles, '--target-time', '1'], 'UNSUPPORTED_VERSION', 3, { path: keepsFiles });
+    const damaged = await readFile(keepsFiles);
+    damaged[damaged.length - 1] ^= 1;
+    const damagedPath = join(directory, 'damaged.kjt');
+    await writeFile(damagedPath, damaged);
+    await refused(['validate', damagedPath], 'CORRUPT_PAYLOAD', 3);
     const withSubsystem = await project(model((document) => {
         document.subsystems = [{ id: 9, name: 'Inner' }];
         document.nodes[0].subsystemId = 9;
     }));
-    await refused(['run', withSubsystem, '--target-time', '1'], 'NEEDS_PREPARATION', 3, { path: withSubsystem, feature: 'subsystems' });
     const withProgram = await project(model((document) => {
         document.nodes[0].implementation = { kind: 'python', source: 'x = 1' };
     }));
     await refused(['validate', withProgram], 'NEEDS_PREPARATION', 3, { path: withProgram, feature: 'programs' });
     // Started by the app's launcher, the engine hands such a project back to it without a word.
-    for (const handedBack of [withSubsystem, keepsFiles, notKjt]) {
+    for (const handedBack of [withProgram, notKjt]) {
         const answer = await engine(['validate', handedBack], { KONJUGATE_CLI_LAUNCHER: '1' });
         assert.deepEqual([answer.code, answer.stdout, answer.stderr], [75, '', ''], `${handedBack} should be handed back to the app.`);
     }
@@ -235,10 +238,6 @@ try {
         }
         return found.sort();
     };
-    // The app's preparation leaves a project the engine takes as it was: at most an empty list of subsystems, groups or definitions
-    // taken out, which the engine reads as none.
-    const withoutEmptyLists = (document) => Object.fromEntries(Object.entries(document)
-        .filter(([key, value]) => !(['subsystems', 'edgeGroups', 'subsystemDefinitions'].includes(key) && Array.isArray(value) && value.length === 0)));
     const taken = [];
     const handedBack = [];
     for (const path of await examples(join(root, 'examples'))) {
@@ -249,9 +248,11 @@ try {
             continue;
         }
         const bundle = await decodeProjectBundle(await readFile(path));
-        const document = JSON.parse(bundle.content);
-        const prepared = engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(JSON.parse(bundle.content)))));
-        assert.ok(isDeepStrictEqual(withoutEmptyLists(prepared), withoutEmptyLists(document)), `${name}: the engine takes a project the app's preparation changes.`);
+        const preparedPath = join(directory, `prepared${++made}.json`);
+        const prepare = await engine(['prepare', path, '--output', preparedPath]);
+        assert.equal(prepare.code, 0, prepare.stderr);
+        assert.equal(await readFile(preparedPath, 'utf8'), JSON.stringify(engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(JSON.parse(bundle.content)))))),
+            `${name}: the engine prepares the project as the app did.`);
         assert.equal(await compareWithApp(path, name), 'same', `${name} should run.`);
         taken.push(name);
     }
@@ -283,6 +284,20 @@ try {
     assert.ok(awkwardText.includes('"dup":6'), 'The awkward text is written into the project.');
     await compareWithApp(await project(awkwardText), 'awkward', { targetTime: 1 });
     await compareWithApp(await project(model((document) => { document.copyright = 'Copyright © 2025 Someone'; })), 'legacy copyright', { targetTime: 1 });
+    await compareWithApp(withSubsystem, 'a subsystem', { targetTime: 1 });
+    // A project that keeps a file: the same outputs, and the project written keeps it, as the app's encodeProjectFile wrote it.
+    await compareWithApp(keepsFiles, 'keeps a file', { targetTime: 1 });
+    const keptPath = join(directory, 'kept.kjt');
+    assert.equal((await engine(['run', keepsFiles, '--target-time', '1', '--output-kjt', keptPath])).code, 0);
+    const keptBytes = await readFile(keptPath);
+    const kept = await decodeProjectBundle(keptBytes);
+    const keptByApp = await encodeProjectFile(kept.content, { result: kept.result, attachments: (await decodeProjectBundle(await readFile(keepsFiles))).attachments });
+    // The same container but for the gzip stream of the model, whose bytes zlib's builds may write differently for the same text.
+    const header = (bytes) => ({ ...JSON.parse(bytes.subarray(10, 10 + bytes.readUInt32BE(6)).toString('utf8')), modelPayloadLength: 0 });
+    const resultAndFile = (bytes) => bytes.subarray(bytes.length - kept.result.length - 10);
+    assert.equal(keptBytes[4], 2, 'A project that keeps a file is written as container version 2.');
+    assert.deepEqual(header(keptBytes), header(keptByApp), 'The project written lists its file as the app lists it.');
+    assert.ok(resultAndFile(keptBytes).equals(resultAndFile(keptByApp)), 'The project written keeps its result and its file as the app writes them, to the byte.');
     await compareWithApp(await project(model((document) => { document.copyright = 'Copyright © 2026 Zenin Easa Panthakkalakath'; document.ownership = null; })), 'automatic copyright', { targetTime: 1 });
 
     console.log(`✓ portable command line: every refusal with its code and exit status; the low-level forms unchanged; ${taken.length} bundled examples give the app's report, CSV and project to the byte (${handedBack.length} handed back to the app: ${handedBack.join(', ')}).`);

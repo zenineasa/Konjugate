@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Resolves a node's `kind: "fmi"` implementation (see docs/projectSchema.md) into an ordinary
 // `kind: "cpp"` computational-node-provider implementation, exactly like src/pluginResolver.mjs
@@ -30,7 +30,6 @@ import { chosenFmuInterface, fmuInterfaces, interfaceModelIdentifier, parseModel
 import { chooseInstalledFmuBinary, describeChosenBinary } from './fmiBinary.mjs';
 import { fittedInUse } from './fittedParts.mjs';
 import { bindingTransformsRequirement, fmuAttachmentsRequirement, fmuStartValuesRequirement } from './nodeProgram.mjs';
-import { contentForEngine } from './components.mjs';
 import { installedFmuArchive } from './fmuPackage.mjs';
 import { currentBuildFor, installedBuildInformation } from './fmuBuilds.mjs';
 import { LocalizedError, t } from './i18n.mjs';
@@ -759,8 +758,10 @@ export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
 // src/engineAdapter.mjs runs both passes before every validate/run.
 // `owned`: `content` is the caller's own document, changed in place and given back as a document (resolveReferencesInDocument).
 export async function resolveInstalledFmus(content, { fmuDirectory } = {}, { owned = false } = {}) {
-    // An in port's test signal is the host's too, applied before anything else (docs/proposals/rootPorts.md, stage 6).
-    content = contentForEngine(content);
+    // Text naming no implementation and none of the requirements handled here is given back as it is, unread: a large model is not parsed
+    // for nothing (the engine prepares the project it is given, docs/proposals/engineCommandLine.md, stage 2).
+    if (typeof content === 'string' && !content.includes('\\u') && !content.includes('"implementation"')
+        && ![fmuStartValuesRequirement, fmuAttachmentsRequirement, bindingTransformsRequirement].some((name) => content.includes(`"${name}"`))) return content;
     const document = typeof content === 'string' ? JSON.parse(content) : owned ? content : structuredClone(content);
     let changed = false;
     // An FMU that may be loaded only once in a process (canBeInstantiatedOnlyOncePerProcess) cannot be two nodes: refused, naming them.

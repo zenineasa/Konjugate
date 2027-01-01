@@ -4,6 +4,7 @@
 #include "causalInferenceReport.hpp"
 #include "commandLine.hpp"
 #include "cppToolchain.hpp"
+#include "documentPreparation.hpp"
 #include "fmiImport.hpp"
 #include "modelValidator.hpp"
 #include "nloptBackend.hpp"
@@ -551,6 +552,7 @@ int main(int argc, char** argv) {
                       "       konjugateEngine capabilities | <inspect|validate|run> <project.kjt> [--report report.bin] [--configuration run.json --output result.bin --control-stream protobuf]\n"
                       "       konjugateEngine session <project.kjt> --configuration session.json   (protobuf commands on stdin, events on stdout)\n"
                       "       konjugateEngine convert <result> --output <result>   (a result written as it grew, as a project keeps it)\n"
+                      "       konjugateEngine prepare <project.kjt> --output <document.json>   (the project's document as the engine runs it)\n"
                       "       konjugateEngine infer <series.csv> --report report.json [--skeleton-threshold X] [--coefficient-threshold X] [--validation-fraction X] [--lags 1] [--ridge-penalties 0.01,0.1,1.0,10.0] [--degrees 1,3]\n"
                       "       konjugateEngine fitTable <samples.csv> --configuration fit.json --report report.json\n"
                       "       konjugateEngine fit <project.kjt> <measured.csv> --report report.json [--backend nlopt-bobyqa] [--max-iterations 200] [--max-seconds 600] [--stop-file path] [--progress-stream] [--objective-file objective.json]\n";
@@ -560,10 +562,10 @@ int main(int argc, char** argv) {
     const auto report = optionPath(argc, argv, "--report");
     const auto configurationPath = optionPath(argc, argv, "--configuration");
     const auto outputPath = optionPath(argc, argv, "--output");
-    if ((command != "inspect" && command != "validate" && command != "run" && command != "infer" && command != "fit" && command != "session" && command != "convert") ||
+    if ((command != "inspect" && command != "validate" && command != "run" && command != "infer" && command != "fit" && command != "session" && command != "convert" && command != "prepare") ||
         ((command == "inspect" || command == "validate" || command == "infer" || command == "fit") && report.empty()) ||
         (command == "run" && (configurationPath.empty() || outputPath.empty())) ||
-        (command == "convert" && outputPath.empty()) ||
+        ((command == "convert" || command == "prepare") && outputPath.empty()) ||
         (command == "session" && configurationPath.empty()) ||
         (command == "fit" && argc < 4)) {
         std::cerr << "The selected command requires its report, configuration, and output paths.\n";
@@ -595,6 +597,15 @@ int main(int argc, char** argv) {
         }
         const auto passwordValue = std::getenv("KONJUGATE_PASSWORD");
         auto opened = konjugate::openProject(argv[2], passwordValue ? passwordValue : "");
+        // The project as it is, prepared here as the app prepared it (docs/proposals/engineCommandLine.md, stage 2): its subsystems
+        // flattened, its groups' records taken out, its arrays packed and its algebraic states marked. One prepared already is as it was.
+        if (command == "prepare") {
+            std::ofstream out(outputPath, std::ios::binary | std::ios::trunc);
+            out << konjugate::preparedDocumentText(opened);
+            out.close();
+            konjugate::exitImmediately(out ? 0 : 5);
+        }
+        konjugate::prepareOpenedProject(opened);
         boost::property_tree::ptree document;
         konjugate::ValidationResult result;
         std::unique_ptr<konjugate::ChunkedModelSource> chunkedSource;

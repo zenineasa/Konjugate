@@ -6,11 +6,13 @@
 //   konjugate run <project.kjt> [--configuration <name|id|file.json>] [--target-time <s>] [--record-array-parts]
 //                               [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]
 //   konjugate validate <project.kjt> [--report <file.json>]
+// both with [--library <dir>] [--toolchains <dir>] [--cache <dir>] (runFolders.hpp; stage 3): the plugins the project names are found in
+// the library (pluginResolution.hpp) and its programs' toolchains in the toolchains folder (toolchains.hpp), their builds in the cache.
 // `run` with `--output <result>` (the app's live runs) and `validate` with a report that is not .json (the app's protobuf report) keep their
 // low-level forms in main.cpp. A refusal is written to stderr as `CODE: message`, in English with a stable code, and, with --report, as
 // JSON holding the code, the message and its values. The app's `konjugate --cli run|validate` starts the engine with the same arguments
-// (src/cliLauncher.mjs), and falls back to its own path for a project the engine refuses with NEEDS_PREPARATION, UNSUPPORTED_VERSION or
-// UNSUPPORTED_FILE_FORMAT.
+// (src/cliLauncher.mjs), adding the app's folders, and falls back to its own path for a project the engine refuses with NEEDS_PREPARATION
+// (until stage 5: FMUs), UNSUPPORTED_VERSION or UNSUPPORTED_FILE_FORMAT.
 
 #include "jsonText.hpp"
 #include "projectContainer.hpp"

@@ -1,4 +1,4 @@
-// Copyright © 2026 Zenin Easa Panthakkalakath
+// Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 import { access, readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
@@ -19,6 +19,7 @@ const expectedFiles = [
     join('thirdPartyLicenses', 'protobuf.txt'),
     join('thirdPartyLicenses', 'utf8Range.txt'),
     join('thirdPartyLicenses', 'zlib.txt'),
+    join('thirdPartyLicenses', 'zstd.txt'),
     // Konjugate's Python (ThirdPartyNotices.md, "Konjugate's Python"): CPython's own licence and those of what it carries.
     ...['cpython', 'pip', 'openssl', 'sqlite', 'libffi', 'expat', 'mpdecimal', 'liblzma', 'bzip2', 'zlib', 'zlibNg', 'zstd', 'libedit', 'ncurses', 'libuuid']
         .map((name) => join('thirdPartyLicenses', 'python', `${name}.txt`)),
@@ -64,7 +65,8 @@ const expectedLicenseContent = {
     'nlopt.txt': 'Massachusetts Institute of Technology',
     'protobuf.txt': 'Copyright 2008 Google Inc',
     'utf8Range.txt': 'Copyright (c) 2019 Yibo Cai',
-    'zlib.txt': 'Jean-loup Gailly and Mark Adler'
+    'zlib.txt': 'Jean-loup Gailly and Mark Adler',
+    'zstd.txt': 'For Zstandard software'
 };
 expectedLicenseContent[join('python', 'cpython.txt')] = 'PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2';
 expectedLicenseContent[join('python', 'pip.txt')] = 'The pip developers';

@@ -16,9 +16,11 @@
 
 #include "jsonText.hpp"
 #include "projectContainer.hpp"
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace konjugate {
 
@@ -28,11 +30,27 @@ bool mayNeedPreparation(std::string_view json);
 // Prepares the document in place; whether anything changed.
 bool prepareDocument(jsonText::Value& document);
 
-// The model's text prepared (JSON.stringify of the prepared document), or nothing when preparing changes nothing.
-std::optional<std::string> preparedModelText(std::string_view json);
+// A step of the engine's own after the preparation, on the prepared document (stage 3: the plugins resolved, pluginResolution.hpp):
+// `names` are what it reads before it changes anything, each written after a quote (with its closing quote when it is a whole key or value),
+// looked for in the preparation's own pass over the text; `apply` changes the document and says whether it did.
+struct DocumentStep {
+    std::vector<std::string_view> names;
+    std::function<bool(jsonText::Value&)> apply;
+};
+
+// What a model's text may need, from one pass over it: the preparation (mayNeedPreparation), and the step after it (its names).
+struct PreparationNeeds {
+    bool preparation = false;
+    bool step = false;
+};
+PreparationNeeds preparationNeeds(std::string_view json, const DocumentStep* after);
+
+// The model's text prepared (JSON.stringify of the prepared document), or nothing when preparing changes nothing. `after`, when given, runs
+// on the prepared document too.
+std::optional<std::string> preparedModelText(std::string_view json, const DocumentStep* after = nullptr);
 
 // An opened project's model prepared in place: its text, or, for a model read in chunks, a reader of the prepared model's chunks.
-void prepareOpenedProject(OpenedProject& opened);
+void prepareOpenedProject(OpenedProject& opened, const DocumentStep* after = nullptr);
 
 // The opened project's model as the engine runs it, as JSON.stringify writes it, whether or not preparing changed it (`prepare`).
 std::string preparedDocumentText(OpenedProject& opened);

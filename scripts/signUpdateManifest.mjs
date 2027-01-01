@@ -1,7 +1,8 @@
-// Copyright © 2026 Zenin Easa Panthakkalakath
+// Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 // The release's update manifest, signed (src/updateManifest.mjs, docs/proposals/autoUpdates.md): the size and SHA-512 of every file in the
-// folder the app updates itself from (each AppImage; each macOS ZIP once the release has them), written beside them as
+// folder the app updates itself from (each AppImage; each macOS ZIP once the release has them), and of each packed toolchain, which the
+// engine's `konjugate toolchains install` downloads and checks against it (docs/proposals/engineCommandLine.md, stage 3), written beside them as
 // update-manifest.json, and its signature, ECDSA P-521 and ML-DSA-87, as update-manifest.sig.json. The release keys are read from the
 // environment, as the release workflow gives them from its secrets; the signature is checked against the public keys the app carries
 // before anything is written, so a release can never carry a signature the app would refuse.
@@ -14,8 +15,8 @@ import { readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createUpdateManifest, manifestFileName, signatureFileName, signUpdateManifest, verifyUpdateManifest } from '../src/updateManifest.mjs';
 
-// The files the app updates itself from.
-export const updateFilePattern = /(\.AppImage|-macos-(arm64|x64)\.zip)$/;
+// The files the app updates itself from, and Konjugate's toolchains (<name>-<version>-<platform>.tar.zst, scripts/packToolchains.mjs).
+export const updateFilePattern = /(\.AppImage|-macos-(arm64|x64)\.zip|-(darwin|win32|linux)-(arm64|x64)\.tar\.zst)$/;
 
 async function describe(path, name) {
     const hash = createHash('sha512');

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -75,15 +75,17 @@ test('a file is the manifest\'s only with its size and SHA-512', async (context)
     assert.equal(await fileMatchesManifest(manifest, 'Konjugate-3.1.0-aarch64.AppImage', join(directory, 'good')), false, 'a file it does not list');
 });
 
-test('the release script lists the AppImages and macOS ZIPs, signs, checks its own signature, and writes both files', async (context) => {
+test('the release script lists the AppImages, macOS ZIPs and packed toolchains, signs, checks its own signature, and writes both files', async (context) => {
     const directory = await mkdtemp(join(tmpdir(), 'konjugate-release-'));
     context.after(() => rm(directory, { recursive: true, force: true }));
-    for (const name of ['Konjugate-3.1.0-x86_64.AppImage', 'Konjugate-3.1.0-aarch64.AppImage', 'Konjugate-3.1.0-macos-arm64.zip', 'Konjugate-3.1.0-x64-setup.exe', 'Konjugate-3.1.0-arm64.dmg', 'Konjugate-3.1.0-x86_64.AppImage.zsync']) {
+    for (const name of ['Konjugate-3.1.0-x86_64.AppImage', 'Konjugate-3.1.0-aarch64.AppImage', 'Konjugate-3.1.0-macos-arm64.zip', 'Konjugate-3.1.0-x64-setup.exe', 'Konjugate-3.1.0-arm64.dmg', 'Konjugate-3.1.0-x86_64.AppImage.zsync',
+        'zig-0.16.0-darwin-arm64.tar.zst', 'python-3.13.13-linux-x64.tar.zst', 'zig-0.16.0-darwin-arm64.tar.zst.json']) {
         await writeFile(join(directory, name), Buffer.from(name));
     }
     const { privateKeys, publicKeys } = keyPair();
     const names = await writeSignedUpdateManifest({ folder: directory, version: '3.1.0', privateKeys, publicKeys });
-    assert.deepEqual(names, ['Konjugate-3.1.0-aarch64.AppImage', 'Konjugate-3.1.0-macos-arm64.zip', 'Konjugate-3.1.0-x86_64.AppImage']);
+    // The toolchains too, which the engine's `konjugate toolchains install` checks against it (docs/proposals/engineCommandLine.md, stage 3).
+    assert.deepEqual(names, ['Konjugate-3.1.0-aarch64.AppImage', 'Konjugate-3.1.0-macos-arm64.zip', 'Konjugate-3.1.0-x86_64.AppImage', 'python-3.13.13-linux-x64.tar.zst', 'zig-0.16.0-darwin-arm64.tar.zst']);
     const manifest = verifyUpdateManifest({ manifestBytes: await readFile(join(directory, 'update-manifest.json')), signatureBytes: await readFile(join(directory, 'update-manifest.sig.json')), version: '3.1.0', publicKeys });
     assert.ok(await fileMatchesManifest(manifest, 'Konjugate-3.1.0-macos-arm64.zip', join(directory, 'Konjugate-3.1.0-macos-arm64.zip')));
     // With keys the app does not carry, the script refuses before writing: a release never carries a signature the app would refuse.

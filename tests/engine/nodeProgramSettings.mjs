@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // A node program's settings and the ports that follow them (docs/proposals/solverPlugins.md, recommendations 2 and 3). A Python and a C++
 // node program read their node's `implementation.settings` in describe() and initialize(): the number of outputs follows a count, a gain
@@ -122,12 +122,16 @@ function programNode(id, kind, source, settings, outputKeys) {
 
 const directory = await mkdtemp(join(tmpdir(), 'konjugate-node-settings-'));
 try {
-    const runModel = async (name, nodes, providers) => {
+    // `folders`: the engine's plugin library and the project's folder (--library, --project-directory), for a model whose plugins it
+    // resolves; an empty library by default, so nothing of this computer's Konjugate is read.
+    const emptyLibrary = join(directory, 'emptyLibrary');
+    await mkdir(emptyLibrary, { recursive: true });
+    const runModel = async (name, nodes, providers, folders = ['--library', emptyLibrary]) => {
         const project = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes, edges: [] };
         const input = join(directory, `${name}.kjt`);
         await writeFile(input, await encodeProjectFile(JSON.stringify(project)));
         await writeFile(join(directory, `${name}.json`), JSON.stringify({ name, targetTime: 0.3, globalTimeStep: 0.1, outputInterval: 0.1, providers }));
-        const result = await execute(['run', input, '--configuration', join(directory, `${name}.json`), '--output', join(directory, `${name}.bin`)]);
+        const result = await execute(['run', input, '--configuration', join(directory, `${name}.json`), '--output', join(directory, `${name}.bin`), ...folders]);
         assert.equal(result.code, 0, `${name} did not run: ${result.diagnostics}`);
         const decoded = decodeResultFile(await readFile(join(directory, `${name}.bin`)));
         const last = decoded.samples.at(-1);
@@ -205,9 +209,10 @@ try {
         assert.equal(report.remembers, false);
     }
 
-    // A plugin's node programs (recommendation 1): installed as Extensions installs them, resolved by the desktop's resolver with a folder
-    // setting found from the project's folder, and run; each result equal, every sample bit for bit, to the same program given inline with
-    // the same settings. The Python program imports a module beside it in the plugin, which it can only when it runs from its own file.
+    // A plugin's node programs (recommendation 1): installed as Extensions installs them, resolved by the engine from the library it is
+    // given (docs/proposals/engineCommandLine.md, stage 3) with a folder setting found from the project's folder, as the desktop's resolver
+    // resolves them, and run; each result equal, every sample bit for bit, to the same program given inline with the same settings. The
+    // Python program imports a module beside it in the plugin, which it can only when it runs from its own file.
     {
         const pluginRoot = join(directory, 'plugins', 'example.solver', '1.0.0');
         await mkdir(pluginRoot, { recursive: true });
@@ -246,7 +251,8 @@ try {
         assert.deepEqual(python.settings, { case: join(project, 'cases', 'channel'), count: 2, gain: 1.5, label: 'inlet', flag: true });
         assert.deepEqual(cpp.settings, { count: 3 });
         const providers = { executionMode: 'inProcess', python: { sdkPath: pythonSdkPath }, cpp: { sdkPath: engineRoot } };
-        const fromPlugin = await runModel('plugin', resolved.nodes.map((node) => ({ ...node, implementation: { ...node.implementation, kind: node.implementation.kind } })), providers);
+        const library = ['--library', directory, '--project-directory', project];
+        const fromPlugin = await runModel('plugin', model.nodes, providers, library);
         const inline = await runModel('inline', [
             programNode(1, 'python', pythonSource, python.settings, keys),
             programNode(2, 'cpp', cppSource, cpp.settings, ['out0', 'out1', 'out2'])
@@ -264,18 +270,18 @@ try {
         assert.equal(inline.plugins, undefined, 'A run with no plugin program records none.');
         // Two nodes running one program are one entry, used by both; a node switched off runs nothing and is not named.
         const shared = await runModel('pluginShared', [
-            ...resolved.nodes.slice(1),
-            { ...resolved.nodes[1], id: 3, name: 'Node 3', states: resolved.nodes[1].states.map((state) => ({ ...state, id: state.id + 100 })),
-                implementation: { ...resolved.nodes[1].implementation, bindings: [{ key: 'drive', kind: 'state', stateId: 301 }], outputs: resolved.nodes[1].implementation.outputs.map((output) => ({ ...output, stateId: output.stateId + 100 })) } },
-            { ...resolved.nodes[0], enabled: false }
-        ], providers);
+            ...model.nodes.slice(1),
+            { ...model.nodes[1], id: 3, name: 'Node 3', states: model.nodes[1].states.map((state) => ({ ...state, id: state.id + 100 })),
+                implementation: { ...model.nodes[1].implementation, bindings: [{ key: 'drive', kind: 'state', stateId: 301 }], outputs: model.nodes[1].implementation.outputs.map((output) => ({ ...output, stateId: output.stateId + 100 })) } },
+            { ...model.nodes[0], enabled: false }
+        ], providers, library);
         assert.deepEqual(shared.plugins.map((entry) => [entry.providerId, entry.usedBy]), [['example.cppConfigured', [{ kind: 'node', id: 2 }, { kind: 'node', id: 3 }]]]);
         // A text setting written wholly as a number, or as true, arrives as text when the plugin declares it text (`textSettings`, which the
         // resolver writes from the declarations); a number setting still arrives as a number.
         const textual = JSON.parse(await resolveInstalledPlugins({ ...model, nodes: [pluginNode(1, 'example.configured', keys, { case: { relativePath: 'cases/channel' }, label: '42' })] },
             { pluginDirectory: directory, projectDirectory: project }));
         assert.deepEqual(textual.nodes[0].implementation.textSettings, ['case', 'label'], 'The settings declared as text, a folder or a file.');
-        const numberLabel = await runModel('pluginTextSetting', textual.nodes, providers);
+        const numberLabel = await runModel('pluginTextSetting', [pluginNode(1, 'example.configured', keys, { case: { relativePath: 'cases/channel' }, label: '42' })], providers, library);
         assert.equal(numberLabel(113), 2, 'The label "42" arrived as text, two characters.');
         assert.equal(numberLabel(111), 3.0, 'The gain, a number, arrived as one.');
         // Only a plugin's resolved entry is read from its file. A model's own program whose source is one line naming a file is that line,
@@ -293,6 +299,15 @@ try {
         forged.implementation.sourceIsEntryPath = true;
         const unforged = JSON.parse(await resolveInstalledPlugins({ format: 'konjugate', version: 1, edges: [], nodes: [forged] }, { pluginDirectory: directory }));
         assert.equal(Object.hasOwn(unforged.nodes[0].implementation, 'sourceIsEntryPath'), false, 'A model cannot mark its own program as a plugin\'s entry.');
+        // Nor in the engine, which resolves a model's plugins itself: a program marked so is not read from the file it names, and a
+        // document resolved before it is given is not believed either.
+        const forgedRun = await (async () => {
+            const input = join(directory, 'forged.kjt');
+            await writeFile(input, await encodeProjectFile(JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [forged], edges: [] })));
+            await writeFile(join(directory, 'forged.json'), JSON.stringify({ targetTime: 0.3, globalTimeStep: 0.1, outputInterval: 0.1, providers }));
+            return execute(['run', input, '--configuration', join(directory, 'forged.json'), '--output', join(directory, 'forged.bin'), ...library]);
+        })();
+        assert.notEqual(forgedRun.code, 0, 'A program marked as a plugin\'s entry by the model is not read from the file it names.');
         assert.equal(python.sourceIsEntryPath, true, 'A plugin\'s resolved entry is marked.');
 
         // describeNodeProgram from the plugin's own file, its sibling module found.

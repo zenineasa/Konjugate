@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #pragma once
 
@@ -15,6 +15,14 @@ namespace konjugate::cppToolchain {
 // no auto-detection here; a Windows caller with no override falls through to "c++" too, exactly
 // as buildNativeArtifact's predecessor did).
 std::string resolveCompiler(const std::string& overrideCompiler);
+
+// A program run to its end, as a compiler is (never through a shell): whether it exited with 0, and what it wrote to its output and error
+// together. Run in `workingDirectory` when one is given. Used to find, check and make ready the toolchains (toolchains.cpp).
+struct ProgramRun {
+    bool success = false;
+    std::string output;
+};
+ProgramRun runProgram(const std::string& program, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory = {});
 
 // Compiles sourcePath together with gluePath (two existing files on disk, linked in one compiler
 // invocation) against includeDirectory, producing either a shared library (sharedLibrary=true) or

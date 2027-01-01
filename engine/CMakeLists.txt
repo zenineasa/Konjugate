@@ -35,6 +35,10 @@ find_package(Protobuf REQUIRED)
 find_package(Threads REQUIRED)
 find_package(Eigen3 CONFIG REQUIRED)
 find_package(NLopt CONFIG REQUIRED)
+# zstd unpacks Konjugate's toolchain archives (src/toolchains.cpp, docs/proposals/engineCommandLine.md, stage 3); the web edition has none.
+if(NOT EMSCRIPTEN)
+    find_package(zstd CONFIG REQUIRED)
+endif()
 find_path(BOOST_INCLUDE_DIR boost/property_tree/json_parser.hpp REQUIRED)
 
 protobuf_generate_cpp(PROTOCOL_SOURCES PROTOCOL_HEADERS "${CMAKE_CURRENT_SOURCE_DIR}/../protocol/engineProtocol.proto")
@@ -130,7 +134,7 @@ configure_file(
     "${CMAKE_BINARY_DIR}/ThirdPartyNotices.md"
     COPYONLY
 )
-foreach(licenseFile apache2.txt metis.txt gklib.txt boostSoftwareLicense1.0.txt nlopt.txt protobuf.txt utf8Range.txt zlib.txt)
+foreach(licenseFile apache2.txt metis.txt gklib.txt boostSoftwareLicense1.0.txt nlopt.txt protobuf.txt utf8Range.txt zlib.txt zstd.txt)
     configure_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/../thirdPartyLicenses/${licenseFile}"
         "${CMAKE_BINARY_DIR}/thirdPartyLicenses/${licenseFile}"
@@ -175,6 +179,9 @@ add_library(konjugateCore STATIC
     src/partitionPlan.cpp
     src/partitionRuntime.cpp
     src/projectContainer.cpp
+    src/pluginResolution.cpp
+    src/runFolders.cpp
+    src/toolchains.cpp
     src/cppToolchain.cpp
     src/fmiImport.cpp
     src/programUnits.cpp
@@ -191,6 +198,9 @@ add_library(konjugateCore STATIC
 target_include_directories(konjugateCore PUBLIC include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(konjugateCore PUBLIC ZLIB::ZLIB OpenSSL::Crypto protobuf::libprotobuf Threads::Threads Eigen3::Eigen NLopt::nlopt ${CMAKE_DL_LIBS})
 target_compile_definitions(konjugateCore PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS})
+if(NOT EMSCRIPTEN)
+    target_link_libraries(konjugateCore PUBLIC $<IF:$<TARGET_EXISTS:zstd::libzstd_shared>,zstd::libzstd_shared,zstd::libzstd_static>)
+endif()
 # The Konjugate release the engine belongs to, which a project its command line writes names as saved with (src/commandLine.cpp): the
 # app's version in package.json, read again whenever that file changes.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../package.json" KONJUGATE_PACKAGE_JSON)
@@ -199,7 +209,7 @@ if(KONJUGATE_PACKAGE_JSON_ERROR)
     set(KONJUGATE_RELEASE_VERSION "")
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../package.json")
-set_source_files_properties(src/commandLine.cpp PROPERTIES COMPILE_DEFINITIONS "KONJUGATE_VERSION=\"${KONJUGATE_RELEASE_VERSION}\"")
+set_source_files_properties(src/commandLine.cpp src/toolchains.cpp src/pluginResolution.cpp PROPERTIES COMPILE_DEFINITIONS "KONJUGATE_VERSION=\"${KONJUGATE_RELEASE_VERSION}\"")
 # METIS is linked only by the targets that use partitionPlan.cpp (here and executionPlanTests, parameterFittingTests), not every test.
 if(KONJUGATE_HAS_METIS)
     target_include_directories(konjugateCore PRIVATE ${METIS_INCLUDE_DIR})
@@ -316,6 +326,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/../thirdPartyLicenses/protobuf.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/../thirdPartyLicenses/utf8Range.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/../thirdPartyLicenses/zlib.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../thirdPartyLicenses/zstd.txt"
     DESTINATION thirdPartyLicenses
 )
 

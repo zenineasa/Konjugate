@@ -13,7 +13,10 @@
 #include "konjugate/processExit.hpp"
 #include "parameterFittingReport.hpp"
 #include "partitionPlan.hpp"
+#include "pluginResolution.hpp"
 #include "projectContainer.hpp"
+#include "runFolders.hpp"
+#include "toolchains.hpp"
 #include "relationshipArrays.hpp"
 #include "providerRuntime.hpp"
 #include "resultWriter.hpp"
@@ -31,6 +34,7 @@
 #include <iostream>
 #include <sstream>
 #include <algorithm>
+#include <functional>
 #include <vector>
 #if defined(_WIN32) || defined(_MSC_VER)
 #include <fcntl.h>
@@ -186,6 +190,24 @@ std::vector<double> parseDoubleList(const std::string& csv) {
     return values;
 }
 
+// A program command's toolchains (checkProgram, testProgram, describeProgram, describeNodeProgram), completed as a run's are (toolchains.cpp):
+// the engine's SDK, and, when the app gives its Settings (providers.toolchainSettings), the compiler or Python by its rule, made ready.
+konjugate::ProviderConfiguration programProviders(const boost::property_tree::ptree& check, int argc, char** argv, const std::string& kind) {
+    boost::property_tree::ptree providers;
+    if (const auto given = check.get_child_optional("providers")) providers = *given;
+    konjugate::toolchains::Needs needs;
+    needs.cpp = kind == "cpp";
+    needs.python = kind == "python";
+    konjugate::toolchains::completeProviders(providers, konjugate::runFoldersFrom(argc, argv), needs, false);
+    konjugate::ProviderConfiguration providerConfig;
+    providerConfig.cppCompiler = providers.get<std::string>("cpp.compiler", "");
+    providerConfig.cppSdkPath = providers.get<std::string>("cpp.sdkPath", "");
+    providerConfig.pythonInterpreter = providers.get<std::string>("python.interpreter", "");
+    providerConfig.pythonSdkPath = providers.get<std::string>("python.sdkPath", "");
+    providerConfig.buildDirectory = providers.get<std::string>("buildDirectory", "");
+    return providerConfig;
+}
+
 konjugate::InferenceConfig inferenceConfigFromArgs(int argc, char** argv) {
     konjugate::InferenceConfig config;
     const auto skeletonThreshold = optionPath(argc, argv, "--skeleton-threshold").string();
@@ -251,6 +273,8 @@ int main(int argc, char** argv) {
 
     // Says whether an objective file (the one `fit --objective-file` reads) is a usable objective, as one line of JSON on stdout, so the
     // app can tell a person what is wrong as they write it, with the same rules the fit applies. Exit status 0 either way.
+    // Konjugate's toolchains installed from the release (toolchains.cpp; docs/proposals/engineCommandLine.md, stage 3).
+    if (argc >= 2 && std::string(argv[1]) == "toolchains") konjugate::toolchains::installCommand(argc, argv);
     if (argc == 3 && std::string(argv[1]) == "check-objective") {
         std::string message;
         try {
@@ -432,12 +456,7 @@ int main(int argc, char** argv) {
         }
         boost::property_tree::ptree check;
         boost::property_tree::read_json(configurationOption, check);
-        konjugate::ProviderConfiguration providerConfig;
-        providerConfig.cppCompiler = check.get<std::string>("providers.cpp.compiler", "");
-        providerConfig.cppSdkPath = check.get<std::string>("providers.cpp.sdkPath", "");
-        providerConfig.pythonInterpreter = check.get<std::string>("providers.python.interpreter", "");
-        providerConfig.pythonSdkPath = check.get<std::string>("providers.python.sdkPath", "");
-        providerConfig.buildDirectory = check.get<std::string>("providers.buildDirectory", "");
+        auto providerConfig = programProviders(check, argc, argv, check.get<std::string>("kind", "python"));
         std::unordered_map<std::string, double> inputs;
         if (const auto given = check.get_child_optional("inputs")) for (const auto& [key, value] : *given) inputs[key] = value.get_value<double>();
         const auto kind = check.get<std::string>("kind", "python");
@@ -462,12 +481,7 @@ int main(int argc, char** argv) {
         }
         boost::property_tree::ptree check;
         boost::property_tree::read_json(configurationOption, check);
-        konjugate::ProviderConfiguration providerConfig;
-        providerConfig.cppCompiler = check.get<std::string>("providers.cpp.compiler", "");
-        providerConfig.cppSdkPath = check.get<std::string>("providers.cpp.sdkPath", "");
-        providerConfig.pythonInterpreter = check.get<std::string>("providers.python.interpreter", "");
-        providerConfig.pythonSdkPath = check.get<std::string>("providers.python.sdkPath", "");
-        providerConfig.buildDirectory = check.get<std::string>("providers.buildDirectory", "");
+        auto providerConfig = programProviders(check, argc, argv, check.get<std::string>("kind", "python"));
         std::unordered_map<std::string, double> inputs;
         if (const auto given = check.get_child_optional("inputs")) for (const auto& [key, value] : *given) inputs[key] = value.get_value<double>();
         konjugate::ProgramPortUnits ports;
@@ -492,13 +506,8 @@ int main(int argc, char** argv) {
         }
         boost::property_tree::ptree check;
         boost::property_tree::read_json(configurationOption, check);
-        konjugate::ProviderConfiguration providerConfig;
+        auto providerConfig = programProviders(check, argc, argv, check.get<std::string>("kind", "python"));
         providerConfig.executionMode = konjugate::ProviderExecutionMode::inProcess;
-        providerConfig.cppCompiler = check.get<std::string>("providers.cpp.compiler", "");
-        providerConfig.cppSdkPath = check.get<std::string>("providers.cpp.sdkPath", "");
-        providerConfig.pythonInterpreter = check.get<std::string>("providers.python.interpreter", "");
-        providerConfig.pythonSdkPath = check.get<std::string>("providers.python.sdkPath", "");
-        providerConfig.buildDirectory = check.get<std::string>("providers.buildDirectory", "");
         std::string settings;
         try {
             settings = konjugate::nodeProgramSettingsJson(check);
@@ -605,7 +614,37 @@ int main(int argc, char** argv) {
             out.close();
             konjugate::exitImmediately(out ? 0 : 5);
         }
+        // Its plugins resolved from the library (pluginResolution.cpp, stage 3), as the app resolved them before handing it over.
+        const auto folders = konjugate::runFoldersFrom(argc, argv);
+#ifndef __EMSCRIPTEN__
+        // A node's file and folder settings are found first from its project's folder, which the app names (--project-directory): the
+        // file given here is the app's copy in a folder of its own. None for a project not saved.
+        const auto projectDirectory = optionPath(argc, argv, "--project-directory");
+        const konjugate::PluginLibrary pluginLibrary{folders.library, projectDirectory.empty() ? std::filesystem::path() : std::filesystem::absolute(projectDirectory), konjugate::konjugateVersion()};
+        const konjugate::DocumentStep pluginStep{konjugate::pluginResolutionNames(),
+            [&pluginLibrary](konjugate::jsonText::Value& prepared) { return konjugate::resolvePlugins(prepared, pluginLibrary); }};
+        konjugate::prepareOpenedProject(opened, &pluginStep);
+#else
         konjugate::prepareOpenedProject(opened);
+#endif
+        // What its programs need of the toolchains (toolchains.cpp), for the commands that run them: read from its text, before the text is
+        // let go. Python when the text names it, as the app decided (engineAdapter.mjs mentionsPython); C++ read from the document below,
+        // only when the text names it at all.
+        konjugate::toolchains::Needs needs;
+        const bool runsPrograms = command == "run" || command == "session" || command == "fit";
+        const auto names = konjugate::toolchains::textNames;
+        bool mentionsPython = false;
+        bool mentionsCpp = false;
+        if (runsPrograms && !opened.chunked) {
+            mentionsPython = names(opened.json, "python");
+            mentionsCpp = names(opened.json, "\"cpp\"");
+        } else if (runsPrograms) {
+            for (std::size_t index = 0; index < opened.chunks->chunkCount(); ++index) {
+                const auto chunk = opened.chunks->readChunkJson(index);
+                needs.python = needs.python || names(chunk, "python");
+                needs.cpp = needs.cpp || names(chunk, "\"cpp\"");
+            }
+        }
         boost::property_tree::ptree document;
         konjugate::ValidationResult result;
         std::unique_ptr<konjugate::ChunkedModelSource> chunkedSource;
@@ -622,6 +661,8 @@ int main(int argc, char** argv) {
                 document.swap(callbacks.output());
             }
             std::string{}.swap(opened.json);
+            if (mentionsCpp) needs = konjugate::toolchains::needsOf(document, mentionsPython);
+            else needs.python = mentionsPython;
             // Relationship arrays (docs/relationshipArrays.md): validation and compiling read each array's members one at a time; a fit, which
             // writes the values it tries into the model's relationships, works on them expanded, as the app would store them separately.
             if (command == "fit") konjugate::expandRelationshipArrays(document);
@@ -671,6 +712,22 @@ int main(int argc, char** argv) {
                 boost::property_tree::ptree runConfiguration;
                 boost::property_tree::read_json(configurationPath.string(), runConfiguration);
                 if (const auto providers = runConfiguration.get_child_optional("providers")) problem.providers = *providers;
+            }
+            // The trials' toolchains, and an objective program's, found as a run's are (toolchains.cpp).
+            if (!problem.providers.empty()) {
+                auto fitNeeds = needs;
+                if (problem.program) {
+                    fitNeeds.cpp = fitNeeds.cpp || problem.program->language == "cpp";
+                    fitNeeds.python = fitNeeds.python || problem.program->language == "python";
+                }
+                konjugate::toolchains::completeProviders(problem.providers, folders, fitNeeds, false);
+                if (problem.program) {
+                    if (problem.program->cppCompiler.empty()) problem.program->cppCompiler = problem.providers.get<std::string>("cpp.compiler", "");
+                    if (problem.program->pythonInterpreter.empty()) problem.program->pythonInterpreter = problem.providers.get<std::string>("python.interpreter", "");
+                    if (problem.program->cppSdkPath.empty()) problem.program->cppSdkPath = problem.providers.get<std::string>("cpp.sdkPath", "");
+                    if (problem.program->pythonSdkPath.empty()) problem.program->pythonSdkPath = problem.providers.get<std::string>("python.sdkPath", "");
+                    if (problem.program->buildDirectory.empty()) problem.program->buildDirectory = problem.providers.get<std::string>("buildDirectory", "");
+                }
             }
             const auto backendOption = optionPath(argc, argv, "--backend").string();
             if (!backendOption.empty()) problem.optimizerBackendId = backendOption;
@@ -773,6 +830,16 @@ int main(int argc, char** argv) {
         }
         boost::property_tree::ptree configuration;
         boost::property_tree::read_json(configurationPath.string(), configuration);
+        // Its programs' toolchains, found and made ready as the app did before it started the engine (toolchains.cpp, stage 3).
+        if (const auto providers = configuration.get_child_optional("providers")) {
+            // A node's C++ program, which runs only in process, looked for in a chunked model's nodes when its text names C++ at all.
+            if (chunkedSource && needs.cpp) {
+                chunkedSource->forEachNode([&needs](const boost::property_tree::ptree& node) {
+                    if (node.get<std::string>("implementation.kind", "") == "cpp") needs.inProcessNodeProvider = true;
+                });
+            }
+            konjugate::toolchains::completeProviders(*providers, folders, needs, false);
+        }
         auto executionPlan = result.plan;
         // A session always speaks protobuf both ways (docs/proposals/liveEngineSession.md): commands on stdin, samples and replies
         // on stdout, until stdin closes.
@@ -822,7 +889,15 @@ int main(int argc, char** argv) {
         konjugate::exitImmediately(error.code == "PASSWORD_REQUIRED" || error.code == "DECRYPTION_FAILED" || error.code == "UNSUPPORTED_ENCRYPTION" ? 4 : 3);
     } catch (const std::exception& error) {
         sendRunFailure(failureEvents, error);
-        std::cerr << "ENGINE_FAILURE: " << error.what() << '\n';
+        // A plugin that cannot be used is said by its code (PLUGIN_NOT_INSTALLED, ...), as the app's resolver said it.
+        const auto* coded = dynamic_cast<const konjugate::MessageCode*>(&error);
+        const auto pluginCode = coded ? konjugate::pluginRefusalCode(coded->code()) : std::string();
+        std::cerr << (pluginCode.empty() ? std::string("ENGINE_FAILURE") : pluginCode) << ": " << error.what() << '\n';
+        // For the app (KONJUGATE_APP_EVENTS=json), a plugin refused or Konjugate's Python not made ready by its code and values, to say it in
+        // the person's language as it did when it did those itself.
+        if (coded && (!pluginCode.empty() || coded->code() == "pythonNotPrepared") && std::getenv("KONJUGATE_APP_EVENTS") && std::string(std::getenv("KONJUGATE_APP_EVENTS")) == "json") {
+            std::cerr << "PREPARATION_REFUSED " << konjugate::pluginRefusalJson(*coded) << '\n';
+        }
         konjugate::exitImmediately(5);
     }
 }

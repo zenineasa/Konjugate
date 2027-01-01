@@ -1588,31 +1588,55 @@ bool startsWith(const char* at, const char* end, std::string_view name) {
 }
 }
 
-bool mayNeedPreparation(std::string_view json) {
+namespace {
+// Whether a name any preparation step reads starts at `name`, just after a quote.
+bool preparationNameAt(const char* name, const char* end) {
+    switch (*name) {
+    case 's': return startsWith(name, end, "subsystem") || startsWith(name, end, "sentinel\"") || startsWith(name, end, "signal\"");
+    case 'c': return startsWith(name, end, "component\"") || startsWith(name, end, "conditions\"");
+    case 'd': return startsWith(name, end, "definitionKey\"");
+    case 'e': return startsWith(name, end, "exposed\"") || startsWith(name, end, "edgeGroups\"");
+    case 'a': return startsWith(name, end, "arrayId\"") || startsWith(name, end, "algebraic");
+    case 'f': return startsWith(name, end, "found\"");
+    case 'i': return startsWith(name, end, "initialValueFixed\"");
+    case 'r': return startsWith(name, end, "relationshipArrays\"") || startsWith(name, end, "rootPortSignals\"");
+    default: return false;
+    }
+}
+}
+
+PreparationNeeds preparationNeeds(std::string_view json, const DocumentStep* after) {
     // Each name a step reads before it changes anything, each a key or a value written as a string of its own (a kind, a requirement), so
     // looked for after a quote, in one pass over the text by its first letter; and an escape, which could spell one. A name found where it
     // means nothing only costs a parse. (A search for each name in turn went through the text once per name, stopping at every quote, the
-    // commonest character of a model: 0.6 s for a 30 MB model of 10,000 nodes; this pass takes under 20 ms.)
-    if (json.find("\\u") != std::string_view::npos) return true;
+    // commonest character of a model: 0.6 s for a 30 MB model of 10,000 nodes; this pass takes under 20 ms.) The step after the preparation
+    // (the plugins resolved) is looked for in the same pass, a second pass costing as much again.
+    const bool stepNames = after && !after->names.empty();
+    if (json.find("\\u") != std::string_view::npos) return {true, stepNames};
+    PreparationNeeds needs;
     const char* at = json.data();
     const char* const end = at + json.size();
     for (; at + 1 < end; ++at) {
         if (*at != '"') continue;
         const char* const name = at + 1;
-        switch (*name) {
-        case 's': if (startsWith(name, end, "subsystem") || startsWith(name, end, "sentinel\"") || startsWith(name, end, "signal\"")) return true; break;
-        case 'c': if (startsWith(name, end, "component\"") || startsWith(name, end, "conditions\"")) return true; break;
-        case 'd': if (startsWith(name, end, "definitionKey\"")) return true; break;
-        case 'e': if (startsWith(name, end, "exposed\"") || startsWith(name, end, "edgeGroups\"")) return true; break;
-        case 'a': if (startsWith(name, end, "arrayId\"") || startsWith(name, end, "algebraic")) return true; break;
-        case 'f': if (startsWith(name, end, "found\"")) return true; break;
-        case 'i': if (startsWith(name, end, "initialValueFixed\"")) return true; break;
-        case 'r': if (startsWith(name, end, "relationshipArrays\"") || startsWith(name, end, "rootPortSignals\"")) return true; break;
-        default: break;
+        if (!needs.preparation && preparationNameAt(name, end)) {
+            needs.preparation = true;
+            if (!stepNames || needs.step) return needs;
+        }
+        if (stepNames && !needs.step) {
+            for (const auto& stepName : after->names) {
+                if (*name == stepName.front() && startsWith(name, end, stepName)) {
+                    needs.step = true;
+                    break;
+                }
+            }
+            if (needs.step && needs.preparation) return needs;
         }
     }
-    return false;
+    return needs;
 }
+
+bool mayNeedPreparation(std::string_view json) { return preparationNeeds(json, nullptr).preparation; }
 
 bool prepareDocument(Value& document) {
     if (!document.isObject()) return false;
@@ -1625,32 +1649,43 @@ bool prepareDocument(Value& document) {
     return changed;
 }
 
-std::optional<std::string> preparedModelText(std::string_view json) {
-    if (!mayNeedPreparation(json)) return std::nullopt;
+std::optional<std::string> preparedModelText(std::string_view json, const DocumentStep* after) {
+    const auto needs = preparationNeeds(json, after);
+    const bool stepMay = needs.step;
+    if (!stepMay && !needs.preparation) return std::nullopt;
     Value document;
     try {
         // The subsystem definitions (a copy of every part in a component: half a large component's text) are checked and left unread, as
-        // step 3 drops them; read after all in the rare document whose steps 1 or 2 count every id it uses.
-        document = jsonText::parse(json, "subsystemDefinitions");
-        if (document.isObject() && document.has("subsystemDefinitions") && readsEveryId(document)) document = jsonText::parse(json);
+        // step 3 drops them; read after all in the rare document whose steps 1 or 2 count every id it uses, or that a step after the
+        // preparation may change, since it might then be written back with them.
+        document = jsonText::parse(json, stepMay ? std::string_view{} : std::string_view{"subsystemDefinitions"});
+        if (!stepMay && document.isObject() && document.has("subsystemDefinitions") && readsEveryId(document)) document = jsonText::parse(json);
     } catch (const std::exception&) {
         // Text JSON.parse refuses is left for the engine's own reading to refuse, as it always did.
         return std::nullopt;
     }
-    if (!prepareDocument(document)) return std::nullopt;
+    bool changed = prepareDocument(document);
+    if (stepMay && after->apply(document)) changed = true;
+    if (!changed) return std::nullopt;
     return jsonText::stringify(document);
 }
 
-void prepareOpenedProject(OpenedProject& opened) {
+void prepareOpenedProject(OpenedProject& opened, const DocumentStep* after) {
     if (!opened.chunked) {
-        if (auto prepared = preparedModelText(opened.json)) opened.json = std::move(*prepared);
+        if (auto prepared = preparedModelText(opened.json, after)) opened.json = std::move(*prepared);
         return;
     }
     bool may = false;
-    for (std::size_t index = 0; index < opened.chunks->chunkCount() && !may; ++index) may = mayNeedPreparation(opened.chunks->readChunkJson(index));
+    for (std::size_t index = 0; index < opened.chunks->chunkCount() && !may; ++index) {
+        const auto chunk = opened.chunks->readChunkJson(index);
+        const auto needs = preparationNeeds(chunk, after);
+        may = needs.preparation || needs.step;
+    }
     if (!may) return;
     auto document = assembledDocument(*opened.chunks);
-    if (!prepareDocument(document)) return;
+    bool changed = prepareDocument(document);
+    if (after && after->apply(document)) changed = true;
+    if (!changed) return;
     opened.chunks = std::make_unique<PreparedChunkedModelReader>(std::move(document));
 }
 

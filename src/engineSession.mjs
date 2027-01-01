@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // A long-lived engine session (docs/proposals/liveEngineSession.md), from Node: starts `konjugateEngine session`, sends it commands
 // as framed protobuf on its stdin and reads the answers on its stdout. The model is set up once and the process stays running, so a
@@ -20,12 +20,11 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildProvidersConfiguration, documentCompilesCpp, preparePython, resolveEnginePath, withCompilerReady } from './engineAdapter.mjs';
+import { appEventEnvironment, appEventReader, buildProvidersConfiguration, engineFolderArguments, resolveEnginePath } from './engineAdapter.mjs';
 import { encodeEngineCommand, FramedEngineEventDecoder } from './engineProtocol.mjs';
 import { englishText, messagePart } from './i18n.mjs';
 import { encodeEngineInput } from './projectFile.mjs';
 import { resolveInstalledFmus } from './fmiResolver.mjs';
-import { resolveInstalledPlugins } from './pluginResolver.mjs';
 
 export class EngineSessionError extends Error {
     // `message`: the words (the engine's own), or messagePart(key, values), which .message holds in English and
@@ -63,9 +62,9 @@ export class EngineSession {
         const executable = await resolveEnginePath(options);
         if (!executable) throw new EngineSessionError(messagePart('engineUnavailable.simulation'));
         const directory = await mkdtemp(join(tmpdir(), 'konjugateSession-'));
-        const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
-        await preparePython(options, resolvedContent);
-        options = await withCompilerReady(options, documentCompilesCpp(JSON.parse(resolvedContent)));
+        // Its FMUs resolved here; its plugins, and the compiler and Python its programs need, the engine finds (docs/proposals/
+        // engineCommandLine.md, stage 3).
+        const resolvedContent = await resolveInstalledFmus(content, options);
         const inputPath = join(directory, 'input.kjt');
         const configurationPath = join(directory, 'session.json');
         await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
@@ -73,19 +72,24 @@ export class EngineSession {
             ...configuration,
             providers: buildProvidersConfiguration(configuration, options, JSON.parse(resolvedContent))
         }));
-        const session = new EngineSession(spawn(executable, ['session', inputPath, '--configuration', configurationPath], { stdio: ['pipe', 'pipe', 'pipe'] }), directory, configuration);
+        const child = spawn(executable, ['session', inputPath, '--configuration', configurationPath, ...engineFolderArguments(options)],
+            { env: { ...process.env, ...appEventEnvironment }, stdio: ['pipe', 'pipe', 'pipe'] });
+        const session = new EngineSession(child, directory, configuration, appEventReader(options.onToolchainProgress));
         await session.#ready;
         return session;
     }
 
-    constructor(child, directory, configuration) {
+    #events;
+
+    constructor(child, directory, configuration, events = appEventReader()) {
+        this.#events = events;
         this.#child = child;
         this.#directory = directory;
         this.configuration = configuration;
         let readyResolve;
         let readyReject;
         this.#ready = new Promise((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
-        child.stderr.on('data', (chunk) => { this.#diagnostics += chunk; });
+        child.stderr.on('data', (chunk) => { this.#diagnostics += this.#events.append(chunk.toString()); });
         child.stdout.on('data', (chunk) => {
             try {
                 for (const event of this.#decoder.append(chunk)) {
@@ -121,8 +125,10 @@ export class EngineSession {
         this.#exited = new Promise((resolve) => child.once('exit', (code, signal) => {
             this.#ended = true;
             const stopped = signal ? messagePart('engine.process.sessionSignal', { signal }) : messagePart('engine.process.sessionExited', { code: String(code) });
+            this.#diagnostics += this.#events.append('\n');
             const said = this.#diagnostics.trim();
-            const error = new EngineSessionError(said ? messagePart('engine.process.withDiagnostics', { message: stopped, diagnostics: said }) : stopped);
+            // A plugin the engine refused, as the app's resolver threw it before the session started.
+            const error = this.#events.pluginRefusal() ?? new EngineSessionError(said ? messagePart('engine.process.withDiagnostics', { message: stopped, diagnostics: said }) : stopped);
             readyReject(error);
             this.#fail(error);
             resolve({ code, signal });

@@ -3,7 +3,7 @@
 import { app, autoUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess, webContents } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { access, copyFile, cp, link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
 import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path';
@@ -18,7 +18,7 @@ import { choosePython, createKonjugatePython, downloadSize, missingModules, pack
 import { decodeObjectiveRunResult, encodeObjectiveRunRequest, frame, objectiveErrorLine } from './objectiveTest.mjs';
 import { fitPartSamples, samplePart } from './fittedPartsRunner.mjs';
 import { availableMemory } from './processTreeMemory.mjs';
-import { resolveInstalledPlugins } from './pluginResolver.mjs';
+import { PluginResolutionError, resolveInstalledPlugins } from './pluginResolver.mjs';
 import { checkObjectiveWithEngine, describeNodeProgramWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
 import { everyPlatformPlan, generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
 import { unlessAborted } from './unlessAborted.mjs';
@@ -104,6 +104,7 @@ import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, re
 import { findCCompiler } from './fmuSourceBuild.mjs';
 import { createPackedToolchain, toolchainResourcesDirectory } from './appToolchains.mjs';
 import { snapLayout } from './snapEnvironment.mjs';
+import { appFolders } from './cliLauncher.mjs';
 import { chooseCppCompiler, cppCheckCommand, isZig, konjugateZigUsable, objectiveBuildArguments, zigLintFlags, zigTarget } from './konjugateCompiler.mjs';
 import { toolchainPins, zigPin } from './toolchainPins.mjs';
 import { createExtensionStateStore } from './extensionStateStore.mjs';
@@ -4662,11 +4663,11 @@ async function autoDetectPythonInterpreter() {
 // first time a Python program runs.
 let konjugatePythonInstance = null;
 function konjugatePython() {
-    // In the strict snap, Python unpacked in the snap and used in place, its environment in $SNAP_USER_DATA (src/snapEnvironment.mjs).
+    // In the strict snap, Python unpacked in the snap and used in place (src/snapEnvironment.mjs).
     const snap = snapLayout();
     konjugatePythonInstance ??= createKonjugatePython({
         directory: join(app.getPath('userData'), 'python'),
-        environmentDirectory: snap?.pythonEnvironment ?? null,
+        environmentDirectory: konjugatePythonEnvironment(snap),
         shipped: shippedPython({
             unpackedDirectory: snap?.python ?? null,
             resourcesDirectory: toolchainResourcesDirectory({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, applicationPath: app.getAppPath() }),
@@ -4678,6 +4679,24 @@ function konjugatePython() {
         onProgress: (progress) => broadcastToolchainProgress(progress)
     });
     return konjugatePythonInstance;
+}
+
+// Konjugate's Python environment: in the toolchains folder, where the engine makes and finds it too (engine/src/toolchains.cpp,
+// readyPython; docs/proposals/engineCommandLine.md, stage 3). One an earlier Konjugate made (in the data folder's python/, or, in the strict
+// snap, $SNAP_USER_DATA/python-env) is moved there once, with the packages a person installed in it: an environment finds its Python by
+// the absolute path it keeps, and its own files from where it is.
+function konjugatePythonEnvironment(snap) {
+    const environment = join(engineFolders().toolchains, 'pythonEnvironment');
+    const earlier = snap?.pythonEnvironment ?? join(app.getPath('userData'), 'python', 'environment');
+    if (!existsSync(environment) && existsSync(earlier)) {
+        try {
+            mkdirSync(engineFolders().toolchains, { recursive: true });
+            renameSync(earlier, environment);
+        } catch (error) {
+            console.warn(`Konjugate's Python environment could not be moved to ${environment}; it will be made there again: ${error.message}`); // i18n-ignore: the log
+        }
+    }
+    return environment;
 }
 
 // Which Python runs programs: the path set in Settings › Providers, else the choice there (Konjugate's, or this computer's), else
@@ -5890,11 +5909,20 @@ const projectDirectoryOf = (event) => {
     return path ? dirname(path) : null;
 };
 
+// The folders the engine finds installed plugins and Konjugate's toolchains in, and keeps its program builds in (docs/proposals/
+// engineCommandLine.md, Folders): the app's own, which the engine on its own uses too (engine/src/runFolders.cpp). Given to every engine
+// command that reads a model, and by the command line's launcher (src/cliLauncher.mjs).
+function engineFolders() {
+    const { library, toolchains, cache } = appFolders(app.getPath('userData'));
+    return { library, toolchains, cache };
+}
+
 const engineOptions = async (event = null) => {
-    const resolvedCpp = await resolveCppCompiler({ prepare: false });
     const python = await resolvePython();
-    const { executionMode } = await providerToolchainStore.get();
-    const packagesDirectory = join(app.getPath('userData'), 'packages');
+    const settings = await providerToolchainStore.get();
+    // Zig's cache folder for the engines started (ZIG_GLOBAL_CACHE_DIR, set once: konjugateZig).
+    konjugateZig();
+    const packagesDirectory = engineFolders().library;
     const disabledExtensionKeys = await extensionStateStore.list();
     // A plugin that needs a newer Konjugate is never run: a model that references it gets the reason, not a missing-file error.
     const incompatiblePluginKeys = Object.fromEntries([...(await incompatiblePackages())]
@@ -5911,15 +5939,19 @@ const engineOptions = async (event = null) => {
         // Same root as plugins above. An FMU is not switched off on its own (its node is), so an "fmu:" key an older Konjugate left in
         // the shared disabled-extension list is not read.
         fmuDirectory: packagesDirectory,
+        folders: engineFolders(),
+        // Unpacking Konjugate's compiler or Python for a run, said in every project window as when the app did it.
+        onToolchainProgress: (progress) => broadcastToolchainProgress(progress),
         providerToolchains: {
-            // Konjugate's compiler is unpacked only when the work builds C++ (withCompilerReady in src/engineAdapter.mjs).
-            cpp: { compilerPath: resolvedCpp?.compiler ?? '', ...(resolvedCpp?.source === 'konjugate' ? { prepare: async () => (await resolveCppCompiler()).compiler } : {}) },
-            // `prepare` makes Konjugate's Python ready the first time something about to run needs it (engineAdapter.mjs, preparePython).
+            // Settings › Providers, from which the engine chooses the compiler and Python and makes them ready when the work needs them
+            // (engine/src/toolchains.cpp; buildProvidersConfiguration in src/engineAdapter.mjs).
+            settings,
+            // The Python a tutorial's or an extension's module check asks about (tutorialCheckPython, launcherCheckPython), not a run's:
+            // `prepare` makes Konjugate's ready first, as the engine does for a run.
             python: {
                 interpreterPath: python.interpreter ?? '', chosen: python.source === 'another' || python.chosen, source: python.source,
                 ...(python.source === 'konjugate' ? { prepare: () => konjugatePython().prepare() } : {})
-            },
-            executionMode
+            }
         }
     };
 };
@@ -6093,6 +6125,11 @@ async function runCliMode() {
     console.log(`Running "${inputPath}" with configuration "${runConfiguration.name}" for ${targetTime}s of simulated time...`);
     // The engine's failure as it said it (`CODE: message`), or said as one.
     const failed = async (error) => {
+        // A plugin the engine refused, by the code the engine's own run gives it (PLUGIN_NOT_INSTALLED, ...).
+        if (error instanceof PluginResolutionError) {
+            await refuse(error.code, error.message, error.values ?? {}, 1);
+            return;
+        }
         const [, code = 'ENGINE_FAILURE', message = error.message] = /^([A-Z][A-Z_]*): ([\s\S]*)$/.exec(error.message.trim()) ?? [];
         await refuse(code, message, { reason: error.message }, 1);
     };

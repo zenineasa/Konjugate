@@ -6,8 +6,11 @@
 #include "konjugate/processExit.hpp"
 #include "messageArguments.hpp"
 #include "modelValidator.hpp"
+#include "pluginResolution.hpp"
 #include "projectContainer.hpp"
+#include "runFolders.hpp"
 #include "simulationRunner.hpp"
+#include "toolchains.hpp"
 #include "validationReport.hpp"
 #include "wholeModelIntegration.hpp"
 #include <boost/property_tree/json_parser.hpp>
@@ -105,6 +108,8 @@ bool hasKjtExtension(const std::filesystem::path& path) {
 }
 
 struct Arguments {
+    int argc = 0;
+    char** argv = nullptr;
     std::string command;
     std::string project;
     std::map<std::string, std::string> values;
@@ -116,17 +121,20 @@ struct Arguments {
 };
 
 const std::string runUsage = "konjugate run <project.kjt> [--configuration <name|id|file.json>] [--target-time <seconds>] [--record-array-parts] "
-                             "[--output-csv <file>] [--output-kjt <file>] [--report <file.json>]";
-const std::string validateUsage = "konjugate validate <project.kjt> [--report <file.json>]";
+                             "[--output-csv <file>] [--output-kjt <file>] [--report <file.json>] [--library <dir>] [--toolchains <dir>] [--cache <dir>]";
+const std::string validateUsage = "konjugate validate <project.kjt> [--report <file.json>] [--library <dir>] [--toolchains <dir>] [--cache <dir>]";
 
 // As the app's --cli splits them (src/cliArgs.mjs): `--name value`, a switch that takes no value (--record-array-parts) anywhere, and the
 // project. What the command does not take is refused, so a mistyped option is never quietly left out.
 Arguments parseArguments(int argc, char** argv) {
     Arguments arguments;
+    arguments.argc = argc;
+    arguments.argv = argv;
     arguments.command = argv[1];
     const bool run = arguments.command == "run";
-    const std::set<std::string> valued = run ? std::set<std::string>{"configuration", "target-time", "output-csv", "output-kjt", "report"}
-                                             : std::set<std::string>{"report"};
+    // The library, toolchains and cache folders (runFolders.hpp) are taken by both, read by runFoldersFrom.
+    const std::set<std::string> valued = run ? std::set<std::string>{"configuration", "target-time", "output-csv", "output-kjt", "report", "library", "toolchains", "cache"}
+                                             : std::set<std::string>{"report", "library", "toolchains", "cache"};
     const std::set<std::string> switches = run ? std::set<std::string>{"record-array-parts"} : std::set<std::string>{};
     const auto& usage = run ? runUsage : validateUsage;
     std::vector<std::string> positionals;
@@ -183,40 +191,36 @@ ptree parsedTree(const std::string& json) {
     return document;
 }
 
-bool present(const ptree& tree, const std::string& key) { return static_cast<bool>(tree.get_child_optional(key)); }
 std::vector<std::string> listed(const ptree& tree, const std::string& key) {
     std::vector<std::string> names;
     if (const auto child = tree.get_child_optional(key)) for (const auto& entry : *child) names.push_back(entry.second.data());
     return names;
 }
 
-// What the app still prepares before the engine is given a project (docs/proposals/engineCommandLine.md, "Today"; until stages 3 and 5
-// move the plugins, programs and FMUs into the engine): the name of the first thing this project needs of that, or "" for one the engine
-// runs on its own. It reads the project as the engine prepared it (documentPreparation.cpp, stage 2: subsystems, groups, arrays, algebraic
-// states and in ports' test signals), so a program inside a component's definition, which preparing takes out, is no reason to hand it
-// back. tests/engine/portableCommandLine.mjs holds this to the app: every bundled example it takes gives the app's outputs to the byte.
+// What the app still prepares before the engine is given a project (docs/proposals/engineCommandLine.md, "Today"; until stage 5 moves the
+// FMUs into the engine): the name of the first thing this project needs of that, or "" for one the engine runs on its own. It reads the
+// project as the engine prepared it (documentPreparation.cpp, stage 2: subsystems, groups, arrays, algebraic states and in ports' test
+// signals; pluginResolution.cpp, stage 3: plugins), so a part inside a component's definition, which preparing takes out, is no reason to
+// hand it back. Programs and plugins the engine prepares itself (stage 3: toolchains.cpp). tests/engine/portableCommandLine.mjs holds this
+// to the app: every bundled example it takes gives the app's outputs to the byte.
 std::string preparationNeeded(const ptree& document) {
     for (const auto& name : listed(document, "requires")) {
         if (name == "fmuStartValues" || name == "fmuAttachments" || name == "bindingTransforms") return name;
     }
-    std::string implementation;
+    bool fmus = false;
     const std::function<void(const ptree&)> walk = [&](const ptree& tree) {
         for (const auto& [key, child] : tree) {
-            if (key == "implementation" && implementation.empty()) {
-                const auto kind = child.get<std::string>("kind", "");
-                implementation = kind == "fmi" ? "fmus" : present(child, "pluginId") || kind == "plugin" ? "plugins" : "programs";
-            }
+            if (fmus) return;
+            if (key == "implementation" && child.get<std::string>("kind", "") == "fmi") fmus = true;
             if (!child.empty()) walk(child);
         }
     };
     walk(document);
-    return implementation;
+    return fmus ? "fmus" : "";
 }
 
 std::string preparationText(const std::string& feature) {
     if (feature == "chunkedModel") return "is written in chunks";
-    if (feature == "programs") return "runs programs";
-    if (feature == "plugins") return "uses plugins";
     if (feature == "fmus") return "uses FMUs";
     return "needs \"" + feature + "\"";
 }
@@ -240,24 +244,50 @@ void refuseUnknownRequirements(const ptree& document) {
     }
 }
 
-// A project as the portable commands read it: its document as a tree for the engine, and its text.
+// A project as the portable commands read it: its document as a tree for the engine, its text, and, for a run, what its programs need of
+// the toolchains (toolchains.cpp needsOfText, read from the document as prepared).
 struct ReadProject {
     OpenedProject opened;
     ptree document;
     std::string text;
+    toolchains::Needs needs;
 };
 
-ReadProject readProject(const std::string& path, bool keepText) {
+// The plugins a project names resolved from the library (pluginResolution.cpp), after the document's preparation.
+DocumentStep pluginStep(const std::string& path, const RunFolders& folders) {
+    PluginLibrary library{folders.library, std::filesystem::absolute(std::filesystem::path(path)).parent_path(), konjugateVersion()};
+    return {pluginResolutionNames(), [library](Value& document) { return resolvePlugins(document, library); }};
+}
+
+// A plugin that cannot be used, refused by its code: PLUGIN_NOT_INSTALLED and the rest (src/pluginResolver.mjs's codes).
+[[noreturn]] void refusePlugin(const CodedError& error) {
+    auto values = Value::object();
+    for (const auto& argument : error.arguments().items) values.set(argument.name, Value::ofString(argument.text));
+    refuse(pluginRefusalCode(error.code()), error.what(), std::move(values), exitInvalidInput);
+}
+
+ReadProject readProject(const std::string& path, bool keepText, const RunFolders& folders) {
     ReadProject project;
     project.opened = openOrRefuse(path);
     if (project.opened.chunked) refuseUnprepared(path, "chunkedModel");
-    // The document as the engine runs it (documentPreparation.cpp); the project's own text is kept for what is written from it.
-    auto prepared = preparedModelText(project.opened.json);
+    // The document as the engine runs it (documentPreparation.cpp, pluginResolution.cpp); the project's own text is kept for what is written
+    // from it.
+    const auto step = pluginStep(path, folders);
+    std::optional<std::string> prepared;
     try {
-        project.document = parsedTree(prepared ? *prepared : project.opened.json);
+        prepared = preparedModelText(project.opened.json, &step);
+    } catch (const CodedError& error) {
+        if (pluginRefusalCode(error.code()).empty()) throw;
+        refusePlugin(error);
+    }
+    const auto& runText = prepared ? *prepared : project.opened.json;
+    try {
+        project.document = parsedTree(runText);
     } catch (const std::exception& error) {
         refuse("CORRUPT_PAYLOAD", "Could not read or decode \"" + path + "\": the project's model is not valid JSON.", valuesOf({{"path", path}}), exitInvalidInput);
     }
+    // What a run (the reader that keeps the text) needs of the toolchains; validating needs nothing of them.
+    if (keepText) project.needs = toolchains::needsOfText(project.document, runText);
     if (keepText) project.text.swap(project.opened.json);
     else std::string{}.swap(project.opened.json);
     if (prepared) std::string{}.swap(*prepared);
@@ -641,7 +671,8 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
     const auto report = arguments.value("report");
     const auto csvPath = arguments.value("output-csv");
     const auto kjtPath = arguments.value("output-kjt");
-    auto project = readProject(arguments.project, true);
+    const auto folders = runFoldersFrom(arguments.argc, arguments.argv);
+    auto project = readProject(arguments.project, true, folders);
     Value document;
     try {
         document = jsonText::parse(project.text);
@@ -659,6 +690,15 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
     configuration.put("pacing.mode", "fastest");
     configuration.put("pacing.simulationSecondsPerWallSecond", "1");
     if (arguments.switches.contains("record-array-parts")) configuration.put("recordArrayParts", "true");
+    // The toolchains its programs run with, found and made ready here as the app did before a run (toolchains.cpp): the engine's SDK, the
+    // build folder in the cache, the execution mode, and the compiler and Python by the app's rule.
+    {
+        ptree providers;
+        if (const auto given = configuration.get_child_optional("providers")) providers = *given;
+        toolchains::completeProviders(providers, folders, project.needs, true);
+        configuration.erase("providers");
+        configuration.add_child("providers", providers);
+    }
     const auto monitoring = configuration.get_child_optional("stabilityMonitoring");
     if (!monitoring || (monitoring->empty() && monitoring->data() == "null")) {
         configuration.erase("stabilityMonitoring");
@@ -743,7 +783,7 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
 }
 
 [[noreturn]] void validateCommand(const Arguments& arguments) {
-    auto project = readProject(arguments.project, false);
+    auto project = readProject(arguments.project, false, runFoldersFrom(arguments.argc, arguments.argv));
     const auto result = validateModel(project.document);
     const auto json = validationReportJson(result);
     if (const auto report = arguments.value("report")) {

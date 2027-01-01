@@ -10,16 +10,18 @@
 //   - for port signals (a constant, a schedule, ones that cannot be used) and for algebraic states not yet marked;
 //   - for a model the app hands over in chunks (form 3), and for one already prepared, which is as it was;
 //   - and the model the engine runs is the one it is given prepared: its validation report for the project as it is equals, to the byte,
-//     the one for the text the app prepared, for every project file and every model made here.
+//     the one for the text the app prepared, for every project file and every model made here; one whose plugin is not installed in the
+//     (empty) library it is given is refused, by the code the app's resolver refused it with (stage 3).
 //
 //   node tests/engine/documentPreparation.mjs <konjugateEngine>
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveInstalledPlugins } from '../../src/pluginResolver.mjs';
 import { applyRootPortSignals, exposeParameter, migrateLegacySubsystems, rootPortRequires, setRootPortSignal } from '../../src/components.mjs';
 import { engineDocument } from '../../src/edgeGroups.mjs';
 import { decodeProjectBundle, encodeEngineInput, encodeProjectFile } from '../../src/projectFile.mjs';
@@ -34,6 +36,9 @@ const executable = process.argv[2];
 if (!executable) throw new Error('Pass the konjugateEngine executable path.');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), 'konjugateDocumentPreparation-'));
+// An empty library of plugins, so nothing of this computer's Konjugate is read.
+const library = join(directory, 'library');
+await mkdir(library);
 
 // The app's preparation as it was.
 const preparedByApp = (text) => JSON.stringify(engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(JSON.parse(text))))));
@@ -65,19 +70,30 @@ function firstDifference(a, b) {
     return `at ${at}: engine …${a.slice(Math.max(0, at - 120), at + 120)}… app …${b.slice(Math.max(0, at - 120), at + 120)}…`;
 }
 
-// The engine's validation report (the protobuf the app reads) for a project file.
+// The engine's validation report (the protobuf the app reads) for a project file, or the plugin refusal it stops with.
 async function validationReport(path) {
     const report = join(directory, `report${++made}.bin`);
-    const { code, stderr } = await engine(['validate', path, '--report', report]);
+    const { code, stderr } = await engine(['validate', path, '--report', report, '--library', library]);
+    const refusal = /^(PLUGIN_[A-Z_]+): /.exec(stderr);
+    if (code === 5 && refusal) return { refused: refusal[1] };
     assert.ok(code === 0 || code === 2, `${path}: ${stderr}`);
     return readFile(report);
 }
 
-// The report for the project as it is, prepared in the engine, and for the text the app prepared, which the engine reads as it is.
+// The report for the project as it is, prepared in the engine, and for the text the app prepared, which the engine reads as it is. A
+// project whose plugins the library does not have is refused as the app's resolver refused it (src/pluginResolver.mjs).
+let refusedForPlugins = 0;
 async function sameValidation(name, path, appText) {
     const preparedPath = join(directory, `appPrepared${++made}.kjt`);
     await writeFile(preparedPath, await encodeEngineInput(appText));
     const [asItIs, asPrepared] = await Promise.all([validationReport(path), validationReport(preparedPath)]);
+    if (asItIs.refused) {
+        await assert.rejects(resolveInstalledPlugins(appText, { pluginDirectory: library }), (error) => error.code === asItIs.refused,
+            `${name}: the engine refuses its plugin with ${asItIs.refused}, as the app's resolver did.`);
+        assert.equal(asPrepared.refused, asItIs.refused, `${name}: the text the app prepared is refused alike.`);
+        refusedForPlugins += 1;
+        return;
+    }
     assert.ok(asItIs.equals(asPrepared), `${name}: the engine validates the project it prepared differently from the text the app prepared.`);
 }
 
@@ -215,7 +231,7 @@ try {
         if (engineText !== bundle.content) changed += 1;
     });
     assert.ok(compared >= 100, `Most project files are compared (${compared}).`);
-    console.log(`✓ ${compared} project files prepared by the engine as the app prepared them (${changed} changed by preparing), each validated alike either way.${skipped.length ? ` Not models the engine opens: ${skipped.join(', ')}.` : ''}`);
+    console.log(`✓ ${compared} project files prepared by the engine as the app prepared them (${changed} changed by preparing), each validated alike either way (${refusedForPlugins} refused alike for a plugin the empty library does not have).${skipped.length ? ` Not models the engine opens: ${skipped.join(', ')}.` : ''}`);
 
     // ---- Subsystems, components and groups ---------------------------------------------------------------------------------------------
     const models = [];

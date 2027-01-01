@@ -14,9 +14,10 @@ if (process.argv.includes('--cli')) {
         let code = null;
         let app = null;
         if (['run', 'validate'].includes(args[0])) {
-            const { launchEngineCommand } = await import('./cliLauncher.mjs');
+            const { appFolders, launchEngineCommand } = await import('./cliLauncher.mjs');
             ({ app } = await import('electron'));
-            code = await launchEngineCommand(args, { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged });
+            code = await launchEngineCommand(args, { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged },
+                appFolders(app.getPath('userData')));
         }
         if (code === null) await import('./main.mjs');
         else app.exit(code);

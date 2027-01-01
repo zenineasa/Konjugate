@@ -1,15 +1,14 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The Spiking Neuron Network example's model exports as code from its packed arrays, as the app gives it to export: its Synapses array
 // with a weight for each member, and its Spike count array, a list of pairs whose target (Network) has none of the source's states and
-// whose sources (the neurons) have none of the target's. And the engine's start walks a model holding a million-number column without
-// overflowing the stack.
+// whose sources (the neurons) have none of the target's. (Whether a model builds C++, which the app once worked out by walking it, the
+// engine works out now, over a list rather than by recursion: engine/src/toolchains.cpp needsOf.)
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateStandaloneProgram } from '../src/codeExport.mjs';
 import { stripEdgeGroups } from '../src/edgeGroups.mjs';
-import { documentCompilesCpp } from '../src/engineAdapter.mjs';
 import { executionProjectDocument } from '../src/subsystems.mjs';
 import { spikingNeuronNetworkProject } from '../scripts/generateSpikingNeuronNetworkExample.mjs';
 
@@ -27,10 +26,4 @@ test('the network exports as Python with its arrays packed, and as C++ without i
     const cpp = generateStandaloneProgram(exported(withoutThalamus), 'cpp');
     assert.match(cpp, /Spike count/);
     assert.throws(() => generateStandaloneProgram(exported(structuredClone(project)), 'cpp'), /Python program/);
-});
-
-test('a model with a column of a million values is walked without overflowing the stack', () => {
-    const column = new Array(1_000_000).fill(0.25);
-    assert.equal(documentCompilesCpp({ relationshipArrays: [{ perMember: { parameters: { w: column } } }] }), false);
-    assert.equal(documentCompilesCpp({ relationshipArrays: [{ perMember: { parameters: { w: column } } }], nodes: [{ implementation: { kind: 'cpp', source: '' } }] }), true);
 });

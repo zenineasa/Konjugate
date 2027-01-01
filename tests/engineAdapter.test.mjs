@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // buildProvidersConfiguration() is what both startEngineRun and checkSubstepConvergenceWithEngine
 // rely on to actually honor a configured Provider Toolchains interpreter/compiler path, instead of
@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildProvidersConfiguration, startEngineRun } from '../src/engineAdapter.mjs';
+import { appEventReader, buildProvidersConfiguration, engineFolderArguments, startEngineRun } from '../src/engineAdapter.mjs';
 import { decodeProjectFile } from '../src/projectFile.mjs';
 
 const options = { applicationPath: '/app', resourcesPath: '/resources', packaged: false };
@@ -65,6 +65,53 @@ test('executionMode precedence: KONJUGATE_PROVIDER_EXECUTION_MODE wins over the 
     } finally {
         delete process.env.KONJUGATE_PROVIDER_EXECUTION_MODE;
     }
+});
+
+// The app gives the engine its Settings › Providers (docs/proposals/engineCommandLine.md, stage 3): the compiler, Python and execution mode
+// are then the engine's to choose (engine/src/toolchains.cpp), and nothing the app resolved is passed beside them.
+test('with Settings, the engine is given them and chooses the compiler, Python and execution mode itself', () => {
+    const settings = { version: 1, cpp: { compilerPath: '', choice: 'konjugate' }, python: { interpreterPath: '', use: '' }, executionMode: '' };
+    const toolchainOptions = { ...options, providerToolchains: { settings, python: { interpreterPath: '/usr/local/bin/python3.12' }, cpp: { compilerPath: '/usr/bin/clang++' } } };
+    const providers = buildProvidersConfiguration({}, toolchainOptions, documentWithCppNode);
+    assert.deepEqual(providers.toolchainSettings, settings);
+    assert.equal(providers.executionMode, undefined);
+    assert.equal(providers.python.interpreter, undefined);
+    assert.equal(providers.cpp.compiler, undefined);
+    assert.equal(providers.cpp.sdkPath, join('/app', 'engine'));
+    assert.equal(buildProvidersConfiguration({ providers: { executionMode: 'pipeWorker' } }, toolchainOptions, documentWithCppNode).executionMode, 'pipeWorker', 'A run\'s own is kept.');
+});
+
+test('the app\'s folders and the project\'s are named to the engine', () => {
+    assert.deepEqual(engineFolderArguments({ folders: { library: '/d/packages', toolchains: '/d/toolchains', cache: '/d/engineCache' }, projectDirectory: '/p' }),
+        ['--library', '/d/packages', '--toolchains', '/d/toolchains', '--cache', '/d/engineCache', '--project-directory', '/p']);
+    assert.deepEqual(engineFolderArguments({}), []);
+});
+
+test('the engine\'s app events are read from its standard error: progress handed on, a refusal as the app\'s resolver threw it', () => {
+    const progress = [];
+    const reader = appEventReader((event) => progress.push(event));
+    const shown = reader.append('TOOLCHAIN_PROGRESS {"name":"zig","phase":"unpack","done":1,"total":2}\nA line for a per');
+    assert.equal(shown, '');
+    assert.equal(reader.append('son\nPLUGIN_NOT_INSTALLED: Plugin example.solver 1.0.0 is not installed. Install it from Extensions before running this model.\nPREPARATION_REFUSED {"code":"pluginNotInstalled","values":{"plugin":"example.solver","version":"1.0.0"}}\n'),
+        'A line for a person\nPLUGIN_NOT_INSTALLED: Plugin example.solver 1.0.0 is not installed. Install it from Extensions before running this model.\n');
+    assert.deepEqual(progress, [{ name: 'zig', phase: 'unpack', done: 1, total: 2 }]);
+    const refusal = reader.pluginRefusal();
+    assert.equal(refusal.code, 'PLUGIN_NOT_INSTALLED');
+    assert.equal(refusal.key, 'packages.plugin.notInstalled');
+    assert.deepEqual(refusal.values, { plugin: 'example.solver', version: '1.0.0' });
+    assert.equal(refusal.message, 'Plugin example.solver 1.0.0 is not installed. Install it from Extensions before running this model.');
+
+    const folder = appEventReader();
+    folder.append('PREPARATION_REFUSED {"code":"pluginSettingNotFound","values":{"variant":"folder","node":"Channel","setting":"Case","path":"/x"}}\n');
+    assert.equal(folder.pluginRefusal().key, 'packages.plugin.settingFolderMissing');
+    assert.deepEqual(folder.pluginRefusal().values, { node: 'Channel', setting: 'Case', path: '/x' });
+    const unworded = appEventReader();
+    unworded.append('PLUGIN_MANIFEST_INVALID: Plugin entry must be a safe relative path.\nPREPARATION_REFUSED {"code":"pluginManifestInvalid","values":{}}\n');
+    assert.deepEqual([unworded.pluginRefusal().code, unworded.pluginRefusal().message], ['PLUGIN_MANIFEST_INVALID', 'Plugin entry must be a safe relative path.']);
+    const python = appEventReader();
+    python.append('ENGINE_FAILURE: Konjugate\'s Python could not be prepared: venv failed\nPREPARATION_REFUSED {"code":"pythonNotPrepared","values":{"reason":"venv failed"}}\n');
+    assert.deepEqual([python.pluginRefusal().key, python.pluginRefusal().values], ['engine.python.notPrepared', { reason: 'venv failed' }]);
+    assert.equal(appEventReader().pluginRefusal(), null);
 });
 
 // A live change sent as a run ends reaches a pipe the engine has closed. It used to fail with EPIPE as an 'error' event nobody listened

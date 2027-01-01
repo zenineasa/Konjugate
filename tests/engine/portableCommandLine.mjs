@@ -1,6 +1,6 @@
 /* Copyright © 2027 Zenin Easa Panthakkalakath */
 
-// The engine's command line as a person or a script uses it (docs/engineCli.md; docs/proposals/engineCommandLine.md, stages 1 and 2):
+// The engine's command line as a person or a script uses it (docs/engineCli.md; docs/proposals/engineCommandLine.md, stages 1 to 3):
 //   - each refusal of `run` and `validate` with its code on standard error (`CODE: message`), its exit status, and the same code and values
 //     in a --report; started by the app's launcher (KONJUGATE_CLI_LAUNCHER=1), a project the app still prepares is handed back with 75;
 //   - the low-level forms the app's live runs and validations use, unchanged;
@@ -8,13 +8,17 @@
 //     engine's JSON report, CSV and written project are the app's to the byte (src/main.mjs runCliMode as it was: validateWithEngine,
 //     startEngineRun with the document the app prepared, resultSignalsToCsv, stampProjectContent and encodeProjectFile);
 //   - the same for a project made to test the writing of numbers, text and the ownership block, for one with subsystems, and for one that
-//     keeps a file (container version 2), which the project written keeps as it was.
+//     keeps a file (container version 2), which the project written keeps as it was;
+//   - plugins resolved from the library the engine is given (--library), a plugin that cannot be used refused by its code, and programs
+//     built and run with the compiler and Python the engine chooses (stage 3). Every command is given folders of its own here (--library,
+//     --toolchains, --cache) and Settings choosing this computer's compiler and Python, so nothing of this computer's Konjugate is read
+//     or written and no toolchain is unpacked (tests/engine/toolchainCommands.mjs tests those).
 //
 //   node tests/engine/portableCommandLine.mjs <konjugateEngine>
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,16 +40,26 @@ process.env.KONJUGATE_ENGINE_PATH = executable;
 const { startEngineRun, validateWithEngine } = await import('../../src/engineAdapter.mjs');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-const options = { applicationPath: root, resourcesPath: '', packaged: false };
 const directory = await mkdtemp(join(tmpdir(), 'konjugatePortableCli-'));
+const folders = { library: join(directory, 'library'), toolchains: join(directory, 'toolchains'), cache: join(directory, 'cache') };
+await mkdir(folders.library, { recursive: true });
+const toolchainSettings = { version: 1, cpp: { compilerPath: '', choice: 'computer' }, python: { interpreterPath: '', use: 'computer' }, executionMode: '' };
+const settingsPath = join(directory, 'toolchains.json');
+await writeFile(settingsPath, JSON.stringify(toolchainSettings));
+const options = { applicationPath: root, resourcesPath: '', packaged: false, folders, providerToolchains: { settings: toolchainSettings } };
 
-function engine(args, environment = {}) {
+// The test's folders follow the project (a command without one, or a low-level form, is given them too), unless `own` says not to.
+function engine(args, environment = {}, { own = true } = {}) {
     return new Promise((resolve, reject) => {
         const env = { ...process.env, ...environment };
         delete env.KONJUGATE_PASSWORD;
         delete env.KONJUGATE_CLI_LAUNCHER;
+        delete env.KONJUGATE_PROVIDER_SETTINGS;
+        env.KONJUGATE_PROVIDER_SETTINGS = settingsPath;
         Object.assign(env, environment);
-        const child = spawn(executable, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        const given = own && args.length > 1 && !args[1].startsWith('--')
+            ? [args[0], args[1], '--library', folders.library, '--toolchains', folders.toolchains, '--cache', folders.cache, ...args.slice(2)] : args;
+        const child = spawn(executable, given, { env, stdio: ['ignore', 'pipe', 'pipe'] });
         let stdout = '';
         let stderr = '';
         child.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -122,12 +136,12 @@ try {
         document.subsystems = [{ id: 9, name: 'Inner' }];
         document.nodes[0].subsystemId = 9;
     }));
-    const withProgram = await project(model((document) => {
-        document.nodes[0].implementation = { kind: 'python', source: 'x = 1' };
+    const withFmu = await project(model((document) => {
+        document.nodes[0].implementation = { kind: 'fmi', fmuId: 'Some', fmuVersion: '1' };
     }));
-    await refused(['validate', withProgram], 'NEEDS_PREPARATION', 3, { path: withProgram, feature: 'programs' });
+    await refused(['validate', withFmu], 'NEEDS_PREPARATION', 3, { path: withFmu, feature: 'fmus' });
     // Started by the app's launcher, the engine hands such a project back to it without a word.
-    for (const handedBack of [withProgram, notKjt]) {
+    for (const handedBack of [withFmu, notKjt]) {
         const answer = await engine(['validate', handedBack], { KONJUGATE_CLI_LAUNCHER: '1' });
         assert.deepEqual([answer.code, answer.stdout, answer.stderr], [75, '', ''], `${handedBack} should be handed back to the app.`);
     }
@@ -258,6 +272,102 @@ try {
     }
     assert.ok(taken.length >= 30, `Most bundled examples run through the engine alone (${taken.length}).`);
 
+    // ---- Plugins and toolchains (stage 3) ------------------------------------------------------------------------------------------------
+    // A node program in Python and one in C++, given inline, and the same Python program as a plugin's, installed in a library as
+    // Extensions installs it.
+    const pythonProgram = [
+        'from konjugate import NodeProvider, NodeProviderDescription, ScalarPort',
+        'class Heater(NodeProvider):',
+        '    def describe(self):',
+        '        return NodeProviderDescription("test.heater", "Heater", [ScalarPort("drive", "Drive", "K")], [ScalarPort("heat", "Heat", "W")])',
+        '    def initialize(self, context):',
+        '        pass',
+        '    def evaluate(self, context, inputs, outputs):',
+        '        outputs.add_gradient("heat", 0.5 * inputs["drive"])',
+        '    def checkpoint(self):',
+        '        return b""',
+        '    def restore(self, payload):',
+        '        pass',
+        ''
+    ].join('\n');
+    const cppProgram = [
+        '#include <konjugate/relationshipProvider.hpp>',
+        '#include <memory>',
+        'namespace {',
+        'class Cooler final : public konjugate::sdk::v1::NodeProvider {',
+        'public:',
+        '    konjugate::sdk::v1::NodeProviderDescription describe() const override { return {"test.cooler", "Cooler", {{"drive", "Drive", "K"}}, {{"cold", "Cold", "W"}}}; }',
+        '    void initialize(const konjugate::sdk::v1::InitializationContext&) override {}',
+        '    void evaluate(const konjugate::sdk::v1::EvaluationContext&, konjugate::sdk::v1::NodeOutputCollector& outputs) override { outputs.addGradient("cold", -2.0); }',
+        '    std::vector<std::byte> checkpoint() const override { return {}; }',
+        '    void restore(std::span<const std::byte>) override {}',
+        '};',
+        '}',
+        'std::unique_ptr<konjugate::sdk::v1::NodeProvider> createNodeProvider() { return std::make_unique<Cooler>(); }',
+        ''
+    ].join('\n');
+    const programNode = (id, implementation, output) => ({
+        id, name: `Program ${id}`, type: 'Generic', position: [id * 3, 0, 0], sourceTerms: [], appearance: { type: 'primitive', shape: 'box', color: '#2f6970' },
+        states: [{ id: id * 10 + 1, name: 'Drive', symbol: 'drive', initialValue: 2, unit: 'K' }, { id: id * 10 + 2, name: output, symbol: output, initialValue: 0 }],
+        implementation: { providerApiVersion: 1, bindings: [{ key: 'drive', kind: 'state', stateId: id * 10 + 1 }], outputs: [{ key: output, stateId: id * 10 + 2 }], ...implementation }
+    });
+    const programsModel = (pythonImplementation) => model((document) => {
+        document.nodes.push(programNode(20, pythonImplementation, 'heat'), programNode(30, { kind: 'cpp', source: cppProgram }, 'cold'));
+        document.runConfigurations = [{ id: 70, name: 'Programs', globalTimeStep: 0.1, outputInterval: 0.1 }];
+        document.activeRunConfigurationId = 70;
+    });
+    // A project with a Python and a C++ program runs through the engine alone, its compiler and Python the ones the Settings choose, and
+    // gives what the app's path gives, to the byte.
+    const programs = await project(programsModel({ kind: 'python', source: pythonProgram }));
+    assert.equal(await compareWithApp(programs, 'a Python and a C++ program', { targetTime: 0.5 }), 'same');
+    const programsCsv = join(directory, 'programs.csv');
+    assert.equal((await engine(['run', programs, '--target-time', '0.5', '--output-csv', programsCsv])).code, 0);
+    const programRows = (await readFile(programsCsv, 'utf8')).trim().split('\n');
+    assert.equal(programRows.length, 7, 'Samples at 0 to 0.5 s, under the header.');
+
+    // The same Python program as a plugin's: refused by its code while the library does not have it, is switched off, or needs a newer
+    // Konjugate; resolved from the library once it is there, and then the same numbers as given inline.
+    const reference = { kind: 'plugin', pluginId: 'example.heater', pluginVersion: '1.0.0', providerId: 'example.heater', providerKind: 'computationalNode' };
+    const withPlugin = await project(programsModel(reference));
+    const library = join(directory, 'pluginLibrary');
+    await mkdir(library, { recursive: true });
+    const inLibrary = (args) => [args[0], args[1], '--library', library, '--toolchains', folders.toolchains, '--cache', folders.cache, ...args.slice(2)];
+    const ownFolders = { own: false };
+    const refusedOwn = async (args, code, values) => {
+        const reportPath = join(directory, `refusal${++made}.json`);
+        const answer = await engine([...inLibrary(args), '--report', reportPath], {}, ownFolders);
+        assert.equal(answer.code, 3, `${args.join(' ')}: ${answer.stderr}`);
+        assert.match(answer.stderr, new RegExp(`^${code}: .+\\n$`));
+        const report = JSON.parse(await readFile(reportPath, 'utf8'));
+        assert.deepEqual([report.code, report.values], [code, values]);
+    };
+    await refusedOwn(['validate', withPlugin], 'PLUGIN_NOT_INSTALLED', { plugin: 'example.heater', version: '1.0.0' });
+    await refusedOwn(['run', withPlugin, '--target-time', '0.5'], 'PLUGIN_NOT_INSTALLED', { plugin: 'example.heater', version: '1.0.0' });
+    const pluginRoot = join(library, 'plugins', 'example.heater', '1.0.0');
+    await mkdir(pluginRoot, { recursive: true });
+    await writeFile(join(pluginRoot, 'plugin.json'), JSON.stringify({ pluginId: 'example.heater', name: 'Heater', version: '1.0.0', apiVersion: 1,
+        contributes: [{ providerId: 'example.heater', providerKind: 'computationalNode', apiVersion: 1, runtime: 'python', entry: 'heater.py' }] }));
+    await writeFile(join(pluginRoot, 'heater.py'), pythonProgram);
+    await writeFile(join(library, 'extensionState.json'), JSON.stringify({ version: 1, disabled: ['plugin:example.heater:1.0.0'] }));
+    await refusedOwn(['validate', withPlugin], 'PLUGIN_DISABLED', { plugin: 'example.heater' });
+    await writeFile(join(library, 'extensionState.json'), JSON.stringify({ version: 1, disabled: [] }));
+    await writeFile(join(pluginRoot, 'package.json'), JSON.stringify({ name: 'example.heater', version: '1.0.0', minimumKonjugateVersion: '99.0.0' }));
+    await refusedOwn(['validate', withPlugin], 'PLUGIN_INCOMPATIBLE', { plugin: 'example.heater', version: '1.0.0', required: '99.0.0', running: version });
+    await rm(join(pluginRoot, 'package.json'));
+    const pluginCsv = join(directory, 'plugin.csv');
+    const pluginRun = await engine([...inLibrary(['run', withPlugin, '--target-time', '0.5', '--output-csv', pluginCsv])], {}, ownFolders);
+    assert.equal(pluginRun.code, 0, pluginRun.stderr);
+    assert.deepEqual((await readFile(pluginCsv, 'utf8')).trim().split('\n'), programRows, 'A plugin\'s program gives what it gives inline.');
+    // The app's path: the engine resolves the plugin from the library the app names, and refuses it as the app's resolver refused it.
+    const appPluginRun = await startEngineRun((await decodeProjectBundle(await readFile(withPlugin))).content, { globalTimeStep: 0.1, outputInterval: 0.1, targetTime: 0.5, pacing: { mode: 'fastest' } },
+        { ...options, folders: { ...folders, library } }, { retainResult: true, shape: 'columns', checkpoints: 'none' });
+    await appPluginRun.completion;
+    await appPluginRun.cleanup();
+    await assert.rejects(validateWithEngine((await decodeProjectBundle(await readFile(withPlugin))).content, options),
+        (error) => error.code === 'PLUGIN_NOT_INSTALLED' && error.key === 'packages.plugin.notInstalled' && error.values.plugin === 'example.heater');
+    const appRefused = await startEngineRun((await decodeProjectBundle(await readFile(withPlugin))).content, { globalTimeStep: 0.1, outputInterval: 0.1, targetTime: 0.5, pacing: { mode: 'fastest' } }, options);
+    await assert.rejects(appRefused.completion, (error) => error.code === 'PLUGIN_NOT_INSTALLED' && error.key === 'packages.plugin.notInstalled');
+
     // Numbers, text and the ownership block written as JavaScript writes them.
     const awkward = await project(model((document) => {
         document.nodes[0].name = 'Tank, "main"\nnorth';
@@ -300,7 +410,7 @@ try {
     assert.ok(resultAndFile(keptBytes).equals(resultAndFile(keptByApp)), 'The project written keeps its result and its file as the app writes them, to the byte.');
     await compareWithApp(await project(model((document) => { document.copyright = 'Copyright © 2026 Zenin Easa Panthakkalakath'; document.ownership = null; })), 'automatic copyright', { targetTime: 1 });
 
-    console.log(`✓ portable command line: every refusal with its code and exit status; the low-level forms unchanged; ${taken.length} bundled examples give the app's report, CSV and project to the byte (${handedBack.length} handed back to the app: ${handedBack.join(', ')}).`);
+    console.log(`✓ portable command line: every refusal with its code and exit status; the low-level forms unchanged; ${taken.length} bundled examples give the app's report, CSV and project to the byte (${handedBack.length} handed back to the app: ${handedBack.join(', ')}); a Python and a C++ program run through the engine alone; a plugin resolved from the library, and refused by its code when it cannot be used.`);
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

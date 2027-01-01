@@ -1,4 +1,4 @@
-<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- Copyright © 2026-2027 Zenin Easa Panthakkalakath -->
 
 # Third-party notices
 
@@ -97,6 +97,13 @@ Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler
 
 Used for project file compression. Licensed under the zlib License,
 reproduced in `thirdPartyLicenses/zlib.txt`.
+
+## Zstandard (zstd) 1.5.7
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
+
+Used by the engine to unpack Konjugate's toolchain archives. Licensed
+under the BSD License, reproduced in `thirdPartyLicenses/zstd.txt`.
 
 
 ## Reference FMUs 0.0.42 (Dahlquist and Feedthrough)

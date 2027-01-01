@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Post-run phase of docs/proposals/numericalStabilityDiagnostics.md's three-phase numerical
 // stability diagnostic -- analysis of a result that already exists, not a new engine capability.
@@ -10,12 +10,11 @@
 // recommends is expressed entirely through the existing `numerics.substepsPerGlobalStep` field via
 // assistantOperations.mjs's existing `updateNode` operation, not a new mutation path.
 //
-// Caller responsibility: `document` passed to either export must already be the fully RESOLVED
-// project JSON (kind:"plugin"/kind:"fmi" implementations already turned into kind:"cpp"/"python"
-// by resolveInstalledPlugins()/resolveInstalledFmus(), exactly as engineAdapter.mjs's own
-// validateWithEngine()/startEngineRun() already do before writing a .kjt) -- this module does not
-// perform that resolution itself, since doing so needs Electron-main-process-only paths
-// (userData plugin/FMU directories) this module has no reason to depend on.
+// Caller responsibility: `document` passed to either export must already have its FMUs resolved (kind:"fmi" implementations turned
+// into kind:"cpp" by resolveInstalledFmus(), exactly as engineAdapter.mjs's own validateWithEngine()/startEngineRun() already do before
+// writing a .kjt), and `engineArguments` name the folders the engine resolves its plugins from and finds its toolchains in
+// (engineAdapter.mjs engineFolderArguments; docs/proposals/engineCommandLine.md, stage 3) -- this module does not know those folders,
+// which are the Electron main process's (userData).
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -29,13 +28,13 @@ import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from './i
 // live in their own dependency-free module (the renderer imports them directly).
 export { detectInstabilityFingerprint, recommendedSubstepFixProposal };
 
-async function runOnce(executable, document, runConfiguration, directory, label, stateIds) {
+async function runOnce(executable, document, runConfiguration, directory, label, stateIds, engineArguments = []) {
     const inputPath = join(directory, `${label}.kjt`);
     const configurationPath = join(directory, `${label}.config.json`);
     const outputPath = join(directory, `${label}.result.bin`);
     await writeFile(inputPath, await encodeEngineInput(JSON.stringify(document)));
     await writeFile(configurationPath, JSON.stringify(runConfiguration));
-    const execution = await runEngine(executable, ['run', inputPath, '--configuration', configurationPath, '--output', outputPath]);
+    const execution = await runEngine(executable, ['run', inputPath, '--configuration', configurationPath, '--output', outputPath, ...engineArguments]);
     if (execution.code !== 0) {
         throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.exitedCheckingSubsteps', { code: String(execution.code) });
     }
@@ -100,7 +99,7 @@ function relativeRmsDifference(resultA, resultB, stateIds) {
 // "good enough" bar for this method, not a compromise -- and maxSubstepMultiplier bounds the search
 // regardless, per the parent proposal's cost-bounding discussion.
 export async function checkSubstepConvergence({
-    executable, document, runConfiguration, nodeIds, directory,
+    executable, document, runConfiguration, nodeIds, directory, engineArguments = [],
     maxSubstepMultiplier = 256, relativeTolerance = 1e-2
 }) {
     const findings = [];
@@ -111,7 +110,7 @@ export async function checkSubstepConvergence({
         const stateIds = node.states.map((state) => state.id);
 
         let multiplier = 1;
-        let previousResult = await runOnce(executable, document, runConfiguration, directory, `stability-node${nodeId}-x${multiplier}`, stateIds);
+        let previousResult = await runOnce(executable, document, runConfiguration, directory, `stability-node${nodeId}-x${multiplier}`, stateIds, engineArguments);
         let converged = false;
         let recommendedSubsteps = null;
         let achievedRelativeDifference = Infinity;
@@ -121,7 +120,7 @@ export async function checkSubstepConvergence({
             const candidateDocument = structuredClone(document);
             const candidateNode = candidateDocument.nodes.find((candidate) => candidate.id === nodeId);
             candidateNode.numerics = { ...candidateNode.numerics, substepsPerGlobalStep: baseSubsteps * multiplier };
-            const candidateResult = await runOnce(executable, candidateDocument, runConfiguration, directory, `stability-node${nodeId}-x${multiplier}`, stateIds);
+            const candidateResult = await runOnce(executable, candidateDocument, runConfiguration, directory, `stability-node${nodeId}-x${multiplier}`, stateIds, engineArguments);
             achievedRelativeDifference = relativeRmsDifference(previousResult, candidateResult, stateIds);
             if (achievedRelativeDifference <= relativeTolerance) {
                 converged = true;

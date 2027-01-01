@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Shared C++ compiler discovery and native-artifact build logic, extracted from
 // providerRuntime.cpp's buildCppProvider() (a pure extraction -- same flags, same behavior) so a
@@ -385,6 +385,11 @@ MsvcEnvironmentFlags getMsvcEnvironmentFlags(const std::string& compilerPath) {
 #endif
 
 } // namespace
+
+ProgramRun runProgram(const std::string& program, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory) {
+    const auto result = runCppCompiler(program, arguments, workingDirectory);
+    return {result.success, result.diagnostics};
+}
 
 namespace {
 

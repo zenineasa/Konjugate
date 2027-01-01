@@ -7,7 +7,7 @@ import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { LocalizedError, t } from './i18n.mjs';
+import { LocalizedError, messagePart, t } from './i18n.mjs';
 import { openResult } from './resultFile.mjs';
 import { defaultPlaybackSampleLimit } from './resultSession.mjs';
 import { encodeEngineInput } from './projectFile.mjs';
@@ -15,7 +15,7 @@ import { decodeResultColumns, decodeResultFile, encodeEngineCommand, FramedEngin
 import { heldUntil, parameterScheduleCommand } from './parameterSchedule.mjs';
 import { fitArguments } from './fitArguments.mjs';
 import { decodeFittingProgressEvent, decodeFittingReport, decodeInferenceReport, decodeValidationReport, FramedMessageReader } from './reportProtocol.mjs';
-import { resolveInstalledPlugins } from './pluginResolver.mjs';
+import { PluginResolutionError } from './pluginReferences.mjs';
 import { resolveInstalledFmus } from './fmiResolver.mjs';
 import { resolveEnginePath } from './enginePath.mjs';
 // A deliberate circular import: postRunStabilityDiagnostics.mjs's own checkSubstepConvergence()
@@ -29,22 +29,109 @@ import { liveControlParameterIds } from './sharedParameters.mjs';
 // Found in its own module, which the command line's launcher loads without the rest of the app.
 export { resolveEnginePath };
 
-export function runEngine(executable, args, environment = {}, signal = null) {
+// `onToolchainProgress`: how far the engine is in unpacking Konjugate's compiler or Python, for the notice every project window has
+// (appEventReader, below); a plugin the engine refuses is thrown as the app's resolver threw it.
+export function runEngine(executable, args, environment = {}, signal = null, onToolchainProgress = null) {
     return new Promise((resolve, reject) => {
         const child = spawn(executable, args, {
-            env: { ...process.env, ...environment },
+            env: { ...process.env, ...appEventEnvironment, ...environment },
             stdio: ['ignore', 'ignore', 'pipe'],
             ...(signal ? { signal } : {})
         });
-        let diagnostics = '';
+        const events = appEventReader(onToolchainProgress);
         let processError = null;
-        child.stderr.on('data', (chunk) => { diagnostics += chunk; });
+        child.stderr.on('data', (chunk) => events.append(chunk));
         child.once('error', (error) => { processError = error; });
         child.once('close', (code) => {
             if (processError) reject(processError);
-            else resolve({ code, diagnostics: diagnostics.trim() });
+            else if (events.pluginRefusal()) reject(events.pluginRefusal());
+            else resolve({ code, diagnostics: events.diagnostics() });
         });
     });
+}
+
+// The folders the engine finds installed plugins and Konjugate's toolchains in, and keeps its program builds in (docs/proposals/
+// engineCommandLine.md, Folders; `options.folders`: { library, toolchains, cache }, the app's own), and the folder of the project a
+// window has open, which a node's file and folder settings are found from first: the arguments every command that reads a model takes.
+export function engineFolderArguments(options) {
+    const folders = options?.folders ?? {};
+    return [
+        ...(folders.library ? ['--library', folders.library] : []),
+        ...(folders.toolchains ? ['--toolchains', folders.toolchains] : []),
+        ...(folders.cache ? ['--cache', folders.cache] : []),
+        ...(options?.projectDirectory ? ['--project-directory', options.projectDirectory] : [])
+    ];
+}
+
+// Started by the app, the engine says on standard error, one line of JSON each, how far it is in unpacking a toolchain
+// (TOOLCHAIN_PROGRESS), and why it refused a plugin or could not make Konjugate's Python ready (PREPARATION_REFUSED, its code and values),
+// which the app says in the person's language.
+export const appEventEnvironment = Object.freeze({ KONJUGATE_APP_EVENTS: 'json' });
+
+// The texts of the plugin refusals the app's resolver said (src/pluginResolver.mjs), by the engine's code (engine/src/pluginResolution.cpp).
+const pluginRefusalMessages = {
+    pluginNotInstalled: ['packages.plugin.notInstalled', 'PLUGIN_NOT_INSTALLED'],
+    pluginDisabled: ['packages.plugin.disabled', 'PLUGIN_DISABLED'],
+    pluginIncompatible: ['packages.plugin.needsNewerKonjugate', 'PLUGIN_INCOMPATIBLE'],
+    pluginProviderMissing: ['packages.plugin.noProvider', 'PLUGIN_PROVIDER_MISSING'],
+    pluginEntryMissing: ['packages.plugin.entryMissing', 'PLUGIN_ENTRY_MISSING'],
+    pluginSettingMissing: ['packages.plugin.settingMissing', 'PLUGIN_SETTING_MISSING']
+};
+
+// A plugin refusal as the app's resolver threw it: its sentence by key for the ones it worded, the engine's English for the rest (as the
+// resolver's own were: for a plugin's author), and the code it had (PLUGIN_NOT_INSTALLED, ...).
+export function pluginRefusalError({ code, values = {} }, englishMessage) {
+    if (code === 'pythonNotPrepared') return new LocalizedError('engine.python.notPrepared', { reason: values.reason ?? englishMessage });
+    const upper = code.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase();
+    if (code === 'pluginSettingNotFound') {
+        const { variant, ...rest } = values;
+        return new PluginResolutionError(messagePart(variant === 'folder' ? 'packages.plugin.settingFolderMissing' : 'packages.plugin.settingFileMissing', rest), 'PLUGIN_SETTING_MISSING');
+    }
+    const known = pluginRefusalMessages[code];
+    return known ? new PluginResolutionError(messagePart(known[0], values), known[1]) : new PluginResolutionError(englishMessage, upper);
+}
+
+// Reads the engine's standard error as it comes: its app events handed on or kept, the rest its diagnostics.
+export function appEventReader(onToolchainProgress = null) {
+    let pending = '';
+    let diagnostics = '';
+    let refusal = null;
+    const line = (text) => {
+        if (text.startsWith('TOOLCHAIN_PROGRESS ')) {
+            try { onToolchainProgress?.(JSON.parse(text.slice('TOOLCHAIN_PROGRESS '.length))); } catch { /* a line cut short: nothing to show */ }
+            return;
+        }
+        if (text.startsWith('PREPARATION_REFUSED ')) {
+            try { refusal = JSON.parse(text.slice('PREPARATION_REFUSED '.length)); } catch { /* the code line before it still says why */ }
+            return;
+        }
+        diagnostics += `${text}\n`;
+    };
+    return {
+        // Returns the text of whole lines that are not events, for a caller that shows it as it comes.
+        append(chunk) {
+            const before = diagnostics.length;
+            pending += chunk;
+            const lines = pending.split('\n');
+            pending = lines.pop();
+            for (const text of lines) line(text);
+            return diagnostics.slice(before);
+        },
+        diagnostics() {
+            if (pending) {
+                line(pending);
+                pending = '';
+            }
+            return diagnostics.trim();
+        },
+        // The plugin the engine refused, as the app's resolver threw it, or Konjugate's Python not made ready, as the app said it; null
+        // for neither.
+        pluginRefusal() {
+            if (!refusal) return null;
+            const english = this.diagnostics().split('\n').find((text) => /^[A-Z_]+: /.test(text))?.replace(/^[A-Z_]+: /, '') ?? '';
+            return pluginRefusalError(refusal, english);
+        }
+    };
 }
 
 // What this specific engine binary actually supports -- e.g. optimizerBackendIds, the set of
@@ -75,26 +162,12 @@ export async function getEngineCapabilities(options) {
     });
 }
 
-// Konjugate's Python (src/pythonToolchain.mjs) is unpacked, and its environment made, the first time something about to run needs
-// Python: a model, program or objective whose text names it. Nothing happens for one that does not, or when another Python is used.
-export async function preparePython(options, ...texts) {
-    const prepare = options?.providerToolchains?.python?.prepare;
-    if (typeof prepare !== 'function') return;
-    if (!texts.some((text) => text && mentionsPython(text))) return;
-    try {
-        await prepare();
-    } catch (error) {
-        throw new LocalizedError('engine.python.notPrepared', { reason: error?.message ?? String(error) });
-    }
-}
-
 // Whether a tuning objective (the same { expression, variables, constraints } `fitWithEngine` takes as `config.objective`) can be used, and
 // if not, why, in the engine's own words: { available, valid, message }. The rules are the engine's alone, so the card can say what is wrong
 // as a person writes, with exactly the answer a run would give.
 export async function checkObjectiveWithEngine(objective, options) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
-    await preparePython(options, objective);
     const directory = await mkdtemp(join(tmpdir(), 'konjugateObjective-'));
     try {
         const objectivePath = join(directory, 'objective.json');
@@ -117,11 +190,11 @@ export async function checkObjectiveWithEngine(objective, options) {
 // A version 2 program's command (checkProgram, testProgram, describeProgram): the source and a configuration file the engine reads, its
 // answer the JSON report it writes. { available: false } when there is no engine; { available: true, ok: false, problems: [why] } when it stops without
 // an answer.
-async function programCommand(command, { kind, source, ...configuration }, givenOptions) {
-    const options = await withCompilerReady(givenOptions, kind === 'cpp');
+// The engine finds and makes ready the compiler or Python it builds and runs the program with (engine/src/toolchains.cpp), from the
+// Settings the app gives it.
+async function programCommand(command, { kind, source, ...configuration }, options) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
-    if (kind === 'python') await preparePython(options, kind);
     const directory = await mkdtemp(join(tmpdir(), `konjugate${command[0].toUpperCase()}${command.slice(1)}-`));
     try {
         const sourcePath = join(directory, kind === 'python' ? 'program.py' : 'program.cpp');
@@ -130,8 +203,8 @@ async function programCommand(command, { kind, source, ...configuration }, given
         await writeFile(sourcePath, source, 'utf8');
         const providers = buildProvidersConfiguration({}, options, { nodes: [] });
         await writeFile(configurationPath, JSON.stringify({ kind, providers, ...configuration }), 'utf8');
-        const { code, diagnostics } = await runEngine(executable, [command, sourcePath, '--configuration', configurationPath, '--report', reportPath],
-            {}, options.signal ?? null);
+        const { code, diagnostics } = await runEngine(executable, [command, sourcePath, '--configuration', configurationPath, '--report', reportPath, ...engineFolderArguments(options)],
+            {}, options.signal ?? null, options.onToolchainProgress);
         if (code !== 0) return { available: true, ok: false, problems: [diagnostics || t('engine.process.exited', { code: String(code) })] };
         return { available: true, ...JSON.parse(await readFile(reportPath, 'utf8')) };
     } finally {
@@ -159,19 +232,17 @@ export async function describeProgramWithEngine({ kind, source, inputs = {}, por
 // Describe a node program (docs/engineCli.md, describeNodeProgram; docs/proposals/solverPlugins.md, recommendation 3): an older-format node
 // program's ports for its node's settings, the program run from its own file (a plugin's entry, which may import modules beside it).
 // { available: false } when there is no engine; otherwise { ok, language, inputs: [{ key, name, unit }], outputs, problems: [{ message, line }] }.
-export async function describeNodeProgramWithEngine({ kind, sourcePath, settings = {}, textSettings = [] }, givenOptions) {
-    const options = await withCompilerReady(givenOptions, kind === 'cpp');
+export async function describeNodeProgramWithEngine({ kind, sourcePath, settings = {}, textSettings = [] }, options) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
-    if (kind === 'python') await preparePython(options, kind);
     const directory = await mkdtemp(join(tmpdir(), 'konjugateDescribeNodeProgram-'));
     try {
         const configurationPath = join(directory, 'describe.json');
         const reportPath = join(directory, 'report.json');
         const providers = buildProvidersConfiguration({}, options, { nodes: [] });
         await writeFile(configurationPath, JSON.stringify({ kind, providers, settings, ...(textSettings.length ? { textSettings } : {}) }), 'utf8');
-        const { code, diagnostics } = await runEngine(executable, ['describeNodeProgram', sourcePath, '--configuration', configurationPath, '--report', reportPath],
-            {}, options.signal ?? null);
+        const { code, diagnostics } = await runEngine(executable, ['describeNodeProgram', sourcePath, '--configuration', configurationPath, '--report', reportPath, ...engineFolderArguments(options)],
+            {}, options.signal ?? null, options.onToolchainProgress);
         if (code !== 0) return { available: true, ok: false, inputs: [], outputs: [], problems: [{ message: diagnostics || t('engine.process.exited', { code: String(code) }), line: null }] };
         return { available: true, ...JSON.parse(await readFile(reportPath, 'utf8')) };
     } finally {
@@ -179,20 +250,12 @@ export async function describeNodeProgramWithEngine({ kind, sourcePath, settings
     }
 }
 
-// Whether a model's text, or its document, says "python" anywhere: a document read a field, and a node or relationship, at a time, so one too
-// large for one text is never made one (the same answer, since the word cannot run across two of them in JSON).
-function mentionsPython(content) {
-    if (typeof content === 'string') return content.includes('python');
-    return Object.values(content).some((value) => (Array.isArray(value)
-        ? value.some((item) => JSON.stringify(item ?? null).includes('python'))
-        : JSON.stringify(value ?? null).includes('python')));
-}
-
-// A model as the engine is given it, its plugins and FMUs resolved: text as text, and a document (a model too large for one text, sent in
-// parts: docs/proposals/largerProjects.md) as a document, changed in place, which encodeEngineInput writes in the form it fits.
+// A model as the engine is given it, its FMUs resolved: text as text, and a document (a model too large for one text, sent in parts:
+// docs/proposals/largerProjects.md) as a document, changed in place, which encodeEngineInput writes in the form it fits. Its plugins the
+// engine resolves from the library (engine/src/pluginResolution.cpp; docs/proposals/engineCommandLine.md, stage 3).
 async function resolveForEngine(content, options) {
-    if (typeof content === 'string') return resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
-    return resolveInstalledFmus(await resolveInstalledPlugins(content, options, { owned: true }), options, { owned: true });
+    if (typeof content === 'string') return resolveInstalledFmus(content, options);
+    return resolveInstalledFmus(content, options, { owned: true });
 }
 
 export async function validateWithEngine(content, options) {
@@ -203,9 +266,8 @@ export async function validateWithEngine(content, options) {
     const reportPath = join(directory, 'validation.bin');
     try {
         const resolvedContent = await resolveForEngine(content, options);
-        await preparePython(options, resolvedContent);
         await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
-        const execution = await runEngine(executable, ['validate', inputPath, '--report', reportPath], {}, options.signal);
+        const execution = await runEngine(executable, ['validate', inputPath, '--report', reportPath, ...engineFolderArguments(options)], {}, options.signal);
         if (execution.code !== 0 && execution.code !== 2) {
             throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.validationExited', { code: String(execution.code) });
         }
@@ -228,12 +290,9 @@ export async function checkSubstepConvergenceWithEngine(content, runConfiguratio
     if (!executable) return { available: false };
     const directory = await mkdtemp(join(tmpdir(), 'konjugateConvergence-'));
     try {
-        const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
-        await preparePython(options, resolvedContent);
-        const resolvedDocument = JSON.parse(resolvedContent);
-        options = await withCompilerReady(options, documentCompilesCpp(resolvedDocument));
+        const resolvedDocument = JSON.parse(await resolveInstalledFmus(content, options));
         const findings = await checkSubstepConvergence({
-            executable, document: resolvedDocument,
+            executable, document: resolvedDocument, engineArguments: engineFolderArguments(options),
             // Without this, the configured Provider Toolchains interpreter/compiler (and the
             // Python SDK's own PYTHONPATH injection) never reached the engine here -- see
             // buildProvidersConfiguration's own comment for the real handshake failure this caused.
@@ -320,9 +379,7 @@ export async function checkGradientWithEngine(content, csvContent, config, optio
     const reportPath = join(directory, 'check.json');
     const checkPointsPath = join(directory, 'points.json');
     try {
-        const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
-        await preparePython(options, resolvedContent, config?.objective);
-        options = await withCompilerReady(options, documentCompilesCpp(JSON.parse(resolvedContent)) || config?.objective?.program?.language === 'cpp');
+        const resolvedContent = await resolveInstalledFmus(content, options);
         await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
         await writeFile(csvPath, csvContent ?? '', 'utf8');
         await writeFile(checkPointsPath, JSON.stringify(config?.points ?? []), 'utf8');
@@ -330,8 +387,8 @@ export async function checkGradientWithEngine(content, csvContent, config, optio
         if (config?.objective) await writeFile(objectivePath, JSON.stringify(withProgramToolchains(config.objective, options)), 'utf8');
         const configurationPath = join(directory, 'runConfiguration.json');
         await writeFile(configurationPath, JSON.stringify({ providers: buildProvidersConfiguration({}, options, JSON.parse(resolvedContent)) }), 'utf8');
-        const args = fitArguments({ inputPath, csvPath, reportPath, objectivePath, checkPointsPath, configurationPath }, { ...config, gradient: 'check' });
-        const execution = await runEngineWithFramedOutput(executable, args, options.signal, () => {});
+        const args = [...fitArguments({ inputPath, csvPath, reportPath, objectivePath, checkPointsPath, configurationPath }, { ...config, gradient: 'check' }), ...engineFolderArguments(options)];
+        const execution = await runEngineWithFramedOutput(executable, args, options.signal, () => {}, options.onToolchainProgress);
         if (execution.code !== 0) throw new Error(execution.diagnostics || `The engine stopped with code ${execution.code}.`); // i18n-ignore: a check for tests and scripts, not shown to a person
         return { available: true, ...JSON.parse(await readFile(reportPath, 'utf8')) };
     } finally {
@@ -348,9 +405,7 @@ export async function fitWithEngine(content, csvContent, config, options) {
     const reportPath = join(directory, 'fitting.bin');
     const stopPath = join(directory, 'stop');
     try {
-        const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
-        await preparePython(options, resolvedContent, config?.objective);
-        options = await withCompilerReady(options, documentCompilesCpp(JSON.parse(resolvedContent)) || config?.objective?.program?.language === 'cpp');
+        const resolvedContent = await resolveInstalledFmus(content, options);
         await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
         await writeFile(csvPath, csvContent ?? '', 'utf8');
         const objectivePath = join(directory, 'objective.json');
@@ -358,9 +413,9 @@ export async function fitWithEngine(content, csvContent, config, options) {
         // The toolchains the model's programs and FMUs run with, as a run of the model is given them.
         const configurationPath = join(directory, 'runConfiguration.json');
         await writeFile(configurationPath, JSON.stringify({ providers: buildProvidersConfiguration({}, options, JSON.parse(resolvedContent)) }), 'utf8');
-        const args = fitArguments({ inputPath, csvPath, reportPath, objectivePath, stopPath, progress: true, configurationPath }, config);
+        const args = [...fitArguments({ inputPath, csvPath, reportPath, objectivePath, stopPath, progress: true, configurationPath }, config), ...engineFolderArguments(options)];
         options.onStart?.({ requestStop: () => writeFile(stopPath, '') });
-        const execution = await runEngineWithFramedOutput(executable, args, options.signal, (message) => options.onProgress?.(decodeFittingProgressEvent(message)));
+        const execution = await runEngineWithFramedOutput(executable, args, options.signal, (message) => options.onProgress?.(decodeFittingProgressEvent(message)), options.onToolchainProgress);
         if (execution.code !== 0 && execution.code !== 1) {
             // Exit code 1 is a completed-but-not-converged fit (see main.cpp's fit branch) --
             // still a real report worth reading back, unlike every other nonzero code here.
@@ -373,36 +428,38 @@ export async function fitWithEngine(content, csvContent, config, options) {
 }
 
 // An objective written as a program is built and run with the same toolchains as a provider: the Python interpreter and SDK, and
-// the C++ compiler and the engine's SDK (include/ and the glue main in src/), from the Provider Toolchains choices or found as usual.
+// the C++ compiler and the engine's SDK (include/ and the glue main in src/). The compiler and Python are the engine's to find and make
+// ready, as a run's are (engine/src/toolchains.cpp), unless a caller names them (providerToolchains.cpp.compilerPath, .python.interpreterPath).
 export function withProgramToolchains(objective, options) {
     if (!objective?.program) return objective;
     return {
         ...objective,
         program: {
             ...objective.program,
-            python: { sdkPath: pythonProviderSdkPath(options), ...(options.providerToolchains?.python?.interpreterPath ? { interpreter: options.providerToolchains.python.interpreterPath } : {}), ...objective.program.python },
-            cpp: { sdkPath: cppProviderSdkPath(options), ...(options.providerToolchains?.cpp?.compilerPath ? { compiler: options.providerToolchains.cpp.compilerPath } : {}), ...objective.program.cpp }
+            python: { sdkPath: pythonProviderSdkPath(options), ...(options.providerToolchains?.python?.interpreterPath && !options.providerToolchains.settings ? { interpreter: options.providerToolchains.python.interpreterPath } : {}), ...objective.program.python },
+            cpp: { sdkPath: cppProviderSdkPath(options), ...(options.providerToolchains?.cpp?.compilerPath && !options.providerToolchains.settings ? { compiler: options.providerToolchains.cpp.compilerPath } : {}), ...objective.program.cpp }
         }
     };
 }
 
 // Like runEngine, but reads stdout as framed messages, handing each to `onMessage` as it arrives.
-function runEngineWithFramedOutput(executable, args, signal, onMessage) {
+function runEngineWithFramedOutput(executable, args, signal, onMessage, onToolchainProgress = null) {
     return new Promise((resolve, reject) => {
-        const child = spawn(executable, args, { stdio: ['ignore', 'pipe', 'pipe'], ...(signal ? { signal } : {}) });
+        const child = spawn(executable, args, { env: { ...process.env, ...appEventEnvironment }, stdio: ['ignore', 'pipe', 'pipe'], ...(signal ? { signal } : {}) });
         const reader = new FramedMessageReader();
-        let diagnostics = '';
+        const events = appEventReader(onToolchainProgress);
         let processError = null;
         child.stdout.on('data', (chunk) => {
             for (const message of reader.append(chunk)) {
                 try { onMessage(message); } catch (error) { console.warn('A fitting progress message could not be read.', error); }
             }
         });
-        child.stderr.on('data', (chunk) => { diagnostics += chunk; });
+        child.stderr.on('data', (chunk) => events.append(chunk));
         child.once('error', (error) => { processError = error; });
         child.once('close', (code) => {
             if (processError) reject(processError);
-            else resolve({ code, diagnostics: diagnostics.trim() });
+            else if (events.pluginRefusal()) reject(events.pluginRefusal());
+            else resolve({ code, diagnostics: events.diagnostics() });
         });
     });
 }
@@ -439,80 +496,43 @@ export function pythonProviderSdkPath({ applicationPath, resourcesPath, packaged
     return join(packaged ? resourcesPath : applicationPath, 'engine', 'sdk', 'python');
 }
 
-// Whether a model, its plugins and FMUs resolved, has C++ for the engine to build: a program, or an FMU's generated driver.
-export function documentCompilesCpp(document) {
-    const pending = [document];
-    while (pending.length) {
-        const value = pending.pop();
-        // One at a time, not spread: a relationship array's column of members' values can hold a million numbers, more arguments than a
-        // call takes.
-        if (Array.isArray(value)) {
-            for (const item of value) if (item && typeof item === 'object') pending.push(item);
-        } else if (value && typeof value === 'object') {
-            if (value.kind === 'cpp' && typeof value.source === 'string') return true;
-            for (const item of Object.values(value)) if (item && typeof item === 'object') pending.push(item);
-        }
-    }
-    return false;
-}
-
-// Konjugate's own compiler is unpacked the first time something needs it (docs/proposals/oneCompilerEveryPlatform.md, Part A): the main
-// process gives `providerToolchains.cpp.prepare()` when that compiler is the one to use, and this calls it only when the work at hand
-// builds C++, so a model with no program never waits for it.
-export async function withCompilerReady(options, compilesCpp) {
-    const cpp = options?.providerToolchains?.cpp;
-    if (!compilesCpp || typeof cpp?.prepare !== 'function') return options;
-    const compilerPath = await cpp.prepare();
-    return compilerPath ? { ...options, providerToolchains: { ...options.providerToolchains, cpp: { ...cpp, compilerPath } } } : options;
-}
-
-// Shared by startEngineRun and checkSubstepConvergenceWithEngine below -- both write a
-// runConfiguration.json the engine reads providers.{cpp,python}.{sdkPath,compiler,interpreter}
-// and providers.executionMode from (engine/src/simulationRunner.cpp), and both need the exact same
-// precedence to actually honor a configured Provider Toolchains path rather than silently falling
-// back to a bare "python3"/"cc" the OS resolves on its own (on macOS, Apple's CommandLineTools
-// stub python3, which has no third-party packages installed; on Windows, the Microsoft Store App
-// Execution Alias stub) -- confirmed as the exact cause of a real "No module named konjugate" /
-// "Python was not found" handshake failure when checkSubstepConvergenceWithEngine used to build
-// its own runConfiguration without this block at all.
-export function buildProvidersConfiguration(configuration, options, resolvedDocument) {
-    // A cpp computational-node provider (an FMI import is always one; a hand-authored one could
-    // be too) only ever runs in-process -- engine/src/providerRuntime.cpp deliberately gives it
-    // no worker-process fallback, since providerWorker.cpp has no node-provider protocol for C++
-    // at all. Falling back to the ordinary sharedMemoryWorker default for such a document would
-    // fail the run outright, so its presence overrides the default tier (but never an executionMode
-    // the caller/env/toolchain preference actually asked for -- see the precedence comment below).
-    const requiresInProcessNodeProvider = resolvedDocument.nodes?.some((node) => node.implementation?.kind === 'cpp') ?? false;
+// Every command that runs a model or a program writes the `providers` of its configuration here: the engine reads
+// providers.{cpp,python}.{sdkPath,compiler,interpreter}, providers.executionMode and providers.buildDirectory from it
+// (engine/src/simulationRunner.cpp). Which compiler and Python, made ready when the work needs them, and how programs run, the engine
+// decides (engine/src/toolchains.cpp; docs/proposals/engineCommandLine.md, stage 3) from the Settings › Providers choices the app gives it
+// as `toolchainSettings` (options.providerToolchains.settings, src/providerToolchainStore.mjs), by the rules the app followed
+// (src/konjugateCompiler.mjs chooseCppCompiler, src/pythonToolchain.mjs choosePython): a path set there, else the choice, else
+// Konjugate's own when it is carried, else this computer's. A compiler or Python a caller names itself (providerToolchains.cpp.compilerPath,
+// .python.interpreterPath, as tests and scripts do, with no Settings), or a run's own, is used as it is.
+//
+// Without Settings (a caller that gives none, as tests and scripts do), the execution mode is decided here as it always was: the run's
+// own, else KONJUGATE_PROVIDER_EXECUTION_MODE, else providerToolchains.executionMode, else in process for a node's C++ program (which
+// has no worker process: engine/src/providerRuntime.cpp), else shared memory.
+export function buildProvidersConfiguration(configuration, options, document = { nodes: [] }) {
+    const toolchains = options?.providerToolchains ?? {};
+    const requiresInProcessNodeProvider = document?.nodes?.some?.((node) => node.implementation?.kind === 'cpp') ?? false;
     return {
         ...configuration.providers,
-        // See ProviderExecutionMode in the engine. Precedence: an explicit per-run override
-        // (not currently set by anything in this app, but available to callers/tests) wins
-        // over a developer's session-scoped env var override, which wins over the user's
-        // own choice in the Provider Toolchains dialog's advanced section (empty string
-        // there means "Automatic" — deliberately falsy, so it falls through here), which
-        // falls back to sharedMemoryWorker as the default -- unless the resolved document
-        // requires the in-process transport outright (see above), in which case that default
-        // becomes inProcess instead. ProviderRuntime already falls back to the pipe transport
-        // per-process on any higher-tier setup failure, so defaulting sharedMemoryWorker on
-        // is safe even for users who never touch this.
-        executionMode: configuration.providers?.executionMode
-            || process.env.KONJUGATE_PROVIDER_EXECUTION_MODE
-            || options.providerToolchains?.executionMode
-            || (requiresInProcessNodeProvider ? 'inProcess' : 'sharedMemoryWorker'),
+        ...(toolchains.settings ? { toolchainSettings: toolchains.settings } : {
+            executionMode: configuration.providers?.executionMode
+                || process.env.KONJUGATE_PROVIDER_EXECUTION_MODE
+                || toolchains.executionMode
+                || (requiresInProcessNodeProvider ? 'inProcess' : 'sharedMemoryWorker')
+        }),
         cpp: {
             sdkPath: cppProviderSdkPath(options),
-            ...(options.providerToolchains?.cpp?.compilerPath ? { compiler: options.providerToolchains.cpp.compilerPath } : {}),
+            ...(toolchains.cpp?.compilerPath && !toolchains.settings ? { compiler: toolchains.cpp.compilerPath } : {}),
             ...configuration.providers?.cpp
         },
-        // In the strict snap, program builds in $SNAP_USER_COMMON, kept across refreshes (src/snapEnvironment.mjs); elsewhere the engine's
-        // own temporary folder.
+        // In the strict snap, program builds in $SNAP_USER_COMMON, kept across refreshes (src/snapEnvironment.mjs); elsewhere the cache
+        // folder the engine is given (--cache), or its own temporary folder.
         ...(snapLayout() && !configuration.providers?.buildDirectory ? { buildDirectory: snapLayout().programBuilds } : {}),
         // Where installed FMUs are: an imported FMU's generated program names its binary and resources relative to it
         // (src/fmiResolver.mjs), and the engine gives it to the program as KONJUGATE_FMU_DIRECTORY.
         ...(options.fmuDirectory ? { fmuDirectory: resolve(options.fmuDirectory) } : {}),
         python: {
             sdkPath: pythonProviderSdkPath(options),
-            ...(options.providerToolchains?.python?.interpreterPath ? { interpreter: options.providerToolchains.python.interpreterPath } : {}),
+            ...(toolchains.python?.interpreterPath && !toolchains.settings ? { interpreter: toolchains.python.interpreterPath } : {}),
             ...configuration.providers?.python
         }
     };
@@ -558,12 +578,12 @@ export async function startEngineRun(content, configuration, options, { onUpdate
     // Its live parameters, read before a document is resolved in place (resolving changes no parameter).
     const givenDocument = typeof content === 'string' ? JSON.parse(content) : content;
     const liveParameterIds = liveControlParameterIds(givenDocument);
+    // Its FMUs resolved here; its plugins, and the compiler and Python its programs need, the engine finds (engine/src/pluginResolution.cpp,
+    // engine/src/toolchains.cpp; docs/proposals/engineCommandLine.md, stage 3).
     const resolvedContent = await resolveForEngine(content, options);
-    await preparePython(options, resolvedContent);
     await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
     // Text that resolving gave back as it was is not parsed a second time (a large model's text is tens of megabytes).
     const resolvedDocument = resolvedContent === content ? givenDocument : typeof resolvedContent === 'string' ? JSON.parse(resolvedContent) : resolvedContent;
-    options = await withCompilerReady(options, documentCompilesCpp(resolvedDocument));
     // An extended run continues another's result (`continuesResultPath`, the main process's own): a copy in this job's folder,
     // so the run it continues can be released at once without taking the file from under the engine.
     const { continuesResultPath, ...engineConfiguration } = configuration;
@@ -592,8 +612,10 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         '--configuration', configurationPath,
         '--output', outputPath,
         '--control-stream', 'protobuf',
-        ...(onUpdate ? ['--event-stream', 'protobuf'] : [])
-    ], { env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+        ...(onUpdate ? ['--event-stream', 'protobuf'] : []),
+        ...engineFolderArguments(options)
+    ], { env: { ...process.env, ...appEventEnvironment }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const appEvents = appEventReader(options.onToolchainProgress);
     let diagnostics = '';
     let lastSnapshotError = null;
     let lastSnapshotKey = '';
@@ -611,7 +633,8 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         await rm(directory, { recursive: true, force: true });
     };
     child.stderr.on('data', (chunk) => {
-        const text = chunk.toString();
+        const text = appEvents.append(chunk.toString());
+        if (!text) return;
         diagnostics += text;
         console.error('[Engine stderr]', text.trim());
     });
@@ -706,6 +729,8 @@ export async function startEngineRun(content, configuration, options, { onUpdate
             let failure = processError;
             try {
                 if (failure) throw failure;
+                diagnostics += appEvents.append('\n');
+                if (code !== 0 && appEvents.pluginRefusal()) throw appEvents.pluginRefusal();
                 if (code !== 0) {
                     const error = diagnostics.trim() ? new Error(diagnostics.trim())
                         : signal ? new LocalizedError('engine.process.simulationSignal', { signal }) : new LocalizedError('engine.process.simulationExited', { code: String(code) });

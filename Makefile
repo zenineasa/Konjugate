@@ -126,7 +126,7 @@ endif
 	installDependencies checkPackaging packageApp packageMacos packageWindows packageLinux \
 	distributable distributableMacos distributableWindows distributableWindowsPortable distributableWindowsMsix distributableLinux distributableLinuxDeb createDeb \
 	verifyPackagedEngine verifyPackagedCli verifyPackagedInteraction verifyPackage \
-	engineArchive verifyEngineArchive \
+	engineArchive verifyEngineArchive engineWheel verifyEngineWheel \
 	build cleanPackage clean
 
 build: icons
@@ -294,6 +294,17 @@ engineArchive: engine
 verifyEngineArchive:
 	bash scripts/smokeTestEngineArchive.sh out/release/konjugate-engine-$(appVersion)-$(hostPlatform)-$(hostArch)$(if $(filter win32,$(hostPlatform)),.zip,.tar.gz) \
 		--projects . $(if $(filter win32,$(hostPlatform)),,--programs --fmus) $(if $(and $(filter Darwin,$(hostSystem)),$(strip $(macSignIdentity))),--developer-id)
+
+# The pip package (docs/proposals/engineCommandLine.md, stage 8): konjugate-<version>-py3-none-<tag>.whl in out/wheels, the Python API with the
+# engine engineArchive staged, signed as it is (scripts/packEngineWheel.mjs), its notices, licence and RECORD checked. Run engineArchive first:
+# not a prerequisite, so the release packs (and notarizes) the engine once.
+engineWheel:
+	node scripts/packEngineWheel.mjs --version $(appVersion)
+	node scripts/verifyPackagingNotices.mjs --wheel out/wheels/konjugate-$(appVersion)-py3-none-*.whl
+
+# The wheel installed into a fresh virtual environment with no index, and the package's tests run against it (scripts/smokeTestEngineWheel.sh).
+verifyEngineWheel:
+	bash scripts/smokeTestEngineWheel.sh out/wheels/konjugate-$(appVersion)-py3-none-*.whl --projects . --python $(PYTHON)
 
 # Konjugate's own toolchains (docs/proposals/oneCompilerEveryPlatform.md, Part D): every pin in src/toolchainPins.mjs for this computer,
 # fetched, checked, trimmed and packed into out/packageResources/toolchains, which scripts/packageElectron.mjs then carries. Not part of

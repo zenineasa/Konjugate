@@ -102,7 +102,8 @@ async function zip(entries, mtime) {
     return Buffer.from(zipSync(files));
 }
 
-function modificationTime() {
+// One modification time for every entry: SOURCE_DATE_EPOCH, else the commit's (scripts/packEngineWheel.mjs uses it too).
+export function modificationTime() {
     if (/^\d+$/.test(process.env.SOURCE_DATE_EPOCH ?? '')) return Number(process.env.SOURCE_DATE_EPOCH);
     try {
         return Number(execFileSync('git', ['log', '-1', '--format=%ct'], { cwd: root, encoding: 'utf8' }).trim());

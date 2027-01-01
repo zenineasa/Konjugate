@@ -305,6 +305,21 @@ jobs:
                   path: out/release/konjugate-engine-*
                   retention-days: 1
                   if-no-files-found: error
+            # The pip package (docs/proposals/engineCommandLine.md, stage 8; scripts/packEngineWheel.mjs): konjugate-<version>-py3-none-<tag>.whl,
+            # the Python API with the engine just packed, signed as it is, in out/wheels: not out/release, so it is not attached to the release.
+            # Installed into a fresh virtual environment and its tests run (scripts/smokeTestEngineWheel.sh); engineArchiveChecks installs it
+            # again on clean runners and, for Linux, in a manylinux_2_28 container. Nothing uploads it to PyPI.
+            - name: Pack the pip package
+              shell: bash
+              run: make engineWheel
+            - name: Check the pip package here
+              shell: bash
+              run: make verifyEngineWheel
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: python-wheel-${{ runner.os }}-${{ runner.arch }}
+                  path: out/wheels/konjugate-*.whl
+                  if-no-files-found: error
             - name: Build Microsoft Store MSIX
               # Opt-in by the MSIX_IDENTITY_NAME repository variable (Settings -> Secrets and
               # variables -> Actions -> Variables), which also needs MSIX_PUBLISHER and
@@ -832,17 +847,22 @@ jobs:
                 include:
                     - os: macos-latest
                       platform: darwin-arm64
+                      wheelTag: macosx_15_0_arm64
                     - os: macos-15-intel
                       platform: darwin-x64
+                      wheelTag: macosx_15_0_x86_64
                     - os: ubuntu-22.04
                       platform: linux-x64
+                      wheelTag: manylinux_2_28_x86_64
                     - os: ubuntu-22.04-arm
                       platform: linux-arm64
+                      wheelTag: manylinux_2_28_aarch64
                     - os: windows-latest
                       platform: win32-x64
+                      wheelTag: win_amd64
         # A re-run attempt (rerunUnallocatedJobs.yml re-runs jobs GitHub found no runner for) asks for macos-15 in place of macos-latest.
         runs-on: ${{ matrix.os == 'macos-latest' && github.run_attempt != '1' && 'macos-15' || matrix.os }}
-        timeout-minutes: 30
+        timeout-minutes: 45
         steps:
             - uses: actions/checkout@v7
             - uses: actions/download-artifact@v8
@@ -850,6 +870,14 @@ jobs:
                   pattern: engine-archive-*
                   path: engineArchives
                   merge-multiple: true
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: python-wheel-*
+                  path: wheels
+                  merge-multiple: true
+            - uses: actions/setup-python@v7
+              with:
+                  python-version: '3.12'
             - name: The engine on its own, with no Node and no app
               shell: bash
               env:
@@ -871,6 +899,46 @@ jobs:
                   folder="$(ls "$RUNNER_TEMP/engine")"
                   docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/engine:/engine:ro" almalinux:8 \
                       bash -c 'test "$(rpm -q --queryformat "%{VERSION}" glibc)" = 2.28 && bash /repo/scripts/smokeTestEngineArchive.sh "/engine/'"$folder"'" --projects /repo'
+            # Stage 8 (docs/proposals/engineCommandLine.md): the pip package installed here and in a manylinux_2_28 container with its oldest
+            # Python, the SLURM example run on a one-node SLURM in a container, and the Apptainer image built from the archive and run.
+            - name: The pip package, installed with no index
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  wheel="$(ls wheels/konjugate-*-py3-none-${{ matrix.wheelTag }}.whl | head -n 1)"
+                  bash scripts/smokeTestEngineWheel.sh "$wheel" --projects . --python python
+            - name: The pip package in a manylinux_2_28 container
+              if: runner.os == 'Linux'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  wheel="$(ls wheels/konjugate-*-py3-none-${{ matrix.wheelTag }}.whl | head -n 1)"
+                  image="quay.io/pypa/manylinux_2_28_$(uname -m)"
+                  # The image's oldest CPython (the package asks for 3.9 or newer).
+                  docker run --rm -v "$PWD:/repo:ro" "$image" bash -c \
+                      'python="$(ls -d /opt/python/cp3*-cp3*[0-9] | sort -V | head -n 1)/bin/python" && bash /repo/scripts/smokeTestEngineWheel.sh "/repo/'"$wheel"'" --projects /repo --python "$python"'
+            - name: The SLURM example on a one-node SLURM in a container
+              if: runner.os == 'Linux'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  archive="$(ls engineArchives/konjugate-engine-*-${{ matrix.platform }}.tar.gz | head -n 1)"
+                  docker run --rm --privileged -v "$PWD:/repo:ro" ubuntu:24.04 \
+                      bash /repo/scripts/checkSlurmExample.sh "/repo/$archive" --projects /repo --start-slurm
+            - name: The Apptainer image, built from the archive and run
+              if: runner.os == 'Linux'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  sudo add-apt-repository -y ppa:apptainer/ppa
+                  sudo apt-get update -qq
+                  sudo apt-get install -y -qq apptainer
+                  archive="$PWD/$(ls engineArchives/konjugate-engine-*-${{ matrix.platform }}.tar.gz | head -n 1)"
+                  # The toolchains come from a published release (`konjugate toolchains install`), which this one is not yet: the
+                  # apptainerImage job after the release builds the image with them.
+                  sudo apptainer build --build-arg ENGINE_ARCHIVE="$archive" --build-arg TOOLCHAINS=none "$RUNNER_TEMP/konjugate.sif" packaging/apptainer/konjugate.def
+                  apptainer exec --bind "$PWD:/repo" "$RUNNER_TEMP/konjugate.sif" bash /repo/scripts/smokeTestEngineArchive.sh /opt/konjugate/engine --projects /repo
+                  apptainer run "$RUNNER_TEMP/konjugate.sif" capabilities | grep -q '"metis":{"available":true'
 
     release:
         needs: [build, releaseChecks, engineArchiveChecks]
@@ -1170,6 +1238,34 @@ jobs:
         with:
             run-id: ${{ github.run_id }}
         secrets: inherit
+
+    # The Apptainer image as a cluster's user builds it (packaging/apptainer/konjugate.def, docs/proposals/engineCommandLine.md, stage 8): from
+    # the Linux engine just published and Konjugate's Zig and Python, which `konjugate toolchains install` fetches from this release and checks
+    # against its signed manifest, so only once the release is out (engineArchiveChecks builds it before, without them). Then the archive's
+    # check inside the image, with a project with a C++ and a Python program and an FMU built from its sources by the image's own toolchains.
+    # Builds and checks only: no image is pushed anywhere.
+    apptainerImage:
+        needs: release
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SHIP_KONJUGATE_TOOLCHAINS == 'true'
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        env:
+            GH_TOKEN: ${{ github.token }}
+        steps:
+            - uses: actions/checkout@v7
+            - name: Build the image from the release and run it
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  sudo add-apt-repository -y ppa:apptainer/ppa
+                  sudo apt-get update -qq
+                  sudo apt-get install -y -qq apptainer
+                  version="${GITHUB_REF_NAME#v}"
+                  gh release download "$GITHUB_REF_NAME" --pattern "konjugate-engine-$version-linux-x64.tar.gz" --dir "$RUNNER_TEMP"
+                  sudo apptainer build --build-arg ENGINE_ARCHIVE="$RUNNER_TEMP/konjugate-engine-$version-linux-x64.tar.gz" "$RUNNER_TEMP/konjugate.sif" packaging/apptainer/konjugate.def
+                  apptainer exec --bind "$PWD:/repo" "$RUNNER_TEMP/konjugate.sif" test -f /opt/konjugate/toolchains/zig/.konjugate-toolchain.json
+                  apptainer exec --bind "$PWD:/repo" "$RUNNER_TEMP/konjugate.sif" bash /repo/scripts/smokeTestEngineArchive.sh /opt/konjugate/engine --projects /repo --programs --fmus
+                  echo "**Apptainer:** built \`konjugate.sif\` ($(du -h "$RUNNER_TEMP/konjugate.sif" | cut -f1)) from the release's Linux engine and toolchains; programs and an FMU ran in it." >> "$GITHUB_STEP_SUMMARY"
 
     homebrewTapRelease:
         needs: release

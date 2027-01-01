@@ -1,0 +1,68 @@
+# Copyright © 2027 Zenin Easa Panthakkalakath
+#
+# An Apptainer (Singularity) image of Konjugate's engine for clusters, which run Apptainer and forbid Docker (docs/proposals/engineCommandLine.md,
+# stage 8; docs/engineCli.md, "Clusters: an Apptainer image"). AlmaLinux 8, whose glibc 2.28 is the Linux engine's floor; the engine on its
+# own unpacked into /opt/konjugate/engine, the SDK beside it; and Konjugate's Zig and Python, fetched by `konjugate toolchains install` from
+# the engine's release and checked against its signed manifest, put where the engine uses them in place (/opt/konjugate/toolchains/zig and
+# python), so programs and FMUs build on compute nodes with no internet and no compiler. Apptainer 1.2 or newer (build arguments):
+#
+#   curl -LO https://github.com/zenineasa/Konjugate/releases/download/v<version>/konjugate-engine-<version>-linux-x64.tar.gz
+#   apptainer build --build-arg ENGINE_ARCHIVE=konjugate-engine-<version>-linux-x64.tar.gz konjugate.sif packaging/apptainer/konjugate.def
+#   apptainer exec konjugate.sif konjugate run model.kjt --target-time 30 --output-csv result.csv
+#
+# --build-arg TOOLCHAINS=zig or python installs only that one, TOOLCHAINS=none leaves both out (a smaller image; projects with programs then need a compiler and Python of their own).
+# The image is read-only: what the engine writes (Zig's cache, Konjugate's Python environment, FMUs unpacked) goes to the usual folders in the
+# home folder Apptainer binds, or to those --toolchains and --cache name.
+
+Bootstrap: docker
+From: almalinux:8
+
+%arguments
+    ENGINE_ARCHIVE=konjugate-engine-linux-x64.tar.gz
+    TOOLCHAINS=all
+
+%files
+    {{ ENGINE_ARCHIVE }} /opt/konjugate/engine.tar.gz
+
+%post
+    set -eu
+    command -v curl > /dev/null || dnf -y install curl
+    mkdir -p /opt/konjugate/engine /opt/konjugate/toolchains
+    tar -xzf /opt/konjugate/engine.tar.gz -C /opt/konjugate/engine --strip-components=1 --no-same-owner
+    rm /opt/konjugate/engine.tar.gz
+    test -x /opt/konjugate/engine/konjugate
+    case "{{ TOOLCHAINS }}" in
+        all) names="zig python" ;;
+        zig|python) names="{{ TOOLCHAINS }}" ;;
+        none) names="" ;;
+        *) echo "TOOLCHAINS is all, zig, python or none, not {{ TOOLCHAINS }}." >&2; exit 1 ;;
+    esac
+    installed=/tmp/konjugateToolchains
+    for name in $names; do
+        /opt/konjugate/engine/konjugate toolchains install "--$name" --toolchains "$installed"
+        # Installed as <name>-<version>-<platform>-<digest>; used in place as <name> beside the engine's folder.
+        mv "$(ls -d "$installed/$name"-*-linux-* | grep -v '\.partial-' | head -n 1)" "/opt/konjugate/toolchains/$name"
+    done
+    rm -rf "$installed"
+    rmdir /opt/konjugate/toolchains 2> /dev/null || true
+    chmod -R a+rX /opt/konjugate
+
+%environment
+    export PATH="/opt/konjugate/engine:$PATH"
+
+%runscript
+    exec /opt/konjugate/engine/konjugate "$@"
+
+%test
+    /opt/konjugate/engine/konjugate capabilities | grep -q '"metis":{"available":true'
+
+%labels
+    org.opencontainers.image.title Konjugate engine
+    org.opencontainers.image.source https://github.com/zenineasa/Konjugate
+    org.opencontainers.image.licenses MPL-2.0
+
+%help
+    Konjugate's simulation engine: `konjugate run`, `validate`, `batch`, `batch-merge` and the rest, as in
+    https://github.com/zenineasa/Konjugate/blob/master/docs/engineCli.md
+        apptainer exec konjugate.sif konjugate run model.kjt --target-time 30 --output-csv result.csv
+        apptainer run konjugate.sif batch model.kjt --parameters table.csv --output-dir runs

@@ -201,6 +201,63 @@ tar -xzf konjugate-engine-3.2.0-linux-x64.tar.gz
 
 `make engineArchive` packs the archive for the computer it runs on and `make verifyEngineArchive` checks it ([Release packaging](releasePackaging.md#the-engine-on-its-own)).
 
+## Clusters: SLURM and other job arrays
+
+A batch's slices need no coordination ([above](#batch-runs-batch-and-batch-merge)), so a cluster's job array runs one slice per task and one more job merges them ([One command line, in the engine](proposals/engineCommandLine.md), stage 8). `examples/cluster/slurm` is that for SLURM, three scripts to copy and edit:
+
+```bash
+examples/cluster/slurm/submit.sh runs 16 model.kjt --parameters table.csv --target-time 30 --summary "Tank.level,max(Tank.level)"
+```
+
+- `submit.sh <output folder> <tasks> <batch arguments>` submits `batch.sbatch` as a job array `--array=1-<tasks>` and `merge.sbatch` as one job that waits for the whole array (`--dependency=afterany`, so a slice with a failed row, which ends with status 1, does not stop the merge). Everything after `<tasks>` goes to `konjugate batch` as it is: the project and `--parameters` or `--design`, and any other option of `batch` but `--output-dir`, `--slice` and `--jobs`, which the scripts set. Relative paths are read from the folder it is run in, where the jobs start too.
+- Each task runs `konjugate batch ... --slice $SLURM_ARRAY_TASK_ID/$SLURM_ARRAY_TASK_COUNT --jobs $SLURM_CPUS_PER_TASK --output-dir <output folder>/slice-<task>`, on the cores its `#SBATCH` lines ask for (4 cores, 2 GB a core and two hours as written: edit them for the model; memory grows with the rows run at once), with a cache of its own on the node's disk. The merge job runs `konjugate batch-merge <output folder>/slice-* --output-dir <output folder>/merged`, which then holds the files one batch run in one go gives, byte for byte.
+- `KONJUGATE` names the command (a path, or `apptainer exec konjugate.sif konjugate` for the [image below](#clusters-an-apptainer-image)); `KONJUGATE_TOOLCHAINS` a shared folder that `konjugate toolchains install --toolchains <folder>` filled once on a login node, for projects with programs on compute nodes without the internet; `KONJUGATE_SBATCH_OPTIONS` more options for both `sbatch` calls (`--partition=short --account=myproject`).
+- A task that stops (its time limit, a lost node) keeps its slice's finished rows: submitting again with the same arguments runs only the rows each slice lacks. A merge that finds rows missing says so (`BATCH_INCOMPLETE`, status 1); a batch run into the merged folder finishes them there.
+
+The same pattern serves any job array whose tasks know their index: PBS Pro `qsub -J 1-<n>` (`--slice $PBS_ARRAY_INDEX/<n>`), LSF `bsub -J "batch[1-<n>]"` (`--slice $LSB_JOBINDEX/<n>`), AWS Batch array jobs, whose index counts from 0 (`--slice $((AWS_BATCH_JOB_ARRAY_INDEX + 1))/<n>`, the size given in the job's array properties), and `n` notebooks, one slice each, their folders merged afterwards. The release runs the example on a one-node SLURM in a container (`scripts/checkSlurmExample.sh --start-slurm`, three tasks and their merge against one batch, byte for byte); `--simulate` runs it with an `sbatch` of its own that runs the tasks in turn, anywhere.
+
+## Clusters: an Apptainer image
+
+Clusters run containers with Apptainer (Singularity) rather than Docker. `packaging/apptainer/konjugate.def` builds an image of the Linux engine on AlmaLinux 8 (glibc 2.28, the engine's floor) with Konjugate's Zig and Python, so projects with programs and FMUs build and run on compute nodes with no internet and no compiler. Apptainer 1.2 or newer:
+
+```bash
+curl -LO https://github.com/zenineasa/Konjugate/releases/download/v3.2.0/konjugate-engine-3.2.0-linux-x64.tar.gz
+apptainer build --build-arg ENGINE_ARCHIVE=konjugate-engine-3.2.0-linux-x64.tar.gz konjugate.sif packaging/apptainer/konjugate.def
+apptainer exec konjugate.sif konjugate batch model.kjt --parameters table.csv --output-dir runs
+apptainer run konjugate.sif validate model.kjt
+```
+
+- The engine's archive, as downloaded, is unpacked into `/opt/konjugate/engine` (on `PATH` in the image, the SDK beside the binary). `konjugate toolchains install` fetches the toolchains of that engine's release and checks them against its signed manifest while the image is built, and they are kept where the engine uses them in place, `/opt/konjugate/toolchains/zig` and `python`, beside the engine's folder. `--build-arg TOOLCHAINS=zig` or `python` installs one, `none` neither.
+- The image is read-only. What the engine writes goes where it always does, in the home folder Apptainer binds, or where `--toolchains` and `--cache` say: Zig's cache (the first program built warms it, a minute or two, once), Konjugate's Python environment, FMUs unpacked.
+- With SLURM: `KONJUGATE="apptainer exec konjugate.sif konjugate" examples/cluster/slurm/submit.sh ...`.
+
+The release builds the image from each Linux archive without the toolchains and runs the archive's check inside it (`engineArchiveChecks`), and once the release is published builds it as a user does, toolchains included, and runs a project with a C++ and a Python program and an FMU built from its sources inside it (`apptainerImage`). No image is published.
+
+## Python: the `konjugate` package
+
+A pip package holds the engine and a small Python API over these commands ([One command line, in the engine](proposals/engineCommandLine.md), stage 8; `packaging/python`), so a notebook needs nothing else: Google Colab and Kaggle run Linux x86-64, which the `manylinux_2_28` wheel covers.
+
+```python
+import konjugate
+
+result = konjugate.run("model.kjt", target_time=30)             # the run's CSV as a table
+report = konjugate.validate("model.kjt")                         # the validation report as a dict
+batch = konjugate.batch("model.kjt", {"Tank.area": [1.0, 1.5, 2.0]}, target_time=30, summary=["max(Tank.level)"])
+batch.summary, batch.row(2), batch.info                          # summary.csv, row 2's CSV, batch.json
+design = konjugate.batch("model.kjt", ranges={"Tank.area": (0.5, 2.5)}, samples=200, seed=1, jobs=8, output_dir="runs")
+merged = konjugate.batch_merge(["slice1", "slice2"], "merged")
+```
+
+- `run(project, *, configuration, target_time, record_array_parts, output_csv, output_kjt, no_fmus, build_fmus, library, toolchains, cache, password)` runs `konjugate run` and returns its CSV as a table; `output_csv` and `output_kjt` keep the files too. `validate(project, ...)` returns the report `validate --report` writes; a model that does not pass is a report with `valid` false, not an error.
+- `batch(project, table, *, ranges, samples, seed, output_dir, slice, jobs, summary, ...)` runs `konjugate batch` and returns a `BatchResult`: `output_dir`, `info` (`batch.json`), `succeeded`, `failed`, `summary` and `parameters` (tables) and `row(n)`. The table is a CSV file, a pandas DataFrame, a dict of columns or a list of dicts, written for the engine as a CSV named `table.csv` with each number as Python's `repr` writes it, so the same values give the same `batch.json` and a batch run again into its folder finds its rows there; or `ranges` (`{column: (minimum, maximum)}`), `samples` and `seed` for a Latin hypercube. Without `output_dir` the batch goes into a new temporary folder. `slice` is `(i, n)` or `"i/n"`; `progress=True` prints each row's line as it finishes. A failed row is recorded in the result; `batch_merge(folders, output_dir)` raises for rows no folder has.
+- Tables are pandas DataFrames when pandas is installed (`pip install "konjugate[pandas]"`), read with round-trip float parsing so every number is the engine's to the bit, and `konjugate.Table` otherwise (`columns`, `rows`, `table["column"]`, `to_pandas()`); `konjugate.use_pandas = False` asks for `Table` always. `read_table(path)` reads any CSV the engine wrote the same way.
+- A refusal raises `konjugate.KonjugateError` with the engine's `code`, `message`, `exit_status` and `values` (from `--report` where the command writes one, else from its `CODE: message` line). `command(*arguments)` runs any other command of the engine; `engine_path()` is the binary it runs, the one the package carries unless `KONJUGATE_ENGINE_PATH` names another.
+- pip also puts the engine's own command on `PATH` as `konjugate`, so `konjugate run model.kjt ...` works in a notebook's shell (`!konjugate ...`) as from the engine's archive.
+- The program SDK is part of the package: `from konjugate import NodeProvider` and `konjugate.v2` are the SDK the engine carries and gives a project's Python programs (it puts that SDK first on their `PYTHONPATH`, so a program never imports the API above).
+- Wheels: `konjugate-<version>-py3-none-<tag>.whl`, one per platform, any Python from 3.9: `macosx_15_0_arm64`, `macosx_15_0_x86_64`, `manylinux_2_28_x86_64`, `manylinux_2_28_aarch64` and `win_amd64`. Each holds, under `konjugate/engine`, the folder of the engine's archive unchanged (the macOS binary signed and notarized as in the archive), Konjugate's licence in its metadata (`License-Expression: MPL-2.0`) and the notices beside the engine. The Linux engine needs nothing newer than glibc 2.28 and links every other library in, so `auditwheel` finds nothing to bundle.
+
+`make engineWheel` packs the wheel for the computer it runs on from the folder `make engineArchive` staged (`scripts/packEngineWheel.mjs`, reproducible) and checks its notices, licence and `RECORD` (`scripts/verifyPackagingNotices.mjs --wheel`); `make verifyEngineWheel` installs it with no index into a fresh virtual environment and runs the package's tests against it from outside the checkout (`scripts/smokeTestEngineWheel.sh`, `packaging/python/tests`). The release does both in each build job, installs each wheel again on a clean runner and, for Linux, in a `manylinux_2_28` container with its oldest Python, and keeps the wheels as the workflow's `python-wheel-*` artifacts: nothing uploads them to PyPI yet.
+
 ## Getting a portable result: `konjugate --cli`
 
 The app's own command, for a computer with Konjugate installed:

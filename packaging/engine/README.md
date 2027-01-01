@@ -23,6 +23,8 @@ A project's programs and FMUs are built with Konjugate's own compiler and Python
 
 `batch` runs a project once per row of a CSV table of parameter values (a header of `Owner.symbol` names, a row per run) or per point of a seeded Latin hypercube, on every core (`--jobs`), and writes each row's CSV, a `summary.csv` and a `batch.json`. `--slice i/n` runs every n-th row, so n processes, or the tasks of a cluster's job array, share a batch with no coordination, and `batch-merge` puts their folders together, giving the same files one batch gives. A batch run again into its folder runs only the rows not yet there.
 
+On a cluster, the repository's `examples/cluster/slurm` runs a batch as a SLURM job array and merges it, and `packaging/apptainer/konjugate.def` builds an Apptainer image of this engine with Konjugate's toolchains.
+
 Running a project runs its programs and FMUs as native code, with your rights, exactly as pressing Run in the app does: nothing is sandboxed. `--no-fmus` refuses any project with an FMU, and an FMU that has only its sources is built only with `--build-fmus`.
 
 The Linux engine needs glibc 2.28 or newer (RHEL and Rocky 8, Debian 10, Ubuntu 18.10 and later). The macOS engine is signed and notarized by Konjugate's developer and needs macOS 15 or newer. The Windows engine is not code-signed yet; check its SHA-256 against the release's signed `update-manifest.json`.

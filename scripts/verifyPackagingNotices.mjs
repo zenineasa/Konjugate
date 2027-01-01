@@ -1,16 +1,50 @@
 // Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
+import { createHash } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { access, readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { unzipSync } from 'fflate';
 
 // The packaged app's resources directory, or with --engine-archive the folder of the engine on its own (scripts/packEngineArchive.mjs,
 // docs/proposals/engineCommandLine.md, stage 6): the notices and licences of what the engine is built from, Konjugate's licence and the
-// README, and its `konjugate` binary, which must have METIS. The engine's archive carries no toolchain, so none of their licences.
-const engineArchive = process.argv[2] === '--engine-archive';
-const resourcesDirectory = process.argv[engineArchive ? 3 : 2];
+// README, and its `konjugate` binary, which must have METIS. The engine's archive carries no toolchain, so none of their licences. With
+// --wheel, the pip package (scripts/packEngineWheel.mjs, stage 8): unpacked, its `konjugate/engine` folder is checked as the engine's
+// archive is, and its metadata must name the licence, carry it and list every file with its digest.
+const mode = process.argv[2];
+const engineArchive = mode === '--engine-archive' || mode === '--wheel';
+let resourcesDirectory = process.argv[engineArchive ? 3 : 2];
 if (!resourcesDirectory) {
-    throw new Error('Pass the packaged application resources directory, or --engine-archive and the engine archive\'s folder.');
+    throw new Error('Pass the packaged application resources directory, or --engine-archive and the engine archive\'s folder, or --wheel and the wheel.');
+}
+if (mode === '--wheel') resourcesDirectory = unpackWheel(resolve(resourcesDirectory));
+
+function unpackWheel(wheel) {
+    const folder = mkdtempSync(join(tmpdir(), 'konjugateWheelNotices-'));
+    process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
+    const files = unzipSync(new Uint8Array(readFileSync(wheel)));
+    for (const [name, bytes] of Object.entries(files)) {
+        if (name.endsWith('/')) continue;
+        mkdirSync(dirname(join(folder, name)), { recursive: true });
+        writeFileSync(join(folder, name), bytes);
+    }
+    const distInfo = Object.keys(files).find((name) => /^konjugate-[^/]+\.dist-info\/METADATA$/.test(name))?.split('/')[0];
+    if (!distInfo) throw new Error(`${wheel} has no konjugate-<version>.dist-info/METADATA.`);
+    const metadata = Buffer.from(files[`${distInfo}/METADATA`]).toString('utf8');
+    if (!/^License-Expression: MPL-2\.0$/m.test(metadata) || !/^License-File: LICENSE$/m.test(metadata)) throw new Error('The wheel\'s METADATA does not name its licence, MPL-2.0, and its file.');
+    if (!Buffer.from(files[`${distInfo}/licenses/LICENSE`] ?? []).toString('utf8').startsWith('Mozilla Public License Version 2.0')) throw new Error('The wheel carries no LICENSE of Konjugate\'s.');
+    const record = new Map(Buffer.from(files[`${distInfo}/RECORD`] ?? []).toString('utf8').split('\n').filter(Boolean).map((line) => [line.split(',')[0], line]));
+    for (const [name, bytes] of Object.entries(files)) {
+        if (name.endsWith('/') || name === `${distInfo}/RECORD`) continue;
+        const expected = `${name},sha256=${createHash('sha256').update(bytes).digest('base64url')},${bytes.length}`;
+        if (record.get(name) !== expected) throw new Error(`The wheel's RECORD does not list ${name} as it is.`);
+    }
+    if (record.size !== Object.keys(files).filter((name) => !name.endsWith('/')).length) throw new Error('The wheel\'s RECORD lists files the wheel lacks.');
+    const engine = join(folder, 'konjugate', 'engine');
+    chmodSync(join(engine, process.platform === 'win32' ? 'konjugate.exe' : 'konjugate'), 0o755);
+    return engine;
 }
 const engineName = process.platform === 'win32' ? (engineArchive ? 'konjugate.exe' : 'konjugateEngine.exe') : (engineArchive ? 'konjugate' : 'konjugateEngine');
 
@@ -120,4 +154,4 @@ if (capabilities.metis?.available !== true || !capabilities.metis.version) {
     throw new Error('The packaged engine does not provide the required METIS runtime.');
 }
 
-console.log(`Verified third-party notices${engineArchive ? ', the licence, the README' : ''} and METIS ${capabilities.metis.version} in ${resolve(resourcesDirectory)}`);
+console.log(`Verified third-party notices${engineArchive ? ', the licence, the README' : ''}${mode === '--wheel' ? ', the wheel\'s metadata and RECORD' : ''} and METIS ${capabilities.metis.version} in ${mode === '--wheel' ? resolve(process.argv[3]) : resolve(resourcesDirectory)}`);

@@ -1,4 +1,4 @@
-// Copyright © 2026 Zenin Easa Panthakkalakath
+// Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -32,6 +32,16 @@ test('every Electron package target packages and verifies third-party notices', 
         const recipe = makefile.slice(start, nextTarget === -1 ? undefined : nextTarget);
         assert.match(recipe, /packageElectron\.mjs/);
         assert.match(recipe, /verifyPackagingNotices\.mjs/);
+    }
+});
+
+test('the engine on its own and the pip package verify their notices', async () => {
+    const makefile = await readFile(join(rootDirectory, 'Makefile'), 'utf8');
+    for (const [target, verified] of [['engineArchive', /verifyPackagingNotices\.mjs --engine-archive/], ['engineWheel', /verifyPackagingNotices\.mjs --wheel/]]) {
+        const start = makefile.indexOf(`\n${target}:`);
+        assert.notEqual(start, -1, `${target} must exist`);
+        const nextTarget = makefile.indexOf('\n\n', start + 1);
+        assert.match(makefile.slice(start, nextTarget === -1 ? undefined : nextTarget), verified);
     }
 });
 

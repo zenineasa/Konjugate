@@ -1,0 +1,182 @@
+# Copyright © 2027 Zenin Easa Panthakkalakath
+
+"""The pip package's Python API (packaging/python/konjugate), against a real engine: each result must be the engine's own, byte for byte.
+
+Run against an installed wheel (scripts/smokeTestEngineWheel.sh does: KONJUGATE_TEST_INSTALLED=1, the bundled engine) or from a checkout:
+
+    KONJUGATE_ENGINE_PATH=out/engineArchive/konjugate-engine-<version>-<platform>/konjugate PYTHONPATH=packaging/python \\
+        python3 -m unittest discover -s packaging/python/tests -v
+
+KONJUGATE_TEST_PROJECTS names the checkout whose examples it runs (by default the one this file is in).
+"""
+
+import filecmp
+import importlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import konjugate
+
+PROJECTS = Path(os.environ.get("KONJUGATE_TEST_PROJECTS") or Path(__file__).resolve().parents[3])
+EXAMPLE = str(PROJECTS / "examples" / "thermalEquilibrium.kjt")
+TABLE = {"Conduction.conductance": [20, 45, 70, 95], "Hot body.temperature": [330, 360, 390, 420]}
+SUMMARY = ["Hot body.temperature", "max(Cold body.temperature)"]
+
+try:
+    import pandas
+except ImportError:
+    pandas = None
+
+
+def engine(*arguments):
+    return subprocess.run([konjugate.engine_path(), *arguments], capture_output=True, text=True, encoding="utf-8")
+
+
+class PlainTables(unittest.TestCase):
+    """Tables as konjugate.Table, whether or not pandas is installed."""
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(prefix="konjugateTest-")
+        self.folder = Path(self.scratch.name)
+        self.addCleanup(self.scratch.cleanup)
+        konjugate.use_pandas = False
+        self.addCleanup(setattr, konjugate, "use_pandas", True)
+
+    def test_the_engine_is_the_one_carried(self):
+        path = Path(konjugate.engine_path())
+        self.assertTrue(path.is_file())
+        if os.environ.get("KONJUGATE_TEST_INSTALLED") == "1":
+            self.assertEqual(path.parent, Path(konjugate.__file__).resolve().parent / "engine")
+            self.assertNotEqual(konjugate.__version__, "development")
+        capabilities = json.loads(konjugate.command("capabilities").stdout)
+        self.assertTrue(capabilities["metis"]["available"])
+
+    def test_run_gives_the_engines_csv(self):
+        kept = self.folder / "kept.csv"
+        project = self.folder / "withResult.kjt"
+        table = konjugate.run(EXAMPLE, target_time=10, output_csv=kept, output_kjt=project)
+        self.assertIsInstance(table, konjugate.Table)
+        self.assertEqual(len(table), 101)
+        self.assertEqual(table.columns[0], "time (s)")
+        self.assertEqual(table["time (s)"][-1], 10.0)
+        direct = self.folder / "direct.csv"
+        self.assertEqual(engine("run", EXAMPLE, "--target-time", "10", "--output-csv", str(direct)).returncode, 0)
+        self.assertEqual(kept.read_bytes(), direct.read_bytes())
+        self.assertTrue(project.is_file())
+        self.assertTrue(konjugate.validate(project)["valid"])
+
+    def test_validate_returns_the_report(self):
+        report = konjugate.validate(EXAMPLE)
+        self.assertIs(report["valid"], True)
+        self.assertIn("issues", report)
+
+    def test_refusals_carry_the_engines_code(self):
+        with self.assertRaises(konjugate.KonjugateError) as raised:
+            konjugate.run(str(self.folder / "missing.kjt"), target_time=1)
+        self.assertEqual(raised.exception.code, "INPUT_NOT_FOUND")
+        self.assertEqual(raised.exception.exit_status, 3)
+        self.assertEqual(raised.exception.values["path"], str(self.folder / "missing.kjt"))
+        with self.assertRaises(konjugate.KonjugateError) as raised:
+            konjugate.run(EXAMPLE, target_time=-1)
+        self.assertEqual(raised.exception.code, "TARGET_TIME_INVALID")
+        with self.assertRaises(konjugate.KonjugateError) as raised:
+            konjugate.batch(EXAMPLE, {"Nothing.here": [1]}, target_time=1, output_dir=self.folder / "refused")
+        self.assertEqual(raised.exception.code, "PARAMETER_NOT_FOUND")
+        self.assertEqual(raised.exception.exit_status, 3)
+        with self.assertRaises(konjugate.KonjugateError) as raised:
+            konjugate.validate(str(self.folder / "missing.kjt"))
+        self.assertEqual(raised.exception.code, "INPUT_NOT_FOUND")
+
+    def test_batch_of_a_table(self):
+        result = konjugate.batch(EXAMPLE, TABLE, target_time=10, summary=SUMMARY, jobs=2, output_dir=self.folder / "batch")
+        self.assertEqual((result.succeeded, result.failed), (4, 0))
+        summary = result.summary
+        self.assertEqual(summary.columns, ["row", "Conduction.conductance", "Hot body.temperature", "status", "code", *SUMMARY])
+        self.assertEqual(summary["status"], ["ok"] * 4)
+        self.assertEqual(summary["Conduction.conductance"], [20.0, 45.0, 70.0, 95.0])
+        self.assertEqual(result.parameters["Hot body.temperature"], [330.0, 360.0, 390.0, 420.0])
+        row = result.row(3)
+        self.assertEqual(len(row), 101)
+        # Row 3 is the run of the project with row 3's values: its last hot temperature is the summary's (the column after code, as the
+        # start value's column has the same name).
+        self.assertEqual(row[row.columns[1]][-1], summary.rows[2][5])
+        self.assertEqual(row[row.columns[1]][0], 390.0)
+        self.assertEqual(result.info["rows"], 4)
+        # The same table as a list of rows is the same batch: run again into the folder, it finds every row there.
+        rows = [dict(zip(TABLE, values)) for values in zip(*TABLE.values())]
+        again = konjugate.batch(EXAMPLE, rows, target_time=10, summary=SUMMARY, output_dir=self.folder / "batch")
+        self.assertIn("4 already there, 0 to run", again.output)
+        self.assertEqual(again.info, result.info)
+
+    def test_batch_of_a_csv_file_equals_the_engines_batch(self):
+        table = self.folder / "table.csv"
+        table.write_text("Conduction.conductance,Hot body.temperature\n20,330\n45,360\n70,390\n95,420\n", encoding="utf-8")
+        konjugate.batch(EXAMPLE, table, target_time=10, summary=SUMMARY, output_dir=self.folder / "api")
+        direct = engine("batch", EXAMPLE, "--parameters", str(table), "--target-time", "10", "--summary", ",".join(SUMMARY),
+                        "--output-dir", str(self.folder / "direct"))
+        self.assertEqual(direct.returncode, 0, direct.stderr)
+        comparison = filecmp.dircmp(self.folder / "api", self.folder / "direct")
+        self.assertEqual((comparison.left_only, comparison.right_only, comparison.diff_files), ([], [], []))
+        self.assertEqual(filecmp.dircmp(self.folder / "api" / "runs", self.folder / "direct" / "runs").diff_files, [])
+
+    def test_slices_merged_equal_one_batch(self):
+        whole = konjugate.batch(EXAMPLE, TABLE, target_time=10, summary=SUMMARY, output_dir=self.folder / "whole")
+        first = konjugate.batch(EXAMPLE, TABLE, target_time=10, summary=SUMMARY, slice=(1, 2), output_dir=self.folder / "slice1")
+        second = konjugate.batch(EXAMPLE, TABLE, target_time=10, summary=SUMMARY, slice="2/2", output_dir=self.folder / "slice2")
+        self.assertEqual((first.succeeded, second.succeeded), (2, 2))
+        merged = konjugate.batch_merge([first.output_dir, second.output_dir], self.folder / "merged")
+        for name in ("summary.csv", "batch.json", "parameters.csv"):
+            self.assertEqual((whole.output_dir / name).read_bytes(), (merged.output_dir / name).read_bytes(), name)
+        with self.assertRaises(konjugate.KonjugateError) as raised:
+            konjugate.batch_merge([first.output_dir], self.folder / "half")
+        self.assertEqual(raised.exception.code, "BATCH_INCOMPLETE")
+
+    def test_latin_hypercube_is_the_engines_design(self):
+        ranges = {"Conduction.conductance": (10, 100), "Hot body.temperature": (320, 420)}
+        result = konjugate.batch(EXAMPLE, ranges=ranges, samples=6, seed=7, target_time=5, output_dir=self.folder / "design")
+        self.assertEqual(result.succeeded, 6)
+        ranges_file = self.folder / "ranges.json"
+        ranges_file.write_text(json.dumps([{"key": key, "minimum": low, "maximum": high} for key, (low, high) in ranges.items()]), encoding="utf-8")
+        points = json.loads(engine("designPoints", "--ranges", str(ranges_file), "--samples", "6", "--seed", "7").stdout)
+        self.assertEqual(result.parameters["Conduction.conductance"], [point["Conduction.conductance"] for point in points])
+        self.assertEqual(result.info["table"]["seed"], 7)
+
+    def test_a_table_must_be_whole(self):
+        with self.assertRaises(ValueError):
+            konjugate.batch(EXAMPLE, {"Conduction.conductance": [1, 2], "Hot body.temperature": [300]}, output_dir=self.folder / "ragged")
+        with self.assertRaises(TypeError):
+            konjugate.batch(EXAMPLE, output_dir=self.folder / "none")
+        with self.assertRaises(TypeError):
+            konjugate.batch(EXAMPLE, {"Conduction.conductance": [True]}, output_dir=self.folder / "boolean")
+
+    def test_the_program_sdk_is_importable(self):
+        self.assertTrue(issubclass(konjugate.NodeProvider, object))
+        self.assertEqual(konjugate.ScalarPort("a", "A").key, "a")
+        self.assertTrue(hasattr(importlib.import_module("konjugate.v2"), "Relationship"))
+
+
+@unittest.skipIf(pandas is None, "pandas is not installed")
+class PandasTables(unittest.TestCase):
+    def test_results_are_dataframes(self):
+        with tempfile.TemporaryDirectory(prefix="konjugateTest-") as folder:
+            frame = konjugate.run(EXAMPLE, target_time=10)
+            self.assertIsInstance(frame, pandas.DataFrame)
+            self.assertEqual(frame.shape, (101, 3))
+            table = pandas.DataFrame(TABLE)
+            result = konjugate.batch(EXAMPLE, table, target_time=10, summary=SUMMARY, output_dir=Path(folder) / "batch")
+            self.assertEqual(list(result.summary["status"]), ["ok"] * 4)
+            konjugate.use_pandas = False
+            try:
+                plain = konjugate.run(EXAMPLE, target_time=10)
+            finally:
+                konjugate.use_pandas = True
+            self.assertEqual(plain.to_pandas().values.tolist(), frame.values.tolist())
+
+
+if __name__ == "__main__":
+    sys.exit(unittest.main())

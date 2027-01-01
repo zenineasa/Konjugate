@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // What makes an update Konjugate's (docs/proposals/autoUpdates.md, "Authenticity, and post-quantum signatures"): each release carries
 // update-manifest.json, the size and SHA-512 of every file the app updates itself from, and update-manifest.sig.json, the manifest's
@@ -7,7 +7,7 @@
 // keys below before it puts an update in place, and refuses any update the manifest does not vouch for. The feed and the .zsync file only
 // say where the bytes are.
 //
-//   createUpdateManifest({ version, files })            the manifest's bytes, files [{ name, size, sha512 }]
+//   createUpdateManifest({ version, files })            the manifest's bytes, files [{ name, size, sha512, sha256? }]
 //   signUpdateManifest(manifestBytes, privateKeys)      the signature file's bytes
 //   verifyUpdateManifest({ manifestBytes, signatureBytes, version })   the manifest, or a thrown error saying what failed
 //   fileMatchesManifest(manifest, name, path)           whether a file on disk is the one the manifest names
@@ -94,9 +94,13 @@ const signatureFormat = 'konjugate-update-signature';
 
 export function createUpdateManifest({ version, files }) {
     const listed = {};
-    for (const { name, size, sha512 } of [...files].sort((one, other) => one.name.localeCompare(other.name))) {
-        if (!/^[\w.+-]+$/.test(name) || !Number.isSafeInteger(size) || !/^[0-9a-f]{128}$/.test(sha512)) throw new Error(`Not a file a manifest can list: ${name}`); // i18n-ignore: for the release workflow, never shown
-        listed[name] = { size, sha512 };
+    // A file's SHA-256 too when given, the checksum people compare by hand (`shasum -a 256`, `sha256sum`, `Get-FileHash`), as for the
+    // engine's own archives (docs/proposals/engineCommandLine.md, stage 6); the app and the engine check the size and SHA-512.
+    for (const { name, size, sha512, sha256 } of [...files].sort((one, other) => one.name.localeCompare(other.name))) {
+        if (!/^[\w.+-]+$/.test(name) || !Number.isSafeInteger(size) || !/^[0-9a-f]{128}$/.test(sha512) || (sha256 !== undefined && !/^[0-9a-f]{64}$/.test(sha256))) {
+            throw new Error(`Not a file a manifest can list: ${name}`); // i18n-ignore: for the release workflow, never shown
+        }
+        listed[name] = sha256 === undefined ? { size, sha512 } : { size, sha512, sha256 };
     }
     return Buffer.from(`${JSON.stringify({ format: manifestFormat, formatVersion: 1, version, files: listed }, null, 2)}\n`);
 }

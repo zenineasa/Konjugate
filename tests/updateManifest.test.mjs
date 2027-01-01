@@ -64,6 +64,14 @@ test('signing takes exactly the two kinds of key', () => {
     assert.ok(signUpdateManifest(manifestBytes, [pem(mlDsa.privateKey), pem(ecdsa.privateKey)]), 'in either order');
 });
 
+test('a manifest lists a file\'s SHA-256 when it is given, and refuses one that is not a SHA-256', () => {
+    const digest = createHash('sha256').update(appImage).digest('hex');
+    const listed = JSON.parse(createUpdateManifest({ version: '3.1.0', files: [{ name: 'konjugate-engine-3.1.0-linux-x64.tar.gz', size: appImage.length, sha512: sha512(appImage), sha256: digest }] }));
+    assert.deepEqual(listed.files['konjugate-engine-3.1.0-linux-x64.tar.gz'], { size: appImage.length, sha512: sha512(appImage), sha256: digest });
+    assert.deepEqual(Object.keys(JSON.parse(manifestBytes).files['Konjugate-3.1.0-x86_64.AppImage']), ['size', 'sha512'], 'without one, as before');
+    assert.throws(() => createUpdateManifest({ version: '3.1.0', files: [{ name: 'a.tar.gz', size: 1, sha512: sha512(appImage), sha256: sha512(appImage) }] }), /Not a file a manifest can list/);
+});
+
 test('a file is the manifest\'s only with its size and SHA-512', async (context) => {
     const directory = await mkdtemp(join(tmpdir(), 'konjugate-manifest-'));
     context.after(() => rm(directory, { recursive: true, force: true }));
@@ -75,19 +83,30 @@ test('a file is the manifest\'s only with its size and SHA-512', async (context)
     assert.equal(await fileMatchesManifest(manifest, 'Konjugate-3.1.0-aarch64.AppImage', join(directory, 'good')), false, 'a file it does not list');
 });
 
-test('the release script lists the AppImages, macOS ZIPs and packed toolchains, signs, checks its own signature, and writes both files', async (context) => {
+test('the release script lists the AppImages, macOS ZIPs, packed toolchains and the engine\'s own archives, signs, checks its own signature, and writes both files', async (context) => {
     const directory = await mkdtemp(join(tmpdir(), 'konjugate-release-'));
     context.after(() => rm(directory, { recursive: true, force: true }));
+    const engineArchives = ['konjugate-engine-3.1.0-darwin-arm64.tar.gz', 'konjugate-engine-3.1.0-darwin-x64.tar.gz', 'konjugate-engine-3.1.0-linux-arm64.tar.gz',
+        'konjugate-engine-3.1.0-linux-x64.tar.gz', 'konjugate-engine-3.1.0-win32-x64.zip'];
     for (const name of ['Konjugate-3.1.0-x86_64.AppImage', 'Konjugate-3.1.0-aarch64.AppImage', 'Konjugate-3.1.0-macos-arm64.zip', 'Konjugate-3.1.0-x64-setup.exe', 'Konjugate-3.1.0-arm64.dmg', 'Konjugate-3.1.0-x86_64.AppImage.zsync',
-        'zig-0.16.0-darwin-arm64.tar.zst', 'python-3.13.13-linux-x64.tar.zst', 'zig-0.16.0-darwin-arm64.tar.zst.json']) {
+        'zig-0.16.0-darwin-arm64.tar.zst', 'python-3.13.13-linux-x64.tar.zst', 'zig-0.16.0-darwin-arm64.tar.zst.json', ...engineArchives,
+        // Not the engine's archives: another name, or the Windows form for a Unix platform.
+        'konjugate-engine-3.1.0-win32-x64.tar.gz', 'konjugate-engine-3.1.0-linux-x64.zip', 'other-engine-3.1.0-linux-x64.tar.gz', 'konjugate-engine-3.1.0-linux-x64.tar.gz.sha256']) {
         await writeFile(join(directory, name), Buffer.from(name));
     }
     const { privateKeys, publicKeys } = keyPair();
     const names = await writeSignedUpdateManifest({ folder: directory, version: '3.1.0', privateKeys, publicKeys });
-    // The toolchains too, which the engine's `konjugate toolchains install` checks against it (docs/proposals/engineCommandLine.md, stage 3).
-    assert.deepEqual(names, ['Konjugate-3.1.0-aarch64.AppImage', 'Konjugate-3.1.0-macos-arm64.zip', 'Konjugate-3.1.0-x86_64.AppImage', 'python-3.13.13-linux-x64.tar.zst', 'zig-0.16.0-darwin-arm64.tar.zst']);
+    // The toolchains too, which the engine's `konjugate toolchains install` checks against it (docs/proposals/engineCommandLine.md, stage 3),
+    // and the engine on its own on every platform (stage 6).
+    assert.deepEqual(names, ['Konjugate-3.1.0-aarch64.AppImage', 'Konjugate-3.1.0-macos-arm64.zip', 'Konjugate-3.1.0-x86_64.AppImage', ...engineArchives,
+        'python-3.13.13-linux-x64.tar.zst', 'zig-0.16.0-darwin-arm64.tar.zst']);
     const manifest = verifyUpdateManifest({ manifestBytes: await readFile(join(directory, 'update-manifest.json')), signatureBytes: await readFile(join(directory, 'update-manifest.sig.json')), version: '3.1.0', publicKeys });
     assert.ok(await fileMatchesManifest(manifest, 'Konjugate-3.1.0-macos-arm64.zip', join(directory, 'Konjugate-3.1.0-macos-arm64.zip')));
+    // Each file's SHA-256 beside its size and SHA-512: what a person compares an engine archive with (sha256sum, shasum -a 256).
+    for (const name of names) {
+        const bytes = await readFile(join(directory, name));
+        assert.deepEqual(manifest.files[name], { size: bytes.length, sha512: sha512(bytes), sha256: createHash('sha256').update(bytes).digest('hex') }, name);
+    }
     // With keys the app does not carry, the script refuses before writing: a release never carries a signature the app would refuse.
     const elsewhere = await mkdtemp(join(tmpdir(), 'konjugate-release-'));
     context.after(() => rm(elsewhere, { recursive: true, force: true }));

@@ -4,12 +4,17 @@ import { access, readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
-const resourcesDirectory = process.argv[2];
+// The packaged app's resources directory, or with --engine-archive the folder of the engine on its own (scripts/packEngineArchive.mjs,
+// docs/proposals/engineCommandLine.md, stage 6): the notices and licences of what the engine is built from, Konjugate's licence and the
+// README, and its `konjugate` binary, which must have METIS. The engine's archive carries no toolchain, so none of their licences.
+const engineArchive = process.argv[2] === '--engine-archive';
+const resourcesDirectory = process.argv[engineArchive ? 3 : 2];
 if (!resourcesDirectory) {
-    throw new Error('Pass the packaged application resources directory.');
+    throw new Error('Pass the packaged application resources directory, or --engine-archive and the engine archive\'s folder.');
 }
+const engineName = process.platform === 'win32' ? (engineArchive ? 'konjugate.exe' : 'konjugateEngine.exe') : (engineArchive ? 'konjugate' : 'konjugateEngine');
 
-const expectedFiles = [
+const engineFiles = [
     'ThirdPartyNotices.md',
     join('thirdPartyLicenses', 'apache2.txt'),
     join('thirdPartyLicenses', 'metis.txt'),
@@ -20,6 +25,11 @@ const expectedFiles = [
     join('thirdPartyLicenses', 'utf8Range.txt'),
     join('thirdPartyLicenses', 'zlib.txt'),
     join('thirdPartyLicenses', 'zstd.txt'),
+    // The mingw-w64 runtime a Windows engine built by Zig carries (engine/CMakeLists.txt installs its notice on Windows).
+    ...(process.platform === 'win32' ? [join('thirdPartyLicenses', 'mingwW64.txt')] : [])
+];
+const expectedFiles = engineArchive ? [...engineFiles, 'LICENSE', 'README.md', engineName] : [
+    ...engineFiles,
     // Konjugate's Python (ThirdPartyNotices.md, "Konjugate's Python"): CPython's own licence and those of what it carries.
     ...['cpython', 'pip', 'openssl', 'sqlite', 'libffi', 'expat', 'mpdecimal', 'liblzma', 'bzip2', 'zlib', 'zlibNg', 'zstd', 'libedit', 'ncurses', 'libuuid']
         .map((name) => join('thirdPartyLicenses', 'python', `${name}.txt`)),
@@ -68,8 +78,10 @@ const expectedLicenseContent = {
     'zlib.txt': 'Jean-loup Gailly and Mark Adler',
     'zstd.txt': 'For Zstandard software'
 };
-expectedLicenseContent[join('python', 'cpython.txt')] = 'PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2';
-expectedLicenseContent[join('python', 'pip.txt')] = 'The pip developers';
+if (!engineArchive) {
+    expectedLicenseContent[join('python', 'cpython.txt')] = 'PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2';
+    expectedLicenseContent[join('python', 'pip.txt')] = 'The pip developers';
+}
 for (const [fileName, expectedSubstring] of Object.entries(expectedLicenseContent)) {
     const content = await readFile(join(resolve(resourcesDirectory), 'thirdPartyLicenses', fileName), 'utf8');
     if (!content.includes(expectedSubstring)) {
@@ -77,8 +89,14 @@ for (const [fileName, expectedSubstring] of Object.entries(expectedLicenseConten
     }
 }
 
-const engineName = process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine';
-const enginePath = join(resolve(resourcesDirectory), 'engine', engineName);
+if (engineArchive) {
+    const license = await readFile(join(resolve(resourcesDirectory), 'LICENSE'), 'utf8');
+    if (!license.startsWith('Mozilla Public License Version 2.0')) throw new Error('The engine archive\'s LICENSE is not Konjugate\'s licence.');
+    const readme = await readFile(join(resolve(resourcesDirectory), 'README.md'), 'utf8');
+    if (!readme.startsWith('# Konjugate\'s engine, on its own') || !readme.includes('docs/engineCli.md')) throw new Error('The engine archive\'s README is not packaging/engine/README.md.');
+}
+
+const enginePath = engineArchive ? join(resolve(resourcesDirectory), engineName) : join(resolve(resourcesDirectory), 'engine', engineName);
 await access(enginePath);
 const capabilities = await new Promise((resolveCapabilities, reject) => {
     const child = spawn(enginePath, ['capabilities'], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -102,4 +120,4 @@ if (capabilities.metis?.available !== true || !capabilities.metis.version) {
     throw new Error('The packaged engine does not provide the required METIS runtime.');
 }
 
-console.log(`Verified third-party notices and METIS ${capabilities.metis.version} in ${resolve(resourcesDirectory)}`);
+console.log(`Verified third-party notices${engineArchive ? ', the licence, the README' : ''} and METIS ${capabilities.metis.version} in ${resolve(resourcesDirectory)}`);

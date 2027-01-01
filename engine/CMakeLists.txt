@@ -333,6 +333,11 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/../thirdPartyLicenses/zstd.txt"
     DESTINATION thirdPartyLicenses
 )
+# A Windows engine built by Zig carries parts of the mingw-w64 runtime (ThirdPartyNotices.md), whose notice goes with it: in the app and in
+# the engine's own archive (scripts/packEngineArchive.mjs).
+if(WIN32)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../thirdPartyLicenses/mingwW64.txt" DESTINATION thirdPartyLicenses)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

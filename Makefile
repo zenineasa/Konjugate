@@ -1,4 +1,4 @@
-# Copyright © 2026 Zenin Easa Panthakkalakath
+# Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 dmgBackgroundPng := assets/dmgBackground.png
 iconDir := assets/icons
@@ -126,6 +126,7 @@ endif
 	installDependencies checkPackaging packageApp packageMacos packageWindows packageLinux \
 	distributable distributableMacos distributableWindows distributableWindowsPortable distributableWindowsMsix distributableLinux distributableLinuxDeb createDeb \
 	verifyPackagedEngine verifyPackagedCli verifyPackagedInteraction verifyPackage \
+	engineArchive verifyEngineArchive \
 	build cleanPackage clean
 
 build: icons
@@ -276,6 +277,23 @@ else
 	@echo "Unsupported distribution host: $(hostSystem)"
 	@exit 1
 endif
+
+# The engine on its own (docs/proposals/engineCommandLine.md, stage 6): konjugate-engine-<version>-<platform>.tar.gz (.zip on Windows) in
+# out/release, from the engine `make engine` installs (scripts/packEngineArchive.mjs). On macOS it is signed with macSignIdentity and
+# notarized with the same App Store Connect key or keychain profile as the app when they are set, and signed ad hoc when they are not.
+engineArchive: engine
+	node scripts/packEngineArchive.mjs --version $(appVersion) \
+		$(if $(and $(filter Darwin,$(hostSystem)),$(strip $(macSignIdentity))),--mac-sign-identity "$(macSignIdentity)") \
+		$(if $(and $(filter Darwin,$(hostSystem)),$(strip $(macSignIdentity)),$(strip $(appleNotaryKey))),--notary-key "$(appleNotaryKey)" --notary-key-id "$(appleNotaryKeyId)" --notary-issuer "$(appleNotaryIssuer)") \
+		$(if $(and $(filter Darwin,$(hostSystem)),$(strip $(macSignIdentity)),$(strip $(appleNotaryProfile)),$(if $(strip $(appleNotaryKey)),,x)),--notary-profile "$(appleNotaryProfile)")
+	node scripts/verifyPackagingNotices.mjs --engine-archive out/engineArchive/konjugate-engine-$(appVersion)-$(hostPlatform)-$(hostArch)
+
+# The archive unpacked into a fresh folder and run with no Node and no app (scripts/smokeTestEngineArchive.sh). On macOS and Linux programs and
+# FMUs too, built with the computer's C++ compiler and Python from the system's own folders; Windows has none there (MSVC and MinGW are found
+# from a Developer Command Prompt's PATH, which the check leaves out), so it runs the plain example only.
+verifyEngineArchive:
+	bash scripts/smokeTestEngineArchive.sh out/release/konjugate-engine-$(appVersion)-$(hostPlatform)-$(hostArch)$(if $(filter win32,$(hostPlatform)),.zip,.tar.gz) \
+		--projects . $(if $(filter win32,$(hostPlatform)),,--programs --fmus) $(if $(and $(filter Darwin,$(hostSystem)),$(strip $(macSignIdentity))),--developer-id)
 
 # Konjugate's own toolchains (docs/proposals/oneCompilerEveryPlatform.md, Part D): every pin in src/toolchainPins.mjs for this computer,
 # fetched, checked, trimmed and packed into out/packageResources/toolchains, which scripts/packageElectron.mjs then carries. Not part of

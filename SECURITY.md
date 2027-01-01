@@ -1,3 +1,5 @@
+<!-- Copyright © 2026-2027 Zenin Easa Panthakkalakath -->
+
 # Security policy
 
 ## Reporting a vulnerability
@@ -35,6 +37,7 @@ Some files carry signatures of their own as well:
 
 - **macOS:** the app is signed with Konjugate's Developer ID and notarized by Apple. macOS checks both when it opens the app; `spctl --assess --verbose /Applications/Konjugate.app` shows the result.
 - **Debian and Ubuntu:** the apt repository is signed, and its public key is published beside it as `konjugate-archive-keyring.gpg`, which apt checks every package against, as the [README](ReadMe.md#linux) sets it up.
+- **The engine on its own:** each `konjugate-engine-<version>-<platform>` archive's SHA-256 is listed in the release's signed update manifest (`update-manifest.json`), beside its size and SHA-512; compare it with `sha256sum`, `shasum -a 256` or `Get-FileHash`. The macOS engine is signed with Konjugate's Developer ID and notarized, as the app is ([Engine CLI](docs/engineCli.md#the-engine-on-its-own)).
 - **Updates in the app:** each release's update manifest is signed with ECDSA P-521 and ML-DSA-87, and the app installs an update only if the manifest matches it, against public keys built into the app ([Updates](docs/updates.md)).
 
 ## Scope

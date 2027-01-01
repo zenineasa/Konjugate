@@ -1,4 +1,4 @@
-# Copyright © 2026 Zenin Easa Panthakkalakath
+# Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 name: Release
 
@@ -284,6 +284,27 @@ jobs:
                   else
                       node scripts/testPackagedCli.mjs
                   fi
+            # The engine on its own (docs/proposals/engineCommandLine.md, stage 6; scripts/packEngineArchive.mjs): konjugate-engine-<version>-<platform>.tar.gz,
+            # a .zip on Windows, into out/release, so it is uploaded with the installers below, attested, attached to the release and listed with
+            # its SHA-256 in the signed manifest. On macOS signed with the Developer ID and the hardened runtime and notarized, as the app is, when
+            # "Prepare macOS signing and notarization" set macSignIdentity and appleNotary* (make reads them from the environment); ad hoc without.
+            # Windows: unsigned, as the app's installer is today. Linux: built by Zig for glibc 2.28 (scripts/engineZig.mjs). Then unpacked into a
+            # fresh folder and run with no Node and no app (scripts/smokeTestEngineArchive.sh), programs and FMUs too on macOS and Linux; the
+            # engineArchiveChecks job runs it again on clean runners and, for Linux, in a glibc 2.28 container.
+            - name: Pack the engine on its own
+              shell: bash
+              run: make engineArchive
+            - name: Check the engine on its own here
+              shell: bash
+              run: make verifyEngineArchive
+            # The engine's archive by itself, for engineArchiveChecks (the release-* artifact below also carries the installers). Named so it never
+            # matches release-*, and kept a day.
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: engine-archive-${{ runner.os }}-${{ runner.arch }}
+                  path: out/release/konjugate-engine-*
+                  retention-days: 1
+                  if-no-files-found: error
             - name: Build Microsoft Store MSIX
               # Opt-in by the MSIX_IDENTITY_NAME repository variable (Settings -> Secrets and
               # variables -> Actions -> Variables), which also needs MSIX_PUBLISHER and
@@ -796,8 +817,63 @@ jobs:
                   path: src/everyPlatformChecks.mjs
                   retention-days: 90
 
+    # The engine on its own, as a person downloads it (docs/proposals/engineCommandLine.md, stage 6): each platform's archive from the build job,
+    # on a runner that never built or installed the app (no npm ci, no engine build; the checkout only gives the check and the projects it
+    # runs), unpacked into a fresh folder and run with no Node on PATH (scripts/smokeTestEngineArchive.sh): capabilities, validate, run to a
+    # CSV and to a project, and cat. macOS and Linux also run a project with a C++ and a Python program and HeatedRoomPid's FMU, with the
+    # runner's own compiler and Python; on macOS the binary must carry the Developer ID and the hardened runtime when the signing secret is
+    # set. Linux: no symbol may need a glibc newer than 2.28 (objdump), and the engine runs again inside AlmaLinux 8, a RHEL 8 rebuild whose
+    # glibc is 2.28, with nothing else installed. The release waits for it.
+    engineArchiveChecks:
+        needs: build
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - os: macos-latest
+                      platform: darwin-arm64
+                    - os: macos-15-intel
+                      platform: darwin-x64
+                    - os: ubuntu-22.04
+                      platform: linux-x64
+                    - os: ubuntu-22.04-arm
+                      platform: linux-arm64
+                    - os: windows-latest
+                      platform: win32-x64
+        # A re-run attempt (rerunUnallocatedJobs.yml re-runs jobs GitHub found no runner for) asks for macos-15 in place of macos-latest.
+        runs-on: ${{ matrix.os == 'macos-latest' && github.run_attempt != '1' && 'macos-15' || matrix.os }}
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: engine-archive-*
+                  path: engineArchives
+                  merge-multiple: true
+            - name: The engine on its own, with no Node and no app
+              shell: bash
+              env:
+                  MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+              run: |
+                  set -euo pipefail
+                  archive="$(ls engineArchives/konjugate-engine-*-${{ matrix.platform }}.* | head -n 1)"
+                  options=(--projects .)
+                  if [ "$RUNNER_OS" != Windows ]; then options+=(--programs --fmus); fi
+                  if [ "$RUNNER_OS" = macOS ] && [ -n "$MACOS_CERTIFICATE_P12" ]; then options+=(--developer-id); fi
+                  bash scripts/smokeTestEngineArchive.sh "$archive" "${options[@]}"
+            - name: The Linux engine in a container whose glibc is 2.28
+              if: runner.os == 'Linux'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir -p "$RUNNER_TEMP/engine"
+                  tar -xzf engineArchives/konjugate-engine-*-${{ matrix.platform }}.tar.gz -C "$RUNNER_TEMP/engine"
+                  folder="$(ls "$RUNNER_TEMP/engine")"
+                  docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/engine:/engine:ro" almalinux:8 \
+                      bash -c 'test "$(rpm -q --queryformat "%{VERSION}" glibc)" = 2.28 && bash /repo/scripts/smokeTestEngineArchive.sh "/engine/'"$folder"'" --projects /repo'
+
     release:
-        needs: [build, releaseChecks]
+        needs: [build, releaseChecks, engineArchiveChecks]
         # Manual (workflow_dispatch) runs only build and upload artifacts for inspection -- only
         # an actual tag push publishes a GitHub Release.
         if: startsWith(github.ref, 'refs/tags/v')
@@ -853,6 +929,14 @@ jobs:
                       assetLink '*-setup.exe' 'Windows'
                       assetLink '*-arm64.dmg' 'macOS (Apple silicon)'
                       assetLink '*-x64.dmg' 'macOS (Intel)'
+                      echo
+                      echo "The engine on its own, for scripts, servers and clusters: the \`konjugate\` command with no app ([docs/engineCli.md](https://github.com/$repository/blob/$tag/docs/engineCli.md)). Each archive's SHA-256 is in the signed \`update-manifest.json\`."
+                      echo
+                      assetLink 'konjugate-engine-*-linux-x64.tar.gz' 'Engine, Linux (x86_64, glibc 2.28 or newer)'
+                      assetLink 'konjugate-engine-*-linux-arm64.tar.gz' 'Engine, Linux (arm64, glibc 2.28 or newer)'
+                      assetLink 'konjugate-engine-*-win32-x64.zip' 'Engine, Windows'
+                      assetLink 'konjugate-engine-*-darwin-arm64.tar.gz' 'Engine, macOS (Apple silicon)'
+                      assetLink 'konjugate-engine-*-darwin-x64.tar.gz' 'Engine, macOS (Intel)'
                   } > "$RUNNER_TEMP/releaseNotes.md"
                   cat "$RUNNER_TEMP/releaseNotes.md"
             # The update manifest (scripts/signUpdateManifest.mjs, docs/proposals/autoUpdates.md): the size and SHA-512 of each file the

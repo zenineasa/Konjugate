@@ -146,6 +146,25 @@ Every refusal is written to standard error as one line, `CODE: message`, in Engl
 | `ENGINE_FAILURE` | 5 | The run failed (`reason`, and the failure's own code as `failureCode` when it has one) |
 | `OUTPUT_UNWRITABLE` | 5 | An output or the report cannot be written |
 
+## The engine on its own
+
+Every release ships the engine as a download of its own, beside the app's ([One command line, in the engine](proposals/engineCommandLine.md), stage 6): `konjugate-engine-<version>-<platform>.tar.gz` for macOS (`darwin-arm64`, `darwin-x64`) and Linux (`linux-x64`, `linux-arm64`), and `konjugate-engine-<version>-win32-x64.zip` for Windows. It is the same engine as the app's, with every command above, and needs no app, no Electron and no Node. Unpack it anywhere and run `konjugate` from its folder, or put the folder on `PATH`:
+
+```bash
+tar -xzf konjugate-engine-3.2.0-linux-x64.tar.gz
+./konjugate-engine-3.2.0-linux-x64/konjugate run model.kjt --target-time 30 --output-csv result.csv
+```
+
+- Keep the folder together: beside `konjugate` are the headers and sources it builds programs and FMU glue against (`include`, `src`, found next to the binary as `engineSdkDirectory` looks for them), the Python SDK (`sdk/python`), Konjugate's licence, the third-party notices and a short README.
+- No toolchain is bundled. `konjugate toolchains install` fetches Konjugate's Zig and Python from the same release and checks them against its signed manifest ([above](#running-and-validating-a-project-run-and-validate)); without them, programs and FMU glue are built with the computer's own C++ compiler and Python. A cluster administrator installs them once into a shared folder and names it with `--toolchains`.
+- The engine on its own and the app use the same folders (library, toolchains, cache), so on a computer with both, an FMU unpacked or a toolchain installed by one is there for the other. Both provide the command `konjugate`; whichever comes first on `PATH` answers, with the same results.
+- macOS: the binary is signed with Konjugate's Developer ID and the hardened runtime and notarized, as the app is, and needs macOS 15 or newer. Notarization cannot be stapled to a bare binary, so the first run of a copy downloaded with a browser asks Apple's servers once.
+- Linux: the binaries need glibc 2.28 or newer (RHEL, Rocky and AlmaLinux 8, Debian 10, Ubuntu 18.10 and later), nothing else: every other library is linked in. The release checks each one in an AlmaLinux 8 container.
+- Windows: the binary is not code-signed yet, as the app's installer is not.
+- Each archive's SHA-256 is listed in the release's signed manifest, `update-manifest.json` (with its signature, `update-manifest.sig.json`), beside its size and SHA-512: compare it with `sha256sum`, `shasum -a 256` or `Get-FileHash`. `gh attestation verify` checks any release file ([SECURITY.md](../SECURITY.md#verifying-a-download)).
+
+`make engineArchive` packs the archive for the computer it runs on and `make verifyEngineArchive` checks it ([Release packaging](releasePackaging.md#the-engine-on-its-own)).
+
 ## Getting a portable result: `konjugate --cli`
 
 The app's own command, for a computer with Konjugate installed:

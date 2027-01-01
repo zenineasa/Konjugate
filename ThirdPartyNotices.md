@@ -64,8 +64,10 @@ License. Its upstream notice, which documents both cases, is reproduced in
 
 Copyright The OpenSSL Project Authors.
 
-Used by Protocol Buffers' build tooling. OpenSSL is licensed under the
-Apache License, Version 2.0, available in `thirdPartyLicenses/apache2.txt`.
+Linked into the engine, which checks signatures and digests with its
+libcrypto (the release's signed manifest, toolchain archives, kept FMUs).
+OpenSSL is licensed under the Apache License, Version 2.0, available in
+`thirdPartyLicenses/apache2.txt`.
 
 ## Protocol Buffers 6.33.4
 

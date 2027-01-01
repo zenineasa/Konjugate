@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // What the twin window's setup, control room and engineer's view share: finding elements, showing numbers, small drawings, and
 // reading the model the twin runs.

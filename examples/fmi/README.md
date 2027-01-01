@@ -1,4 +1,4 @@
-<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- Copyright © 2026-2027 Zenin Easa Panthakkalakath -->
 
 <p><img src="../../assets/icon.svg" width="96" height="96" alt="Konjugate logo"></p>
 

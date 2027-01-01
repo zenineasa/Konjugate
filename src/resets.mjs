@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Resets at events (docs/proposals/resetAtEvent.md): a rule kept under the Rate state it sets, giving the state a new value at the instant a
 // condition becomes true, written "when h < 0 : v⁺ = −e·v", its right-hand side reading the values just before the instant. A node keeps them

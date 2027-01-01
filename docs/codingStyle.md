@@ -6,7 +6,7 @@ tags: [contributing, style]
 status: stable
 ---
 
-<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- Copyright © 2026-2027 Zenin Easa Panthakkalakath -->
 
 # Coding style
 
@@ -15,6 +15,7 @@ A contribution follows this style, as [CONTRIBUTING.md](../CONTRIBUTING.md) asks
 ## Every file
 
 - Each source file starts with its copyright line: `/* Copyright © 2026 Zenin Easa Panthakkalakath */` in JavaScript and C++, `# Copyright © …` in YAML, shell and CMake, `<!-- Copyright © … -->` in Markdown and HTML.
+- The notice names the years the file was worked on: changed in a later year, it is extended to that year in the same change (`Copyright © 2026-2027 Zenin Easa Panthakkalakath`), and a file new this year gives this year alone (`Copyright © 2027 Zenin Easa Panthakkalakath`). A file that writes the notice into another (a recorded fixture) takes it from [`scripts/copyrightNotice.mjs`](../scripts/copyrightNotice.mjs).
 - UTF-8, Unix line endings, a final newline, four spaces to indent and no tabs (tabs only in the Makefile). [`.editorconfig`](../.editorconfig) sets this up in most editors.
 - Source file names are camelCase (`engineCoverage.mjs`, `simulationRunner.cpp`).
 - A comment says why the code is as it is, or what a reader could not see from the code alone. It is written in full sentences.
@@ -46,7 +47,7 @@ A contribution follows this style, as [CONTRIBUTING.md](../CONTRIBUTING.md) asks
 
 | Check | What it enforces | Where it runs |
 | :--- | :--- | :--- |
-| `tests/codingStyle.test.mjs` | The copyright line in every source file | `npm test`, on every push and pull request |
+| `tests/codingStyle.test.mjs` | The copyright line in every source file, and in every file that has one the year the file last changed | `npm test`, on every push and pull request (the year only where the whole history is checked out, as locally) |
 | `tests/i18nHardcodedText.test.mjs` and the other `tests/i18n*.test.mjs` | No new English in the interface outside the locale files | `npm test`, on every push and pull request |
 | `tests/interactionSleeps.test.mjs` | No new fixed-time waits in the interaction tests | `npm test`, on every push and pull request |
 | Compiler warnings | The engine's warning flags above | Every engine build |

@@ -1,4 +1,4 @@
-<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- Copyright © 2026-2027 Zenin Easa Panthakkalakath -->
 <!-- Made by scripts/readmeTranslations.mjs from readme/translations/ja.md: change that, not this. -->
 
 [English](../ReadMe.md) · [Deutsch](ReadMe.de.md) · [Español](ReadMe.es.md) · [Français](ReadMe.fr.md) · [Italiano](ReadMe.it.md) · **日本語** · [한국어](ReadMe.ko.md) · [Português (Brasil)](ReadMe.pt-BR.md) · [简体中文](ReadMe.zh-Hans.md)

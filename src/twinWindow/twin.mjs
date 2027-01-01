@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The twin's own window (docs/proposals/controlRoom.md): the setup (the model, where its readings come from, and how they map to it,
 // with suggestions and unit conversions proposed), then the control room: the health of the twin and its source along the top, a

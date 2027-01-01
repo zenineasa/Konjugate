@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The app's words in the person's language (docs/proposals/i18n.md). Messages are kept in one catalog per language, split
 // by area into src/locales/<code>/<area>.json (the areas and the key prefixes each holds: src/locales/areas.json), each a flat

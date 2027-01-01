@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // branchLabel is undefined for every caller comparing nothing (the overwhelmingly common single-
 // branch inspector view) -- it only matters to ResultPlot.render's branch-coloring path below,

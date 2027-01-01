@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // What the Parameter tuning card shows while a fit runs (docs/proposals/parameterTuningObjectives.md): the numbers, the estimate, the
 // warnings and the convergence plot, all worked out from the progress events the engine sends (one per simulation; see

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The README in Konjugate's other languages. ReadMe.md, at the root, is the English and the one GitHub shows; each other language
 // of the app (src/locales/languages.json) has readme/ReadMe.<code>.md, made by this script from two things:
@@ -29,9 +29,12 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { englishHash } from '../src/i18n.mjs';
+import { copyrightNotice, noticeYears } from './copyrightNotice.mjs';
 
 export const rootDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const COPYRIGHT = '<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->';
+// The copyright line, of whatever years (docs/codingStyle.md): left out of a section, and a page made from a translation carries the
+// translation's own, so a page changes only when its translation or the English does.
+const isNotice = (line) => /^<!-- Copyright © [\d-]+ Zenin Easa Panthakkalakath -->$/.test(line) && noticeYears(line) !== null;
 
 // Each language as the line at the top names it: in itself, as a reader looks for it.
 export const languageNames = {
@@ -57,13 +60,13 @@ export const sectionId = (heading) => heading.replace(/^##\s+/, '').toLowerCase(
 // The English README's sections, in order: [{ id, text }], without the copyright line or the line of languages.
 export function englishSections(markdown) {
     const lines = markdown.replace(/\r\n/g, '\n').split('\n');
-    const body = lines.filter((line, index) => !(index < 4 && (line === COPYRIGHT || line.startsWith('**English** · '))));
+    const body = lines.filter((line, index) => !(index < 4 && (isNotice(line) || line.startsWith('**English** · '))));
     return splitSections(body, (line) => (/^## /.test(line) ? sectionId(line) : null), 'intro');
 }
 
 // A translation's sections, by the <!-- section: id --> lines that open them.
 export function translatedSections(markdown) {
-    const lines = markdown.replace(/\r\n/g, '\n').split('\n').filter((line) => line !== COPYRIGHT);
+    const lines = markdown.replace(/\r\n/g, '\n').split('\n').filter((line) => !isNotice(line));
     const marker = (line) => line.match(/^<!-- section: ([a-z0-9-]+) -->$/)?.[1] ?? null;
     const sections = splitSections(lines, marker, null, true);
     return sections;
@@ -134,7 +137,9 @@ export async function readmeState(root = rootDirectory) {
         const problems = [];
         if (!existsSync(sourcePath)) problems.push(`readme/translations/${code}.md is missing: ${language.englishName} has no README translation.`);
         if (!existsSync(dataPath)) problems.push(`readme/translations/${code}.json is missing.`);
-        const translated = existsSync(sourcePath) ? translatedSections(await readFile(sourcePath, 'utf8')) : [];
+        const source = existsSync(sourcePath) ? await readFile(sourcePath, 'utf8') : '';
+        const translated = translatedSections(source);
+        const notice = source.split('\n').slice(0, 4).find(isNotice) ?? `<!-- ${copyrightNotice()} -->`;
         const data = await readJson(dataPath, {});
         const drafted = data.drafted ?? {};
         const byId = new Map(translated.map((section) => [section.id, section]));
@@ -144,7 +149,7 @@ export async function readmeState(root = rootDirectory) {
         const behind = sections.filter((section) => !byId.has(section.id) || drafted[section.id] !== fingerprint(section.text)).map((section) => section.id);
         const catalog = JSON.parse(await readFile(join(root, 'src/locales', code, 'app.json'), 'utf8'));
         translations.push({
-            code, language, data, drafted, byId, behind, problems,
+            code, language, data, drafted, byId, behind, problems, notice,
             tourBehind: drafted.tour !== tourFingerprint,
             unreviewedLabel: catalog['language.unreviewed'], unreviewedHint: catalog['language.unreviewedHint']
         });
@@ -154,8 +159,8 @@ export async function readmeState(root = rootDirectory) {
 
 // readme/ReadMe.<code>.md as it should be.
 export function translatedReadme(state, translation) {
-    const { code, language, data, byId, behind } = translation;
-    const head = [COPYRIGHT, `<!-- Made by scripts/readmeTranslations.mjs from readme/translations/${code}.md: change that, not this. -->`, '', languageLine(code, state.codes), ''];
+    const { code, language, data, byId, behind, notice } = translation;
+    const head = [notice, `<!-- Made by scripts/readmeTranslations.mjs from readme/translations/${code}.md: change that, not this. -->`, '', languageLine(code, state.codes), ''];
     if (!language.reviewed) head.push(`<sub>${translation.unreviewedLabel}</sub> ${translation.unreviewedHint}`, '');
     if (behind.length) head.push(`> ${rewriteLinks(data.behind ?? 'This translation may be behind the [English version](ReadMe.md).', code)}`, '');
     const body = state.sections.map((section) => rewriteLinks((byId.get(section.id) ?? section).text, code));
@@ -168,7 +173,7 @@ export function rootReadme(state) {
     const line = languageLine('en', state.codes);
     const at = lines.findIndex((text, index) => index < 4 && text.startsWith('**English** · '));
     if (at >= 0) lines[at] = line;
-    else lines.splice(lines[0] === COPYRIGHT ? 1 : 0, 0, ...(lines[0] === COPYRIGHT ? ['', line] : [line, '']));
+    else lines.splice(isNotice(lines[0]) ? 1 : 0, 0, ...(isNotice(lines[0]) ? ['', line] : [line, '']));
     return lines.join('\n');
 }
 

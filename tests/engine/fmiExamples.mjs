@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The example FMUs of the FMI compatibility page (examples/fmi/README.md), checked end to end (a release check,
 // scripts/runReleaseChecks.mjs). For each example, in its FMI 2.0 folder and its FMI 3.0 one (examples/fmi/3.0/):

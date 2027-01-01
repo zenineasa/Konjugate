@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Make a fitted version… (docs/proposals/fittedParts.md, recommendation 7): the dialog that samples a part on test benches and fits its
 // runs. The person ticks the inputs to vary and gives their ranges, ticks the outputs to fit, and chooses how many runs; the runs go to

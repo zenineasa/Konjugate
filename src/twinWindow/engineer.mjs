@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The engineer's view of the control room (docs/proposals/controlRoom.md, "The engineer's view, and changing the model"): what
 // changes the twin. A tunable parameter set here, or a refit accepted, is applied to the twin from its latest move and kept in the

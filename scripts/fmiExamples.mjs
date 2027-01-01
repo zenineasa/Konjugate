@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The example FMUs in examples/fmi/ (the FMI compatibility page, examples/fmi/README.md), Co-Simulation (fmiExamples) and Model Exchange
 // (fmiModelExchangeExamples): which Konjugate projects they are exported from, with which run configuration, and how their reference

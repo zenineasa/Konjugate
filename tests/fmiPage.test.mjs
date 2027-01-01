@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The FMI compatibility page published at web.konjugate.com/fmi/ (scripts/fmiPage.mjs), built from examples/fmi/README.md: every link
 // on it leads somewhere that exists, every example file is published beside it, and it names Konjugate's home page and itself as

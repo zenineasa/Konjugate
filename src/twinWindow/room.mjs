@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The control room (docs/proposals/controlRoom.md, "The control room"): the health of the twin and its source along the top; a tile
 // for every measured signal, arranged, widened, pinned and hidden as a person likes and kept with the project; under them the inputs

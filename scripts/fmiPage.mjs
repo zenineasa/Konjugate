@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The FMI compatibility page (examples/fmi/README.md) as a web page, put on the web edition's site at web.konjugate.com/fmi/ with each
 // release (.github/workflows/webEdition.yml), beside the benchmark reports:

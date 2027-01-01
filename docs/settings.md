@@ -6,7 +6,7 @@ tags: [settings, preferences, user-interface]
 status: stable
 ---
 
-<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- Copyright © 2026-2027 Zenin Easa Panthakkalakath -->
 
 # Settings
 

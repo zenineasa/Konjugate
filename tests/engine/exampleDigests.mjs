@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Contract: every bundled example gives the same numbers, to the bit, as the engine of the release the digests were recorded
 // from (docs/proposals/unifiedEntityEditors.md, Compatibility tests). Each example is validated and run for one fixed span (5 s, its
@@ -33,6 +33,7 @@ import { decodeProjectBundle } from '../../src/projectFile.mjs';
 import { applyRootPortSignals } from '../../src/components.mjs';
 import { executionProjectDocument } from '../../src/subsystems.mjs';
 import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
+import { copyrightNotice } from '../../scripts/copyrightNotice.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const expectedPath = fileURLToPath(new URL('./expected/exampleDigests.json', import.meta.url));
@@ -160,7 +161,7 @@ try {
         for (const name of recording) console.log(`Recorded ${name}: ${digests[name]}`);
     } else if (write) {
         await writeFile(expectedPath, `${JSON.stringify({
-            copyright: 'Copyright © 2026 Zenin Easa Panthakkalakath',
+            copyright: copyrightNotice(),
             recordedWith: process.argv[process.argv.indexOf('--write') + 1] ?? 'a released engine',
             configuration,
             ownMethod: true,

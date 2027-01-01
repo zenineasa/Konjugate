@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The code editor's Test (docs/proposals/codeEditor.md, "Test: run it where you write it"), as data: the inputs it runs at, the checks it
 // passed, its problems with their lines, and the engine's trace (testProgram) as a table and a small plot. Pure: the Test panel draws

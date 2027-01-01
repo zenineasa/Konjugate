@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The code editor's completion and hover (docs/proposals/codeEditor.md, "Writing aids"), as data: the program's own ports after x. or
 // x[ (each with its unit and what the model binds it to), its memory after m., the program SDK's names (src/programSdkNames.mjs,

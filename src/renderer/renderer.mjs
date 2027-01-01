@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // First, so the window's language is set before anything below builds text (docs/proposals/i18n.md).
 import { createLanguagePicker } from './startLanguage.mjs';

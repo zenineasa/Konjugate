@@ -1,4 +1,4 @@
-// Copyright © 2026 Zenin Easa Panthakkalakath
+// Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 // Every number the app only shows, as docs/proposals/numberDisplay.md has it: one way to write it, every digit on demand, and the
 // reader's choice of how many digits. A shown number has the significant digits of the Digits shown setting (6 unless the reader

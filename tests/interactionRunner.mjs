@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 import strictAssert from 'node:assert/strict';
 import { ANY, copyWord, escapeForPattern, tr, trAnyCount, trAnyCountIn, trIn, trNumber, trPattern, trPatternIn, trShown } from './interactionWords.mjs';
@@ -54,6 +54,7 @@ import { groupTutorials } from '../src/tutorials/index.mjs';
 import { olderProviderSource } from '../src/providerTemplate.mjs';
 import { labVesselProject } from '../scripts/generateLabVesselModel.mjs';
 import { startFakeOllama } from './fixtures/fakeOllama.mjs';
+import { copyrightNotice } from '../scripts/copyrightNotice.mjs';
 
 // In another language (tests/interactionLanguage.mjs), a check that does not hold is recorded for the scenario running and
 // the scenario goes on, since most compare English words; in English, every check stops its scenario as always.
@@ -1284,7 +1285,7 @@ export async function runInteractionTests(driver) {
         }
         if (recording) {
             await mkdir(join(process.cwd(), 'tests', 'fixtures', 'roundTrip'), { recursive: true });
-            await writeFile(goldenPath, `${JSON.stringify({ copyright: 'Copyright © 2026 Zenin Easa Panthakkalakath', recordedWith: process.env.KONJUGATE_ROUND_TRIP_RECORDED_WITH ?? 'this version', saves }, null, 4)}\n`);
+            await writeFile(goldenPath, `${JSON.stringify({ copyright: copyrightNotice(), recordedWith: process.env.KONJUGATE_ROUND_TRIP_RECORDED_WITH ?? 'this version', saves }, null, 4)}\n`);
             return;
         }
         assert.deepEqual(differing, [], `Saved differently than this version saved them: ${differing.join(', ')}`);

@@ -1,4 +1,4 @@
-// Copyright © 2026 Zenin Easa Panthakkalakath
+// Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 // docs/proposals/numberDisplay.md: every number the app only shows goes through src/renderer/valueFormat.mjs, so it is written one
 // way, with the Digits shown setting's digits and every digit on demand. A window's code that rounds a number itself, with toPrecision or

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The example FMUs of the FMI compatibility page (examples/fmi/), checked without a compiler or an FMI tool: every file the
 // FMI tools page asks for is there and follows its rules (the CSV rules, the .opt's elements, at most ten variables, under 1 MB),

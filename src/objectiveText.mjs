@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // A tuning objective written in the equation editor is LaTeX, like every other formula, and the engine reads it as text
 // (engine/include/fittingObjective.hpp). This is the one place the two meet: the LaTeX is read by the same reader as an equation

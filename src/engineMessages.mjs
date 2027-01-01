@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The engine's sentences in the person's language (docs/proposals/i18n.md, stage 3). The engine stays English: each validation
 // issue, stability finding and run failure comes with a code and the values its sentence holds (MessageArgument in

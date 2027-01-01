@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Writes the example FMUs of the FMI compatibility page (examples/fmi/<Model_Name>/ for FMI 2.0 and examples/fmi/3.0/<Model_Name>/
 // for FMI 3.0, the Model Exchange ones in ModelExchange/ within each: the .fmu, its _ref.csv and _ref.opt, and Readme.txt) from the

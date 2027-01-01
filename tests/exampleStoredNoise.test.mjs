@@ -1,4 +1,4 @@
-// Copyright © 2026 Zenin Easa Panthakkalakath
+// Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 // docs/proposals/numberDisplay.md, decision 8: a field shows the value it holds digit for digit, so a value an example stores with
 // floating-point noise (295.34999999999997, which 22.2 + 273.15 gives, where 295.35 was meant) is shown so to everyone who opens it.

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The code editor's Ports panel, as rows (docs/proposals/codeEditor.md, "Ports: the program in its model"): what the program declares,
 // from the engine's description (describeProgram), each port beside what the model binds it to, in the model's names, with its unit,

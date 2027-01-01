@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The code editor itself (docs/proposals/codeEditor.md, "One editor on the web"): CodeMirror, the toolbar, Convert, Check, Apply, Cancel
 // and the unsaved-changes guard. Neither host owns it. The desktop's window (src/providerEditor/renderer.mjs) and the web edition's

@@ -17136,7 +17136,9 @@ class Heater(Node):
         await undoRedo('undo');
         assert.deepEqual(await savedProject(), added, 'One undo did not put the condition\'s parameter back.');
         await undoRedo('redo');
-        // c renamed z: the condition reads z, the parameter is still k alone.
+        // c renamed z: the condition reads z, the parameter is still k alone. Undo and Redo put the card away, and a card put away keeps
+        // none of its rows, so the node is opened again first, as a person opens it.
+        await openNode('Mixture');
         await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
         await openStateFields(window, 'c');
         await typeInto(`document.querySelector('#nodeEditorStates .stateCard[data-symbol="c"] .editorStateRow [data-field="symbol"]')`, 'z');
@@ -19568,13 +19570,14 @@ class Heater(Node):
             await driver.simulateOsFileOpen(fmuPath);
             const fmuWindow = await driver.waitForNewHandle(before);
             opened.push(fmuWindow);
-            await waitFor(fmuWindow, `window.__debugProject.serialize().nodes.length === 1 && document.querySelector('#statusText').textContent !== ''`, 'The double-clicked FMU was not placed.', 30000);
+            // The node is placed before the FMU's ports are read (by the engine, src/fmuDescription.mjs), and the new window's validation
+            // fills the status line meanwhile: placed means "Added …" said, which comes once the node is the FMU. The SSP above installed the
+            // same Dahlquist, so it may be used from the library.
+            const addedSayings = ['true', 'false'].map((reused) => tr('notices.fmu.added', { name: 'Dahlquist', reused, beside: '', built: 'false' }));
+            await waitFor(fmuWindow, `window.__debugProject.serialize().nodes.length === 1 && ${pageLiteral(addedSayings)}.includes(document.querySelector('#statusText').textContent)`, 'The double-clicked FMU was not placed.', 30000);
             const project = await evaluate(fmuWindow, `window.__debugProject.serialize()`);
             assert.equal(project.nodes[0].implementation?.kind, 'fmi', 'The one node is the FMU.');
             assert.equal(project.edges.length, 0);
-            // The SSP above installed the same Dahlquist, so it may be used from the library.
-            const said = await evaluate(fmuWindow, `document.querySelector('#statusText').textContent`);
-            assert.ok(['true', 'false'].some((reused) => said === tr('notices.fmu.added', { name: 'Dahlquist', reused, beside: '', built: 'false' })), `The status line said: ${said}`);
         } finally {
             for (const each of opened) await closeWhenValidated(each).catch(() => {});
             for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});

@@ -1,6 +1,8 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
-// Tests for `konjugate --cli cat <file.kjt>` (src/projectCat.mjs, docs/proposals/largerProjects.md recommendation 18).
+// Tests for `konjugate --cli cat <file.kjt>` (docs/proposals/largerProjects.md recommendation 18), which the engine runs since
+// docs/proposals/engineCommandLine.md, stage 4 (engine/src/projectCat.cpp; tests/engine/projectCatParity.mjs compares it, byte for byte,
+// with the app's JavaScript as it was, tests/engine/fixtures/projectCatReference.mjs, whose reading back of its lines these tests use).
 
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
@@ -10,7 +12,8 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { promisify } from 'node:util';
 import electronPath from 'electron';
-import { projectCatLines, reassembleProjectCatLines, runProjectCatCli } from '../src/projectCat.mjs';
+import { resolveEnginePath } from '../src/enginePath.mjs';
+import { projectCatLines, reassembleProjectCatLines } from './engine/fixtures/projectCatReference.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
 import { packRelationshipArrays } from '../src/relationshipArrays.mjs';
 import { allToAllFireflies } from './fixtures/relationshipArrayModels.mjs';
@@ -38,12 +41,30 @@ async function findKjtFiles(directory) {
     return files.sort();
 }
 
-function captureCat(inputPath, options = {}) {
-    let stdout = '';
-    let stderr = '';
-    const sink = (target) => ({ write(chunk) { if (target === 'out') stdout += chunk; else stderr += chunk; return true; } });
-    return runProjectCatCli(inputPath, { ...options, stdout: sink('out'), stderr: sink('err') })
-        .then((code) => ({ code, stdout, stderr }));
+// The engine's `cat` of a file: { code, stdout, stderr }.
+async function captureCat(inputPath) {
+    const engine = await resolveEnginePath({ applicationPath: root, resourcesPath: '', packaged: false });
+    assert.ok(engine, 'The engine is built (npm run build:engine).');
+    const { KONJUGATE_PASSWORD: unusedPassword, KONJUGATE_CLI_LAUNCHER: unusedLauncher, ...env } = process.env;
+    return new Promise((resolve, reject) => {
+        const child = spawn(engine, ['cat', inputPath], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+        child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+        child.once('error', reject);
+        child.once('close', (code) => resolve({ code, stdout, stderr }));
+    });
+}
+
+// The lines the engine's `cat` prints for a document, saved as a project.
+let catted = 0;
+async function catLines(document) {
+    const path = join(folder, `lines-${catted += 1}.kjt`);
+    await writeFile(path, await encodeProjectFile(JSON.stringify(document)));
+    const { code, stdout, stderr } = await captureCat(path);
+    assert.equal(code, 0, stderr);
+    return stdout.slice(0, -1).split('\n');
 }
 
 function runElectronCat(args, { env = {}, timeout = 30000 } = {}) {
@@ -363,12 +384,12 @@ test('5. encrypted files never decrypt even with KONJUGATE_PASSWORD set; unreada
     // Usage errors still exit 2
     const noFile = await runElectronCat(['cat']);
     assert.equal(noFile.code, 2);
-    assert.match(noFile.stderr, /Usage: konjugate --cli/);
+    assert.match(noFile.stderr, /Usage: konjugate cat <project\.kjt>/);
     const extraArg = await runElectronCat(['cat', encryptedPath, 'extra']);
     assert.equal(extraArg.code, 2);
 });
 
-test('6. mixed id types (2, 10, "1x") sort with a deterministic total order across all 6 input permutations', () => {
+test('6. mixed id types (2, 10, "1x") sort with a deterministic total order across all 6 input permutations', async () => {
     const nodesById = new Map([
         [2, { id: 2, name: 'Two' }],
         [10, { id: 10, name: 'Ten' }],
@@ -391,7 +412,7 @@ test('6. mixed id types (2, 10, "1x") sort with a deterministic total order acro
             nodes: ids.map((id) => nodesById.get(id)),
             edges: []
         };
-        const lines = [...projectCatLines(doc)];
+        const lines = await catLines(doc);
         const entityLines = lines.filter((line) => Object.prototype.hasOwnProperty.call(JSON.parse(line), 'nodes'));
         assert.deepStrictEqual(entityLines.map((line) => JSON.parse(line).nodes.id), [2, 10, '1x']);
         if (!expectedEntityLines) expectedEntityLines = entityLines;
@@ -400,7 +421,7 @@ test('6. mixed id types (2, 10, "1x") sort with a deterministic total order acro
     }
 });
 
-test('7. header emits one line per top-level field so changing ownership.lastSavedAt or metadata changes only its own line', () => {
+test('7. header emits one line per top-level field so changing ownership.lastSavedAt or metadata changes only its own line', async () => {
     const base = {
         format: 'konjugate',
         version: 1,
@@ -414,9 +435,9 @@ test('7. header emits one line per top-level field so changing ownership.lastSav
     const metaChanged = structuredClone(base);
     metaChanged.metadata.units = 'imperial';
 
-    const linesBase = [...projectCatLines(base)];
-    const linesStamp = [...projectCatLines(stampChanged)];
-    const linesMeta = [...projectCatLines(metaChanged)];
+    const linesBase = await catLines(base);
+    const linesStamp = await catLines(stampChanged);
+    const linesMeta = await catLines(metaChanged);
     assert.equal(linesBase.length, linesStamp.length);
     assert.equal(linesBase.length, linesMeta.length);
 
@@ -430,7 +451,7 @@ test('7. header emits one line per top-level field so changing ownership.lastSav
     assert.match(linesMeta[metaDiff[0]], /^\{"metadata":/);
 });
 
-test('8. unknown top-level lists print in stored order as header-style lines and are never sorted', () => {
+test('8. unknown top-level lists print in stored order as header-style lines and are never sorted', async () => {
     const doc = {
         format: 'konjugate',
         version: 1,
@@ -439,7 +460,7 @@ test('8. unknown top-level lists print in stored order as header-style lines and
         edges: [],
         futureSequence: [{ id: 20, label: 'first' }, { id: 3, label: 'second' }]
     };
-    const lines = [...projectCatLines(doc)];
+    const lines = await catLines(doc);
     const futureLines = lines.filter((line) => Object.prototype.hasOwnProperty.call(JSON.parse(line), 'futureSequence'));
     assert.equal(futureLines.length, 1);
     assert.deepStrictEqual(JSON.parse(futureLines[0]), {
@@ -490,7 +511,8 @@ test('9. git diff runs cat to the end while another instance of the app is open'
 });
 
 // A main process that cannot load (here a module it imports is missing, as in a checkout whose generated files were not made) makes
-// `--cli cat` say why and exit with 1, rather than wait on Electron's error box for a click (src/mainEntry.mjs).
+// `--cli cat` say why and exit with 1, rather than wait on Electron's error box for a click (src/mainEntry.mjs). `cat` loads the engine's
+// launcher (src/cliLauncher.mjs), not the app, so the launcher here is the one that cannot load.
 test('10. cat exits with the reason when the main process cannot load, never waiting on an error box', async () => {
     const app = join(folder, 'unloadable');
     const { mkdir, copyFile } = await import('node:fs/promises');
@@ -498,6 +520,7 @@ test('10. cat exits with the reason when the main process cannot load, never wai
     await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'konjugate-unloadable', main: 'src/mainEntry.mjs' }), 'utf8');
     await copyFile(join(root, 'src', 'mainEntry.mjs'), join(app, 'src', 'mainEntry.mjs'));
     await writeFile(join(app, 'src', 'main.mjs'), "import './generated/missing.mjs';\n", 'utf8');
+    await writeFile(join(app, 'src', 'cliLauncher.mjs'), "import './generated/missing.mjs';\n", 'utf8');
     const environment = { ...process.env, KONJUGATE_INTERACTION_USER_DATA: join(folder, 'unloadable-profile') };
     delete environment.ELECTRON_RUN_AS_NODE;
     const outcome = await new Promise((resolve, reject) => {

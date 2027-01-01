@@ -1,14 +1,16 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
-// `konjugate --cli cat <project.kjt>` (docs/proposals/largerProjects.md, recommendation 18): prints a project as canonical
-// JSON for Git textconv: one header line per top-level field, one order line per non-empty known entity list, and one
-// compact line per entity in deterministic id order.
+// The app's `konjugate --cli cat <project.kjt>` as it was in JavaScript (src/projectCat.mjs; docs/proposals/largerProjects.md,
+// recommendation 18), kept as the reference the engine's `cat` is compared with (tests/engine/projectCatParity.mjs; docs/proposals/
+// engineCommandLine.md, stage 4), and for the tests that read its lines back (tests/projectCat.test.mjs). The app no longer runs it. It
+// prints a project as canonical JSON for Git textconv: one header line per top-level field, one order line per non-empty known entity list,
+// and one compact line per entity in deterministic id order.
 
 import { readFile } from 'node:fs/promises';
-import { englishText } from './i18n.mjs';
-import { decodeProjectBundle, inspectProjectFile } from './projectFile.mjs';
-import { unknownProjectRequirement } from './projectRequirements.mjs';
-import { canonicalJson } from './relationshipArrays.mjs';
+import { englishText } from '../../../src/i18n.mjs';
+import { decodeProjectBundle, inspectProjectFile } from '../../../src/projectFile.mjs';
+import { unknownProjectRequirement } from '../../../src/projectRequirements.mjs';
+import { canonicalJson } from '../../../src/relationshipArrays.mjs';
 
 const headerFieldOrder = Object.freeze([
     'format',

@@ -2,11 +2,14 @@
 
 // The app's --cli as a launcher passes the engine the app's folders (docs/proposals/engineCommandLine.md, stage 3; src/cliLauncher.mjs):
 // the library plugins are installed in, the toolchains folder, the cache, and the Settings › Providers file, unless the person named one.
+// `cat` is the engine's too (stage 4), given the project alone, and never left to the app.
 
 import assert from 'node:assert/strict';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { appFolders, cliExitCode, engineArguments } from '../src/cliLauncher.mjs';
+import { appFolders, cliExitCode, engineArguments, engineCommands, launchEngineCommand } from '../src/cliLauncher.mjs';
 
 test('the app\'s folders, from its data folder', () => {
     const data = join('/home', 'ada', '.config', 'konjugate');
@@ -30,4 +33,41 @@ test('the folders follow the person\'s arguments, and one the person names is th
 test('the engine\'s exit statuses as --cli says them', () => {
     assert.deepEqual([0, 2, 3, 4, 5, 64].map((status) => cliExitCode('run', status)), [0, 1, 1, 1, 1, 2]);
     assert.equal(cliExitCode('validate', 2), 2);
+});
+
+// A stand-in engine that writes down its arguments and KONJUGATE_PROVIDER_SETTINGS, and exits with the status it is told.
+test('cat is handed to the engine with the project alone, and never left to the app', { skip: process.platform === 'win32' && 'a shell script stands in for the engine' }, async () => {
+    assert.ok(engineCommands.includes('cat'));
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateLauncher-'));
+    const saved = { engine: process.env.KONJUGATE_ENGINE_PATH, inApp: process.env.KONJUGATE_CLI_PREPARE_IN_APP, settings: process.env.KONJUGATE_PROVIDER_SETTINGS };
+    try {
+        const record = join(directory, 'record.txt');
+        const engine = join(directory, 'engine.sh');
+        await writeFile(engine, `#!/bin/sh\necho "$* | $KONJUGATE_PROVIDER_SETTINGS | $KONJUGATE_CLI_LAUNCHER" > '${record}'\nexit "\${STAND_IN_STATUS:-0}"\n`);
+        await chmod(engine, 0o755);
+        process.env.KONJUGATE_ENGINE_PATH = engine;
+        delete process.env.KONJUGATE_PROVIDER_SETTINGS;
+        const folders = { library: '/d/packages', toolchains: '/d/toolchains', cache: '/d/engineCache', settings: '/d/providers/toolchains.json' };
+        const locations = { applicationPath: directory, resourcesPath: '', packaged: false };
+        // The test hook that sends run and validate to the app's own path does not send cat there: the app has none.
+        process.env.KONJUGATE_CLI_PREPARE_IN_APP = '1';
+        assert.equal(await launchEngineCommand(['cat', 'a.kjt'], locations, folders), 0);
+        assert.equal((await readFile(record, 'utf8')).trim(), 'cat a.kjt |  | 1');
+        assert.equal(await launchEngineCommand(['run', 'a.kjt'], locations, folders), null);
+        delete process.env.KONJUGATE_CLI_PREPARE_IN_APP;
+        assert.equal(await launchEngineCommand(['run', 'a.kjt'], locations, folders), 0);
+        assert.equal((await readFile(record, 'utf8')).trim(), 'run a.kjt --library /d/packages --toolchains /d/toolchains --cache /d/engineCache | /d/providers/toolchains.json | 1');
+        // The engine's usage refusal and a file it cannot read, as --cli says them.
+        process.env.STAND_IN_STATUS = '64';
+        assert.equal(await launchEngineCommand(['cat'], locations, folders), 2);
+        process.env.STAND_IN_STATUS = '3';
+        assert.equal(await launchEngineCommand(['cat', 'missing.kjt'], locations, folders), 1);
+    } finally {
+        delete process.env.STAND_IN_STATUS;
+        for (const [name, value] of [['KONJUGATE_ENGINE_PATH', saved.engine], ['KONJUGATE_CLI_PREPARE_IN_APP', saved.inApp], ['KONJUGATE_PROVIDER_SETTINGS', saved.settings]]) {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+        }
+        await rm(directory, { recursive: true, force: true });
+    }
 });

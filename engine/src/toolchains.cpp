@@ -762,7 +762,7 @@ bool runs(const std::string& program, const std::vector<std::string>& arguments)
 
 // This computer's own C++ compiler when one runs, else nothing (src/main.mjs detectComputerCompiler). On a Mac with no developer tools,
 // xcrun finds nothing and /usr/bin/c++ is never run (it would offer to install them).
-std::optional<std::string> computerCompiler() {
+std::optional<std::string> probeComputerCompiler() {
 #if defined(__APPLE__)
     const auto found = cppToolchain::runProgram("xcrun", {"-find", "clang++"});
     auto path = jsonText::trim(found.output);
@@ -783,10 +783,111 @@ std::optional<std::string> computerCompiler() {
 #endif
 }
 
+// ---- This computer's compiler and Python, remembered -----------------------------------------------------------------------------------
+//
+// Finding them runs a program each (xcrun -find clang++, python3 --version: 15 to 25 ms on a Mac), which the app did once in its main
+// process and kept. The engine starts afresh for every run, so it keeps what it found in the cache folder (computerToolchains.json), with
+// what would change the answer: the PATH, the developer folders a Mac's xcrun and its /usr/bin shims choose from (DEVELOPER_DIR,
+// xcode-select's link, Xcode's and the command line tools' usr/bin), and the found program itself, by its real path, time and size.
+// Anything different, and it is looked for again. A program not found is not remembered, so one installed since is found on the next run.
+
+std::string fileIdentity(const std::filesystem::path& path) {
+    std::error_code error;
+    const auto real = std::filesystem::canonical(path, error);
+    if (error) return {};
+    const auto size = std::filesystem::is_regular_file(real, error) ? std::filesystem::file_size(real, error) : 0;
+    if (error) return {};
+    const auto time = std::filesystem::last_write_time(real, error);
+    if (error) return {};
+    return utf8OfPath(real) + "|" + std::to_string(static_cast<long long>(time.time_since_epoch().count())) + "|" + std::to_string(size);
+}
+
+// A program named without a folder as the PATH finds it (the first there that is a file), or the path it was given; empty when none.
+std::filesystem::path programOnPath(const std::string& program) {
+    const auto given = pathOfUtf8(program);
+    std::error_code error;
+    if (given.has_parent_path()) return std::filesystem::is_regular_file(given, error) ? given : std::filesystem::path();
+#ifdef _WIN32
+    const char separator = ';';
+    const std::vector<std::string> suffixes{"", ".exe"};
+#else
+    const char separator = ':';
+    const std::vector<std::string> suffixes{""};
+#endif
+    const auto path = environmentText("PATH");
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        const auto end = std::min(path.find(separator, start), path.size());
+        const auto folder = path.substr(start, end - start);
+        start = end + 1;
+        if (folder.empty()) continue;
+        for (const auto& suffix : suffixes) {
+            const auto candidate = pathOfUtf8(folder) / pathOfUtf8(program + suffix);
+            if (std::filesystem::is_regular_file(candidate, error)) return candidate;
+        }
+    }
+    return {};
+}
+
+// What, besides the program found, would change what a probe finds.
+std::string probeEnvironment() {
+    std::string key = environmentText("PATH");
+#ifdef __APPLE__
+    // The folder xcode-select chose (its link, when it wrote one; with none, xcrun takes Xcode's if there is one, else the command line
+    // tools'), and both of those: one installed, removed or updated changes its usr/bin.
+    std::error_code error;
+    const auto link = std::filesystem::read_symlink("/var/db/xcode_select_link", error);
+    key += "\n" + environmentText("DEVELOPER_DIR") + "\n" + (error ? std::string() : utf8OfPath(link));
+    if (!error) key += "\n" + fileIdentity(link / "usr" / "bin");
+    for (const auto* developer : {"/Applications/Xcode.app/Contents/Developer", "/Library/Developer/CommandLineTools"}) {
+        key += "\n" + fileIdentity(std::filesystem::path(developer) / "usr" / "bin");
+    }
+#endif
+    return key;
+}
+
+std::optional<std::string> rememberedProbe(const std::string& kind, const std::filesystem::path& cache, const std::function<std::optional<std::string>()>& probe) {
+    if (cache.empty()) return probe();
+    const auto file = cache / "computerToolchains.json";
+    const auto environment = probeEnvironment();
+    auto remembered = readJson(file);
+    if (!remembered || !remembered->isObject()) remembered = Value::object();
+    if (const auto* entry = remembered->member(kind); entry && entry->isObject()) {
+        const auto program = jsonText::stringOf(entry->member("program"));
+        if (jsonText::stringOf(entry->member("environment")) == environment && !program.empty()) {
+            const auto found = programOnPath(program);
+            if (!found.empty() && fileIdentity(found) == jsonText::stringOf(entry->member("identity"))) return program;
+        }
+    }
+    const auto found = probe();
+    if (!found) return found;
+    const auto identity = fileIdentity(programOnPath(*found));
+    if (identity.empty()) return found;
+    auto entry = Value::object();
+    entry.set("program", Value::ofString(*found));
+    entry.set("identity", Value::ofString(identity));
+    entry.set("environment", Value::ofString(environment));
+    remembered->set(kind, std::move(entry));
+    // Written beside and moved into place, so a run reading it at the same time reads the old or the new, whole.
+    std::error_code error;
+    std::filesystem::create_directories(cache, error);
+    const auto partial = cache / ("computerToolchains.json.partial-" + randomHex(6));
+    try {
+        writeText(partial, jsonText::stringify(*remembered, 4) + "\n");
+        std::filesystem::rename(partial, file, error);
+    } catch (const std::exception&) {
+        // Not remembered: found again next time.
+    }
+    if (error) std::filesystem::remove(partial, error);
+    return found;
+}
+
+std::optional<std::string> computerCompiler(const std::filesystem::path& cache) { return rememberedProbe("compiler", cache, probeComputerCompiler); }
+
 // The compiler by the app's rule (src/konjugateCompiler.mjs chooseCppCompiler): the path set in Settings; else Konjugate's when chosen or,
 // automatically, when this installation carries it (and on a Mac carries the macOS headers); else this computer's. Empty: the engine's own
 // default (KONJUGATE_CXX, else the computer's), which the build names when it is missing. Konjugate's is made ready here.
-std::string chooseCompiler(const Value& settings, const std::filesystem::path& toolchains) {
+std::string chooseCompiler(const Value& settings, const std::filesystem::path& toolchains, const std::filesystem::path& cache) {
     const auto* cpp = settings.member("cpp");
     const auto choice = cpp && cpp->isObject() ? jsonText::stringOf(cpp->member("choice")) : std::string();
     const auto* compilerPath = cpp && cpp->isObject() ? cpp->member("compilerPath") : nullptr;
@@ -807,16 +908,16 @@ std::string chooseCompiler(const Value& settings, const std::filesystem::path& t
         } catch (const ToolchainError& error) {
             report("zig", "failed", 0, 0, error.code);
             std::cerr << "Konjugate's compiler could not be prepared: " << error.what() << std::endl;
-            return computerCompiler().value_or("");
+            return computerCompiler(cache).value_or("");
         }
-        return computerCompiler().value_or("");
+        return computerCompiler(cache).value_or("");
     };
-    if (choice == "konjugate") return usable() ? konjugate() : computerCompiler().value_or("");
-    if (choice == "computer") return computerCompiler().value_or("");
+    if (choice == "konjugate") return usable() ? konjugate() : computerCompiler(cache).value_or("");
+    if (choice == "computer") return computerCompiler(cache).value_or("");
     // Automatic: a compiler named by KONJUGATE_CXX (a developer's, or a CI job's) is kept, as the engine always took it.
     if (!environmentText("KONJUGATE_CXX").empty()) return {};
     if (usable()) return konjugate();
-    return computerCompiler().value_or("");
+    return computerCompiler(cache).value_or("");
 }
 
 // ---- Konjugate's Python ----------------------------------------------------------------------------------------------------------------
@@ -869,14 +970,16 @@ std::string readyPython(const std::filesystem::path& toolchains) {
 }
 
 // This computer's Python found on the PATH (src/main.mjs autoDetectPythonInterpreter).
-std::optional<std::string> computerPython() {
+std::optional<std::string> probeComputerPython() {
     for (const auto* candidate : {"python3", "python"}) if (runs(candidate, {"--version"})) return std::string(candidate);
     return std::nullopt;
 }
 
+std::optional<std::string> computerPython(const std::filesystem::path& cache) { return rememberedProbe("python", cache, probeComputerPython); }
+
 // The Python by the app's rule (src/pythonToolchain.mjs choosePython): the path set in Settings; else Konjugate's unless this computer's is
 // chosen, when this installation carries it (made ready here); else this computer's; else a bare python3, so the run says what is missing.
-std::string choosePython(const Value& settings, const std::filesystem::path& toolchains) {
+std::string choosePython(const Value& settings, const std::filesystem::path& toolchains, const std::filesystem::path& cache) {
     const auto* python = settings.member("python");
     const auto* interpreterPath = python && python->isObject() ? python->member("interpreterPath") : nullptr;
     const auto path = interpreterPath && interpreterPath->isString() ? jsonText::trim(interpreterPath->text) : std::string();
@@ -885,7 +988,7 @@ std::string choosePython(const Value& settings, const std::filesystem::path& too
     if (use != "computer" && findToolchain("python", toolchains, false)) {
         if (auto ready = readyPython(toolchains); !ready.empty()) return ready;
     }
-    return computerPython().value_or("python3");
+    return computerPython(cache).value_or("python3");
 }
 
 // The app's Settings › Providers as the portable commands read them: KONJUGATE_PROVIDER_SETTINGS names the app's toolchains.json (the
@@ -1116,7 +1219,15 @@ std::string platformKey() {
 }
 
 bool textNames(std::string_view text, std::string_view word) {
-    return std::search(text.begin(), text.end(), std::boyer_moore_horspool_searcher(word.begin(), word.end())) != text.end();
+    // Looked for from the word's second letter, its first checked before it: string_view::find looks for the letter it starts from with
+    // memchr, and a model is full of quotes and p's (from the quote, "cpp" took 46 ms over a 30 MB model; from the y, "python" takes 2).
+    // (A Boyer-Moore-Horspool search, std::boyer_moore_horspool_searcher in libc++, took 20 ms for each.)
+    if (word.size() < 2) return text.find(word) != std::string_view::npos;
+    const auto rest = word.substr(1);
+    for (auto at = text.find(rest, 1); at != std::string_view::npos; at = text.find(rest, at + 1)) {
+        if (text[at - 1] == word.front()) return true;
+    }
+    return false;
 }
 
 Needs needsOfText(const ptree& document, std::string_view text) {
@@ -1171,9 +1282,9 @@ void completeProviders(ptree& providers, const RunFolders& folders, const Needs&
     }
     if (providers.get<std::string>("buildDirectory", "").empty() && !folders.cache.empty()) providers.put("buildDirectory", utf8OfPath(folders.cache / "programs"));
     if (needs.cpp && providers.get<std::string>("cpp.compiler", "").empty()) {
-        if (const auto compiler = chooseCompiler(settings, folders.toolchains); !compiler.empty()) providers.put("cpp.compiler", compiler);
+        if (const auto compiler = chooseCompiler(settings, folders.toolchains, folders.cache); !compiler.empty()) providers.put("cpp.compiler", compiler);
     }
-    if (needs.python && providers.get<std::string>("python.interpreter", "").empty()) providers.put("python.interpreter", choosePython(settings, folders.toolchains));
+    if (needs.python && providers.get<std::string>("python.interpreter", "").empty()) providers.put("python.interpreter", choosePython(settings, folders.toolchains, folders.cache));
 }
 
 void installCommand(int argc, char** argv) {

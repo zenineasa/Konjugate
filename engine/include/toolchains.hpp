@@ -38,7 +38,7 @@ struct Needs {
 // says "python" anywhere, in process when a node's own program is C++.
 Needs needsOf(const boost::property_tree::ptree& document, bool mentionsPython);
 
-// Whether a text holds a word, searched without stopping at each of its first letter (a model of 30 MB in a few milliseconds).
+// Whether a text holds a word (a model of 30 MB in a few milliseconds).
 bool textNames(std::string_view text, std::string_view word);
 
 // needsOf for a document read from `text`: the document walked only when the text says "cpp" at all.

@@ -85,7 +85,6 @@ import { listSerialPorts, readModbusRegisters } from './modbusSource.mjs';
 import { listenToBroker } from './mqttSource.mjs';
 import { PushServiceHost } from './pushServiceHost.mjs';
 import { pushCliUsage, runPushCli } from './pushCli.mjs';
-import { runProjectCatCli } from './projectCat.mjs';
 import { browseOpcUa } from './opcuaSource.mjs';
 import { listDiagnostics, onDiagnostic, recordDiagnostic } from './diagnosticsLog.mjs';
 import { inspectPackageArchive, installPackageArchive, listInstalledPackages, loadNamespaceRegistry, packageCompatibility, packageKey, registryVideoUrlPattern, suitePluginHalfProblem, uninstallPackage } from './packageArchive.mjs';
@@ -6006,6 +6005,7 @@ async function runCliMode() {
         app.exit(await runMcpServerCli(cliArgs.slice(1)));
         return;
     }
+    // `cat` is the engine's (src/cliLauncher.mjs; docs/proposals/engineCommandLine.md, stage 4): here only when there is no engine.
     if (subcommand === 'cat') {
         const [, inputPath, ...rest] = cliArgs;
         app.dock?.hide();
@@ -6014,7 +6014,8 @@ async function runCliMode() {
             app.exit(2);
             return;
         }
-        app.exit(await runProjectCatCli(inputPath));
+        console.error('ENGINE_UNAVAILABLE: The simulation engine is unavailable.');
+        app.exit(1);
         return;
     }
     const { positionals, flags } = splitCliArgs(cliArgs.slice(1));

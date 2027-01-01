@@ -9,6 +9,7 @@
 #include "documentPreparation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -1614,18 +1615,31 @@ PreparationNeeds preparationNeeds(std::string_view json, const DocumentStep* aft
     const bool stepNames = after && !after->names.empty();
     if (json.find("\\u") != std::string_view::npos) return {true, stepNames};
     PreparationNeeds needs;
+    // The letters a name of the preparation's or the step's starts with, so a quote followed by none (a closing quote, the commonest)
+    // costs one look in a table; the step's names by their first and second letters (a loop over them at every quote cost 14 ms over a
+    // 30 MB model).
+    std::array<bool, 256> first{};
+    std::array<bool, 256> stepFirst{};
+    std::array<bool, 256> stepSecond{};
+    for (const char letter : std::string_view("scdeafir")) first[static_cast<unsigned char>(letter)] = true;
+    if (stepNames) {
+        for (const auto& stepName : after->names) {
+            first[static_cast<unsigned char>(stepName[0])] = stepFirst[static_cast<unsigned char>(stepName[0])] = true;
+            stepSecond[static_cast<unsigned char>(stepName.size() > 1 ? stepName[1] : '\0')] = true;
+        }
+    }
     const char* at = json.data();
     const char* const end = at + json.size();
     for (; at + 1 < end; ++at) {
-        if (*at != '"') continue;
+        if (*at != '"' || !first[static_cast<unsigned char>(at[1])]) continue;
         const char* const name = at + 1;
         if (!needs.preparation && preparationNameAt(name, end)) {
             needs.preparation = true;
             if (!stepNames || needs.step) return needs;
         }
-        if (stepNames && !needs.step) {
+        if (!needs.step && stepFirst[static_cast<unsigned char>(name[0])] && (name + 1 == end || stepSecond[static_cast<unsigned char>(name[1])])) {
             for (const auto& stepName : after->names) {
-                if (*name == stepName.front() && startsWith(name, end, stepName)) {
+                if (startsWith(name, end, stepName)) {
                     needs.step = true;
                     break;
                 }

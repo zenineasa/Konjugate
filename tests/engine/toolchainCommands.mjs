@@ -9,7 +9,9 @@
 //     version, a toolchain the release does not have, and a wrong command are each refused by code, with nothing unpacked;
 //   - a run finds the compiler installed in its toolchains folder, or the one an installation carries packed beside the engine (unpacked
 //     then, its progress said as JSON for the app), and builds a C++ program with it when the Settings choose Konjugate's compiler. The
-//     compiler here is a stand-in named zig that hands the build to this computer's c++, so no real toolchain is unpacked.
+//     compiler here is a stand-in named zig that hands the build to this computer's c++, so no real toolchain is unpacked;
+//   - this computer's Python, when it is the one, is looked for once and remembered in the cache folder, and looked for again only when
+//     the PATH or the program found changes.
 //
 //   node tests/engine/toolchainCommands.mjs <konjugateEngine>
 
@@ -247,6 +249,41 @@ try {
     assert.deepEqual(phasesOf(computer.stderr), []);
     await writeFile(settingsPath, JSON.stringify({ version: 1, cpp: { compilerPath: '', choice: 'konjugate' }, python: { interpreterPath: '', use: '' } }));
 
+    // This computer's Python, looked for once and remembered in the cache folder (computerToolchains.json): not looked for again while
+    // the PATH and the program found are the same, looked for again when either changes. The Python here is a stand-in that says each
+    // time it is asked.
+    const pythonFolder = join(directory, 'computerBin');
+    const probes = join(directory, 'probes.log');
+    await mkdir(pythonFolder, { recursive: true });
+    const standInPython = async (extra = '') => {
+        await writeFile(join(pythonFolder, 'python3'), `#!/bin/sh\necho "$@" >> '${probes}'\necho Python 3.12.0${extra}\n`);
+        await chmod(join(pythonFolder, 'python3'), 0o755);
+    };
+    await standInPython();
+    const pythonProject = join(directory, 'namesPython.kjt');
+    await writeFile(pythonProject, await encodeProjectFile(JSON.stringify({
+        format: 'konjugate', version: 1, metadata: { units: 'SI' }, edges: [],
+        runConfigurations: [{ id: 90, name: 'Run', globalTimeStep: 0.1, outputInterval: 0.1 }], activeRunConfigurationId: 90,
+        nodes: [{ id: 1, name: 'python tank', type: 'Generic', position: [0, 0, 0], sourceTerms: [], states: [{ id: 11, name: 'Level', symbol: 'h', initialValue: 1 }] }]
+    })));
+    await writeFile(settingsPath, JSON.stringify({ version: 1, cpp: { compilerPath: '', choice: 'computer' }, python: { interpreterPath: '', use: 'computer' } }));
+    const probeCache = join(directory, 'probeCache');
+    const probed = async (path) => {
+        const result = await engine(['run', pythonProject, '--target-time', '0.2', '--output-csv', join(directory, 'python.csv'), '--library', library,
+            '--toolchains', join(directory, 'emptyToolchains'), '--cache', probeCache], { ...app, PATH: path });
+        assert.equal(result.code, 0, result.stderr);
+        return (await readFile(probes, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).length;
+    };
+    const searchPath = `${pythonFolder}:${process.env.PATH}`;
+    assert.equal(await probed(searchPath), 1, 'Looked for the first time.');
+    assert.equal(await probed(searchPath), 1, 'Remembered: not looked for again.');
+    assert.equal(JSON.parse(await readFile(join(probeCache, 'computerToolchains.json'), 'utf8')).python.program, 'python3');
+    await standInPython(', another');
+    assert.equal(await probed(searchPath), 2, 'The program found changed: looked for again.');
+    assert.equal(await probed(searchPath), 2);
+    assert.equal(await probed(`${pythonFolder}:${join(directory, 'nowhere')}:${process.env.PATH}`), 3, 'The PATH changed: looked for again.');
+    await writeFile(settingsPath, JSON.stringify({ version: 1, cpp: { compilerPath: '', choice: 'konjugate' }, python: { interpreterPath: '', use: '' } }));
+
     // The one an installation carries, unpacked into the toolchains folder when first needed, its progress said as JSON for the app.
     const fresh = join(directory, 'freshToolchains');
     const carried = await runWith(await installation('carrying', true), fresh, join(directory, 'cache2'));
@@ -257,7 +294,7 @@ try {
     assert.equal((await readFile(join(unpacked, '.konjugate-verified'), 'utf8')).trim(), zig.sha256);
     assert.equal(sha256(await readFile(join(unpacked, 'zig'))), sha256(Buffer.from(zigStandIn)));
 
-    console.log(`✓ toolchains: the engine carries the app's release keys; toolchains install fetches, checks and unpacks a release's toolchains where the app does, once, and refuses a damaged or lying archive, another signer or version, a toolchain the release lacks, a missing release and a wrong command; a run finds the compiler installed in its toolchains folder, or packed beside the engine, and builds with it.`);
+    console.log(`✓ toolchains: the engine carries the app's release keys; toolchains install fetches, checks and unpacks a release's toolchains where the app does, once, and refuses a damaged or lying archive, another signer or version, a toolchain the release lacks, a missing release and a wrong command; a run finds the compiler installed in its toolchains folder, or packed beside the engine, and builds with it; this computer's Python is looked for once until the PATH or the program changes.`);
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

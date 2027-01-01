@@ -14,6 +14,7 @@
 #include "parameterFittingReport.hpp"
 #include "partitionPlan.hpp"
 #include "pluginResolution.hpp"
+#include "projectCat.hpp"
 #include "projectContainer.hpp"
 #include "runFolders.hpp"
 #include "toolchains.hpp"
@@ -271,10 +272,13 @@ int main(int argc, char** argv) {
     // Every parameter schedule mode this build evaluates (executionPlan.cpp's evaluateParameterSchedule).
     const std::vector<std::string> parameterScheduleModes = {"step", "ramp", "pulse", "piecewise", "waveform"};
 
-    // Says whether an objective file (the one `fit --objective-file` reads) is a usable objective, as one line of JSON on stdout, so the
-    // app can tell a person what is wrong as they write it, with the same rules the fit applies. Exit status 0 either way.
     // Konjugate's toolchains installed from the release (toolchains.cpp; docs/proposals/engineCommandLine.md, stage 3).
     if (argc >= 2 && std::string(argv[1]) == "toolchains") konjugate::toolchains::installCommand(argc, argv);
+    // A project printed as canonical JSON lines for Git's textconv, never decrypted (projectCat.cpp; docs/proposals/engineCommandLine.md,
+    // stage 4).
+    if (argc >= 2 && std::string(argv[1]) == "cat") konjugate::catCommand(argc, argv);
+    // Says whether an objective file (the one `fit --objective-file` reads) is a usable objective, as one line of JSON on stdout, so the
+    // app can tell a person what is wrong as they write it, with the same rules the fit applies. Exit status 0 either way.
     if (argc == 3 && std::string(argv[1]) == "check-objective") {
         std::string message;
         try {
@@ -558,6 +562,7 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::cerr << "Usage: konjugateEngine run <project.kjt> [--configuration <name|id|file.json>] [--target-time <seconds>] [--record-array-parts] [--output-csv <file>] [--output-kjt <file>] [--report <file.json>]\n"
                       "       konjugateEngine validate <project.kjt> [--report <file.json>]\n"
+                      "       konjugateEngine cat <project.kjt>   (the project as canonical JSON lines, for Git; never decrypted)\n"
                       "       konjugateEngine capabilities | <inspect|validate|run> <project.kjt> [--report report.bin] [--configuration run.json --output result.bin --control-stream protobuf]\n"
                       "       konjugateEngine session <project.kjt> --configuration session.json   (protobuf commands on stdin, events on stdout)\n"
                       "       konjugateEngine convert <result> --output <result>   (a result written as it grew, as a project keeps it)\n"

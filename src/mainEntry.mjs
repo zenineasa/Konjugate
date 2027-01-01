@@ -5,17 +5,20 @@
 // click nobody can give: `git diff` running `konjugate --cli cat` as a textconv would wait for it for ever. The app's windows load it as
 // before, and an error loading it there is Electron's to show.
 //
-// `--cli run` and `--cli validate` are the engine's own commands (src/cliLauncher.mjs): they are handed to it before the app is loaded, and
-// the app is loaded only for a project it still prepares itself.
+// `--cli run`, `--cli validate` and `--cli cat` are the engine's own commands (src/cliLauncher.mjs): they are handed to it before the app is
+// loaded, and the app is loaded only for a project it still prepares itself, or when there is no engine. The launcher is loaded only for
+// them, so a command the app runs itself starts as it always did.
 
 if (process.argv.includes('--cli')) {
     try {
         const args = process.argv.slice(process.argv.indexOf('--cli') + 1);
         let code = null;
         let app = null;
-        if (['run', 'validate'].includes(args[0])) {
+        if (['run', 'validate', 'cat'].includes(args[0])) {
             const { appFolders, launchEngineCommand } = await import('./cliLauncher.mjs');
             ({ app } = await import('electron'));
+            // Git runs cat for each side of a diff: no Dock icon for it.
+            if (args[0] === 'cat') app.dock?.hide();
             code = await launchEngineCommand(args, { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged },
                 appFolders(app.getPath('userData')));
         }

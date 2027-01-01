@@ -179,6 +179,7 @@ add_library(konjugateCore STATIC
     src/partitionPlan.cpp
     src/partitionRuntime.cpp
     src/projectContainer.cpp
+    src/projectCat.cpp
     src/pluginResolution.cpp
     src/runFolders.cpp
     src/toolchains.cpp

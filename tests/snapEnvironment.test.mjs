@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Konjugate inside its strict snap (docs/proposals/oneCompilerEveryPlatform.md, Part E): the layout it finds, the toolchains it carries
 // unpacked used in place, its Python environment and program builds where snapd's AppArmor profile lets it build and run, and what it
@@ -6,6 +6,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,7 +77,12 @@ test('the snap\'s Python is used in place, and Konjugate\'s environment is made 
             }
         });
         assert.equal(await konjugate.prepare(), join(environment, 'bin', 'python3'));
-        assert.deepEqual(made, [[join(python, 'bin', 'python3'), environment]]);
+        // The environment is made beside its place and renamed into it, so another process never sees half of one.
+        assert.equal(made.length, 1);
+        assert.equal(made[0][0], join(python, 'bin', 'python3'));
+        assert.ok(made[0][1].startsWith(`${environment}.partial-`) && /^[0-9a-f]+$/.test(made[0][1].slice(`${environment}.partial-`.length)), made[0][1]);
+        assert.equal(existsSync(join(environment, 'bin', 'python3')), true);
+        assert.equal(existsSync(made[0][1]), false);
     } finally {
         await rm(directory, { recursive: true, force: true });
     }

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -323,4 +323,13 @@ test('parseOutputStartValues extracts output start values from Model Exchange on
   </ModelVariables>
 </fmiModelDescription>`;
     assert.deepEqual(parseOutputStartValues(me3), { y: 3.25 });
+});
+
+test('a value reference beyond 32 bits (fmi2ValueReference / fmi3ValueReference) is refused, in FMI 2.0 and 3.0', () => {
+    const two = fmi2Xml({ variables: '<ScalarVariable name="y" valueReference="4294967296" causality="output"><Real/></ScalarVariable>' });
+    assert.throws(() => parseModelDescription(two), (error) => error instanceof FmiModelDescriptionError && error.key === 'fmiModelDescription.invalidValueReference');
+    const three = fmi3Xml({ variables: '<Float64 name="y" valueReference="4294967296" causality="output"/>' });
+    assert.throws(() => parseModelDescription(three), (error) => error instanceof FmiModelDescriptionError && error.key === 'fmiModelDescription.invalidValueReference');
+    const largest = fmi2Xml({ variables: '<ScalarVariable name="y" valueReference="4294967295" causality="output"><Real/></ScalarVariable>' });
+    assert.equal(parseModelDescription(largest).variables[0].valueReference, 4294967295);
 });

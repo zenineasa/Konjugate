@@ -13,7 +13,8 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readdir, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createUpdateManifest, manifestFileName, signatureFileName, signUpdateManifest, verifyUpdateManifest } from '../src/updateManifest.mjs';
 
 // The files the app updates itself from, Konjugate's toolchains (<name>-<version>-<platform>.tar.zst, scripts/packToolchains.mjs) and the
@@ -41,7 +42,7 @@ export async function writeSignedUpdateManifest({ folder, version, privateKeys, 
     return names;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const [folder, version] = process.argv.slice(2);
     const privateKeys = [process.env.UPDATE_SIGNING_ECDSA_PRIVATE_KEY, process.env.UPDATE_SIGNING_ML_DSA_PRIVATE_KEY];
     if (!folder || !version || privateKeys.some((key) => !key)) {

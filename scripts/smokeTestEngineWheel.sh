@@ -57,7 +57,7 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 if [ "$(uname -s)" = Linux ]; then
     if command -v objdump >/dev/null 2>&1; then
-        newest="$(objdump -T "$binary" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -u -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
+        newest="$(objdump -T "$binary" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -u -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
         [ "$(printf '%s\n2.28\n' "$newest" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" = 2.28 ] || fail "the wheel's engine needs glibc $newest, newer than manylinux_2_28 allows."
         echo "The newest glibc symbol version the wheel's engine needs: $newest"
     fi

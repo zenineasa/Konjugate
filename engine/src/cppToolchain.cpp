@@ -219,15 +219,20 @@ CompilerRunResult runCppCompiler(const std::string& compilerPath, const std::vec
     ::close(errorPipe[1]);
     std::string diagnostics;
     std::array<char, 4096> buffer{};
-    ssize_t bytesRead = 0;
-    while ((bytesRead = ::read(errorPipe[0], buffer.data(), buffer.size())) > 0) {
-        diagnostics.append(buffer.data(), static_cast<std::size_t>(bytesRead));
+    for (;;) {
+        const ssize_t bytesRead = ::read(errorPipe[0], buffer.data(), buffer.size());
+        if (bytesRead > 0) diagnostics.append(buffer.data(), static_cast<std::size_t>(bytesRead));
+        else if (bytesRead < 0 && errno == EINTR) continue;
+        else break;
     }
     ::close(errorPipe[0]);
 
+    // A signal arriving while waiting is waited through; a wait that fails otherwise is a failed run, never a status of 0.
     int status = 0;
-    ::waitpid(pid, &status, 0);
-    return {WIFEXITED(status) && WEXITSTATUS(status) == 0, diagnostics};
+    pid_t waited = -1;
+    do waited = ::waitpid(pid, &status, 0);
+    while (waited < 0 && errno == EINTR);
+    return {waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0, diagnostics};
 }
 #endif
 

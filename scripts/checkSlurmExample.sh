@@ -96,6 +96,7 @@ while [ $# -gt 0 ]; do
         --array=*) array="${1#--array=}"; shift ;;
         --output=*) output="${1#--output=}"; shift ;;
         --cpus-per-task=*) cpus="${1#--cpus-per-task=}"; shift ;;
+        --export=*) IFS=, read -r -a exports <<< "${1#--export=}"; for pair in "${exports[@]}"; do [ "$pair" = ALL ] || export "$pair"; done; shift ;;
         --*) shift ;;
         *) break ;;
     esac
@@ -128,6 +129,8 @@ for row in 1 2 3 4 5 6 7 8; do echo "$(( 10 + row * 10 )),$(( 320 + row * 10 ))"
 export HOME="$work/user" KONJUGATE="$engineFolder/konjugate"
 batch=(model.kjt --parameters table.csv --target-time 10 --summary "Hot body.temperature,max(Cold body.temperature)")
 cd "$work/user"
+# A folder of a slice whose task never started: merge.sbatch leaves it out rather than merging nothing.
+mkdir -p runs/slice-9
 submitted="$(bash slurm/submit.sh runs 3 "${batch[@]}")"
 echo "$submitted"
 merge="$(echo "$submitted" | sed -n 's/.* merge as job \([0-9]*\);.*/\1/p')"

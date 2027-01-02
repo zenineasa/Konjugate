@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #include "childProcess.hpp"
 #include "konjugate/processExit.hpp"
@@ -47,8 +47,9 @@ std::string frameHeader(std::size_t size) {
 
 #ifndef _WIN32
 // Each started program leads a process group of its own, so what it starts in turn (a solver it runs, say) is ended with it. The groups
-// still alive are kept here, in slots a signal handler can read, for endChildProcessGroups().
-constexpr std::size_t groupSlots = 512;
+// still alive are kept here, in slots a signal handler can read, for endChildProcessGroups(): as many as a batch may start workers
+// (`--jobs` up to 4,096, docs/engineCli.md), so none is left running when the engine is stopped.
+constexpr std::size_t groupSlots = 4096;
 std::atomic<pid_t> liveGroups[groupSlots];
 
 void keepGroup(pid_t group) {
@@ -212,7 +213,9 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
             closeAll(made);
             throw std::runtime_error("Could not make the pipes to start a program.");
         }
-        ::fcntl(execPipe[1], F_SETFD, FD_CLOEXEC);
+        // Every end close-on-exec: another program started meanwhile (a batch's next worker, a compiler another thread runs) must not hold
+        // this one's pipes open, or this child would never see its input end. The child's own stdio, made by dup2 below, is inherited.
+        for (auto& pipe : pipes) for (const int fd : pipe) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
         const pid_t pid = ::fork();
         if (pid < 0) {
             closeAll(4);
@@ -266,6 +269,7 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
             char buffer[1024];
             while (true) {
                 const auto count = ::read(impl->stderrFd, buffer, sizeof(buffer));
+                if (count < 0 && errno == EINTR) continue;
                 if (count <= 0) return;
                 impl->keep(buffer, static_cast<std::size_t>(count));
             }
@@ -303,6 +307,7 @@ void ChildProcess::writeFrame(const std::string& payload) {
     std::size_t written = 0;
     while (written < frame.size()) {
         const auto count = ::write(impl_->stdinFd, frame.data() + written, frame.size() - written);
+        if (count < 0 && errno == EINTR) continue;
         if (count <= 0) throw std::runtime_error("The program stopped taking input.");
         written += static_cast<std::size_t>(count);
     }
@@ -330,6 +335,7 @@ bool ChildProcess::readFrame(std::string& payload, std::chrono::milliseconds lim
         }
         char buffer[65536];
         const auto count = ::read(impl_->stdoutFd, buffer, sizeof(buffer));
+        if (count < 0 && errno == EINTR) continue;
         if (count <= 0) return false;
         pending.append(buffer, static_cast<std::size_t>(count));
     }

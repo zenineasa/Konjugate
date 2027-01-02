@@ -97,9 +97,17 @@ async function tarGz(entries, mtime) {
 async function zip(entries, mtime) {
     const files = {};
     for (const entry of entries) {
-        if (!entry.directory) files[entry.name] = [new Uint8Array(await readFile(entry.path)), { level: 9, mtime: new Date(mtime * 1000) }];
+        if (!entry.directory) files[entry.name] = [new Uint8Array(await readFile(entry.path)), { level: 9, mtime: zipTime(mtime) }];
     }
     return Buffer.from(zipSync(files));
+}
+
+// The Date to give fflate for a zip entry's time: zip times are local times, which fflate reads with the local getters, so the time's UTC
+// fields are put in a local Date for the same bytes in every time zone; and the earliest a zip can say is 1980-01-01 (fflate throws
+// before it, SOURCE_DATE_EPOCH=0 among others).
+export function zipTime(seconds) {
+    const utc = new Date(Math.max(seconds, 315532800) * 1000);
+    return new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate(), utc.getUTCHours(), utc.getUTCMinutes(), utc.getUTCSeconds());
 }
 
 // One modification time for every entry: SOURCE_DATE_EPOCH, else the commit's (scripts/packEngineWheel.mjs uses it too).

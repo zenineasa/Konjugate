@@ -914,9 +914,9 @@ jobs:
                   set -euo pipefail
                   wheel="$(ls wheels/konjugate-*-py3-none-${{ matrix.wheelTag }}.whl | head -n 1)"
                   image="quay.io/pypa/manylinux_2_28_$(uname -m)"
-                  # The image's oldest CPython (the package asks for 3.9 or newer).
+                  # The image's oldest CPython the package supports (it asks for 3.9 or newer; an image may still carry 3.8).
                   docker run --rm -v "$PWD:/repo:ro" "$image" bash -c \
-                      'python="$(ls -d /opt/python/cp3*-cp3*[0-9] | sort -V | head -n 1)/bin/python" && bash /repo/scripts/smokeTestEngineWheel.sh "/repo/'"$wheel"'" --projects /repo --python "$python"'
+                      'python="$(ls -d /opt/python/cp3*-cp3*[0-9] | grep -Ev "/cp3[0-8]-" | sort -V | head -n 1)/bin/python" && bash /repo/scripts/smokeTestEngineWheel.sh "/repo/'"$wheel"'" --projects /repo --python "$python"'
             - name: The SLURM example on a one-node SLURM in a container
               if: runner.os == 'Linux'
               shell: bash
@@ -937,7 +937,7 @@ jobs:
                   # The toolchains come from a published release (`konjugate toolchains install`), which this one is not yet: the
                   # apptainerImage job after the release builds the image with them.
                   sudo apptainer build --build-arg ENGINE_ARCHIVE="$archive" --build-arg TOOLCHAINS=none "$RUNNER_TEMP/konjugate.sif" packaging/apptainer/konjugate.def
-                  apptainer exec --bind "$PWD:/repo" "$RUNNER_TEMP/konjugate.sif" bash /repo/scripts/smokeTestEngineArchive.sh /opt/konjugate/engine --projects /repo
+                  apptainer exec --bind "$PWD:/repo:ro" "$RUNNER_TEMP/konjugate.sif" bash /repo/scripts/smokeTestEngineArchive.sh /opt/konjugate/engine --projects /repo
                   apptainer run "$RUNNER_TEMP/konjugate.sif" capabilities | grep -q '"metis":{"available":true'
 
     release:
@@ -1017,6 +1017,8 @@ jobs:
               run: |
                   if [ -z "$UPDATE_SIGNING_ECDSA_PRIVATE_KEY" ] || [ -z "$UPDATE_SIGNING_ML_DSA_PRIVATE_KEY" ]; then
                       echo "::notice::The update signing keys are not set; this release has no update manifest, so no copy updates itself to it."
+                      # Nor do the release notes say the engine's archives are in one.
+                      sed -i 's/ Each archive.s SHA-256 is in the signed `update-manifest.json`\.//' "$RUNNER_TEMP/releaseNotes.md"
                   else
                       node scripts/signUpdateManifest.mjs out/release "${GITHUB_REF_NAME#v}"
                   fi
@@ -1257,14 +1259,20 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
+                  # The toolchains are checked against the release's signed manifest: a release published without the update signing keys
+                  # has none, so no image.
+                  if ! gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | grep -qx update-manifest.json; then
+                      echo "::notice::This release has no update-manifest.json (the update signing keys are not set), so no Apptainer image is built."
+                      exit 0
+                  fi
                   sudo add-apt-repository -y ppa:apptainer/ppa
                   sudo apt-get update -qq
                   sudo apt-get install -y -qq apptainer
                   version="${GITHUB_REF_NAME#v}"
                   gh release download "$GITHUB_REF_NAME" --pattern "konjugate-engine-$version-linux-x64.tar.gz" --dir "$RUNNER_TEMP"
                   sudo apptainer build --build-arg ENGINE_ARCHIVE="$RUNNER_TEMP/konjugate-engine-$version-linux-x64.tar.gz" "$RUNNER_TEMP/konjugate.sif" packaging/apptainer/konjugate.def
-                  apptainer exec --bind "$PWD:/repo" "$RUNNER_TEMP/konjugate.sif" test -f /opt/konjugate/toolchains/zig/.konjugate-toolchain.json
-                  apptainer exec --bind "$PWD:/repo" "$RUNNER_TEMP/konjugate.sif" bash /repo/scripts/smokeTestEngineArchive.sh /opt/konjugate/engine --projects /repo --programs --fmus
+                  apptainer exec --bind "$PWD:/repo:ro" "$RUNNER_TEMP/konjugate.sif" test -f /opt/konjugate/toolchains/zig/.konjugate-toolchain.json
+                  apptainer exec --bind "$PWD:/repo:ro" "$RUNNER_TEMP/konjugate.sif" bash /repo/scripts/smokeTestEngineArchive.sh /opt/konjugate/engine --projects /repo --programs --fmus
                   echo "**Apptainer:** built \`konjugate.sif\` ($(du -h "$RUNNER_TEMP/konjugate.sif" | cut -f1)) from the release's Linux engine and toolchains; programs and an FMU ran in it." >> "$GITHUB_STEP_SUMMARY"
 
     homebrewTapRelease:

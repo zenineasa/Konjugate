@@ -635,6 +635,7 @@ std::string wellFormed(std::string_view text) {
 #else
         const auto count = ::write(STDOUT_FILENO, text.data() + written, text.size() - written);
         if (count < 0 && errno == EINTR) continue;
+        if (count == 0) errno = EIO; // nothing written and no error said: not a stale errno's
         if (count <= 0) break;
         written += static_cast<std::size_t>(count);
 #endif
@@ -693,7 +694,8 @@ std::optional<std::string> readBytes(const std::string& path, std::string& bytes
         ::close(file);
         return named(EISDIR) + ", read";
     }
-    if (::fstat(file, &status) == 0 && status.st_size > 0) bytes.reserve(static_cast<std::size_t>(status.st_size));
+    // Reserved up to 1 GiB: a sparse file's size is no promise of what reading it gives.
+    if (::fstat(file, &status) == 0 && status.st_size > 0) bytes.reserve(static_cast<std::size_t>(std::min<long long>(status.st_size, 1LL << 30)));
     std::vector<char> buffer(1 << 20);
     for (;;) {
         const auto count = ::read(file, buffer.data(), buffer.size());

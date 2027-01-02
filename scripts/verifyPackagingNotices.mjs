@@ -25,6 +25,13 @@ function unpackWheel(wheel) {
     const folder = mkdtempSync(join(tmpdir(), 'konjugateWheelNotices-'));
     process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
     const files = unzipSync(new Uint8Array(readFileSync(wheel)));
+    // Only names inside the folder are written (no absolute path, no "..", no drive or Windows separator), and none a RECORD line could
+    // not name plainly.
+    for (const name of Object.keys(files)) {
+        if (!name || name.startsWith('/') || /[\\:,"\r\n\0]/.test(name) || name.split('/').some((part) => part === '..' || part === '.')) {
+            throw new Error(`The wheel holds a file named ${JSON.stringify(name)}, not a path inside it.`);
+        }
+    }
     for (const [name, bytes] of Object.entries(files)) {
         if (name.endsWith('/')) continue;
         mkdirSync(dirname(join(folder, name)), { recursive: true });
@@ -35,7 +42,7 @@ function unpackWheel(wheel) {
     const metadata = Buffer.from(files[`${distInfo}/METADATA`]).toString('utf8');
     if (!/^License-Expression: MPL-2\.0$/m.test(metadata) || !/^License-File: LICENSE$/m.test(metadata)) throw new Error('The wheel\'s METADATA does not name its licence, MPL-2.0, and its file.');
     if (!Buffer.from(files[`${distInfo}/licenses/LICENSE`] ?? []).toString('utf8').startsWith('Mozilla Public License Version 2.0')) throw new Error('The wheel carries no LICENSE of Konjugate\'s.');
-    const record = new Map(Buffer.from(files[`${distInfo}/RECORD`] ?? []).toString('utf8').split('\n').filter(Boolean).map((line) => [line.split(',')[0], line]));
+    const record = new Map(Buffer.from(files[`${distInfo}/RECORD`] ?? []).toString('utf8').split(/\r?\n/).filter(Boolean).map((line) => [line.split(',')[0], line]));
     for (const [name, bytes] of Object.entries(files)) {
         if (name.endsWith('/') || name === `${distInfo}/RECORD`) continue;
         const expected = `${name},sha256=${createHash('sha256').update(bytes).digest('base64url')},${bytes.length}`;

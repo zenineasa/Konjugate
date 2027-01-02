@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -158,6 +159,78 @@ class PlainTables(unittest.TestCase):
         self.assertTrue(issubclass(konjugate.NodeProvider, object))
         self.assertEqual(konjugate.ScalarPort("a", "A").key, "a")
         self.assertTrue(hasattr(importlib.import_module("konjugate.v2"), "Relationship"))
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in engine is a script run by its #! line")
+class StandInEngine(unittest.TestCase):
+    """The wrapper's own handling of what an engine writes, against a script in the engine's place."""
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(prefix="konjugateTest-")
+        self.folder = Path(self.scratch.name)
+        self.addCleanup(self.scratch.cleanup)
+        previous = os.environ.get("KONJUGATE_ENGINE_PATH")
+        self.addCleanup(lambda: os.environ.__setitem__("KONJUGATE_ENGINE_PATH", previous) if previous is not None
+                        else os.environ.pop("KONJUGATE_ENGINE_PATH", None))
+
+    def stand_in(self, body):
+        script = self.folder / "engine"
+        script.write_text(f"#!{sys.executable}\nimport sys\n{body}\n", encoding="utf-8")
+        script.chmod(0o755)
+        os.environ["KONJUGATE_ENGINE_PATH"] = str(script)
+
+    def test_progress_reads_standard_error_meanwhile(self):
+        # More standard error than a pipe holds, written before standard output ends: read only afterwards, both sides would wait.
+        self.stand_in("sys.stderr.write('x' * 4000000)\nsys.stderr.flush()\nprint('done')")
+        finished = []
+        worker = threading.Thread(target=lambda: finished.append(konjugate.command("run", progress=True)), daemon=True)
+        worker.start()
+        worker.join(60)
+        self.assertFalse(worker.is_alive(), "command(progress=True) waits forever on an engine with much standard error")
+        self.assertEqual(finished[0].stdout, "done\n")
+        self.assertEqual(len(finished[0].stderr), 4000000)
+
+    def test_the_refusal_is_the_last_code_line(self):
+        self.stand_in("sys.stderr.write('NOTE: a program printed this\\nSIMULATION_FAILED: the engine refused\\n')\nsys.exit(5)")
+        with self.assertRaises(konjugate.KonjugateError) as raised:
+            konjugate.command("run")
+        self.assertEqual(raised.exception.code, "SIMULATION_FAILED")
+
+    def test_a_refused_batch_leaves_no_folder_of_its_own(self):
+        self.stand_in("sys.stderr.write('PARAMETER_NOT_FOUND: no such parameter\\n')\nsys.exit(3)")
+        temporary = self.folder / "temporary"
+        temporary.mkdir()
+        self.addCleanup(setattr, tempfile, "tempdir", tempfile.tempdir)
+        tempfile.tempdir = str(temporary)
+        with self.assertRaises(konjugate.KonjugateError):
+            konjugate.batch(EXAMPLE, {"Conduction.conductance": [1]})
+        self.assertEqual(list(temporary.iterdir()), [])
+
+
+class UntrustedBatchFolders(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(prefix="konjugateTest-")
+        self.folder = Path(self.scratch.name)
+        self.addCleanup(self.scratch.cleanup)
+        konjugate.use_pandas = False
+        self.addCleanup(setattr, konjugate, "use_pandas", True)
+
+    def test_a_row_is_read_only_from_the_batch_folder(self):
+        (self.folder / "outside.csv").write_text("time,x\n0,1\n", encoding="utf-8")
+        folder = self.folder / "batch"
+        folder.mkdir()
+        (folder / "batch.json").write_text(json.dumps({"rows": 1, "succeeded": 1, "runs": [{"row": 1, "file": "../outside.csv"}]}), encoding="utf-8")
+        with self.assertRaises(konjugate.KonjugateError) as raised:
+            konjugate.BatchResult(folder).row(1)
+        self.assertEqual(raised.exception.code, "BATCH_NOT_FOUND")
+
+    def test_numbers_must_be_finite(self):
+        with self.assertRaises(ValueError):
+            konjugate.batch(EXAMPLE, {"Conduction.conductance": [float("nan")]}, output_dir=self.folder / "nan")
+        with self.assertRaises(ValueError):
+            konjugate.batch(EXAMPLE, ranges={"Conduction.conductance": (0, float("inf"))}, samples=2, seed=1, output_dir=self.folder / "inf")
+        with self.assertRaises(TypeError):
+            konjugate.batch(EXAMPLE, ranges={"Conduction.conductance": (False, 1)}, samples=2, seed=1, output_dir=self.folder / "bool")
 
 
 @unittest.skipIf(pandas is None, "pandas is not installed")

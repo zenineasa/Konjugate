@@ -1,18 +1,18 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // The packed-toolchain machinery (src/packedToolchains.mjs): minisign checks, the deterministic tar and its safe reader, trimming
 // with optional parts, packing, and the app's unpack, check and repair, on small trees made here.
 
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { after, describe, test } from 'node:test';
 import {
     checkUnpacked, downloadChecked, ensureToolchain, extractTar, listTree, packToolchain, patternMatcher, selectEntries,
-    ToolchainError, unpackedDirectory, verifyMinisign
+    removeOtherVersions, ToolchainError, unpackedDirectory, verifyMinisign
 } from '../src/packedToolchains.mjs';
 import { packedFileName, zigPin } from '../src/toolchainPins.mjs';
 import { fetchUpstream, upstreamCandidates } from '../scripts/packToolchains.mjs';
@@ -335,4 +335,18 @@ describe('fetching an upstream archive', () => {
         });
         await assert.rejects(stat(join(cache, 'thing.tar.xz')));
     });
+});
+
+test('removeOtherVersions removes only other unpacked copies: not Zig\'s cache, a lock or a copy being unpacked', async () => {
+    const data = await mkdtemp(join(tmpdir(), 'konjugateRemoveVersions-'));
+    try {
+        const names = ['zig-0.15.1-macos-aarch64-0123456789ab', 'zig-0.15.2-macos-aarch64-abcdef012345', 'zig-cache', 'zig-0.15.2-macos-aarch64-abcdef012345.lock',
+            'zig-0.15.2-macos-aarch64-abcdef012345.partial-0a1b2c3d', 'python-3.13-macos-aarch64-0123456789ab'];
+        for (const name of names) await mkdir(join(data, 'toolchains', name), { recursive: true });
+        await removeOtherVersions(data, 'zig', join(data, 'toolchains', names[1]));
+        const left = (await readdir(join(data, 'toolchains'))).sort();
+        assert.deepEqual(left, names.slice(1).sort());
+    } finally {
+        await rm(data, { recursive: true, force: true });
+    }
 });

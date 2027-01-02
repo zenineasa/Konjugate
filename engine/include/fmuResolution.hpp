@@ -9,7 +9,8 @@
 // the program's source, the same text byte for byte, so a run gives the numbers it gave and reuses the programs already built.
 //
 // Where an FMU is found: an FMU the project keeps (container version 2) is unpacked into the cache by its archive's SHA-256, once, and
-// checked before every use; one it links is read from the library, which is never written. A build from sources is looked for among the
+// checked before every use (every file there with the size it was unpacked with: a copy damaged by accident is unpacked again; the cache is
+// trusted as the user's own, like the library); one it links is read from the library, which is never written. A build from sources is looked for among the
 // app's builds in the library and the engine's own in the cache; a new one is made only when asked (`--build-fmus`), into the cache.
 // `--no-fmus` refuses any project with an FMU node, switched off or not. Each refusal is a CodedError whose code (fmuNotInstalled, fmuNeedsBuild, ...) the command line
 // writes as FMU_NOT_INSTALLED and the rest, and the app says in the person's language.

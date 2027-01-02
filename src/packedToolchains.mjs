@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Toolchains Konjugate carries inside its installers (docs/proposals/oneCompilerEveryPlatform.md, Part D): Zig as its C and C++
 // compiler, and a Python runtime. One module for both halves of their life, shared by every toolchain:
@@ -575,7 +575,8 @@ export async function removeOtherVersions(dataDirectory, name, keep) {
     const names = await readdir(toolchains).catch(() => []);
     for (const entry of names) {
         const path = join(toolchains, entry);
-        if (entry.startsWith(`${name}-`) && path !== keep && !entry.endsWith('.lock')) await rm(path, { recursive: true, force: true });
+        // Unpacked copies only (`<name>-<version>-<platform>-<12 hex>`): not the lock, a copy still being unpacked, or Zig's `zig-cache`.
+        if (entry.startsWith(`${name}-`) && /-[0-9a-f]{12}$/.test(entry) && !entry.includes('.partial-') && path !== keep) await rm(path, { recursive: true, force: true });
     }
 }
 

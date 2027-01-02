@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Installs, lists and uninstalls imported FMUs -- the FMI-import counterpart to
 // src/packageArchive.mjs's addon/plugin handling, but deliberately NOT built on top of that
@@ -41,7 +41,7 @@ const reasonOf = (error) => (error?.key ? messagePart(error.key, error.values ??
 const versionPattern = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/;
 
 function safeArchivePath(name) {
-    if (!name || name.includes('\\') || name.startsWith('/') || name.includes('\0')) {
+    if (!name || name.includes('\\') || name.includes(':') || name.startsWith('/') || name.includes('\0')) {
         throw new FmuPackageError('fmuPackage.unsafeEntry', { name: name || '<empty>' }, 'UNSAFE_PATH');
     }
     const segments = name.split('/');

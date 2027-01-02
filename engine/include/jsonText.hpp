@@ -70,5 +70,8 @@ std::size_t utf16Length(std::string_view text);
 std::string utf16Prefix(std::string_view text, std::size_t limit);
 // String.prototype.trim.
 std::string trim(std::string_view text);
+// Whether `text` is, whole, a decimal literal as /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/ matches one; read in one pass (libc++'s
+// std::regex gives up on that pattern past about a thousand digits).
+bool isDecimalLiteral(std::string_view text);
 
 }

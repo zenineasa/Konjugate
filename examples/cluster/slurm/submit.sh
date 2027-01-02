@@ -25,21 +25,28 @@ if [ $# -lt 3 ]; then
     exit 64
 fi
 here="$(cd "$(dirname "$0")" && pwd)"
+tasks="$2"
+case "$tasks" in
+    ''|*[!0-9]*|0*) echo "<tasks> must be a whole number from 1, not \"$tasks\"." >&2; exit 64 ;;
+esac
 mkdir -p "$1"
 output="$(cd "$1" && pwd)"
-tasks="$2"
 shift 2
-case "$tasks" in
-    ''|*[!0-9]*|0) echo "<tasks> must be a whole number from 1, not \"$tasks\"." >&2; exit 64 ;;
-esac
 read -r -a options <<< "${KONJUGATE_SBATCH_OPTIONS:-}"
+# sbatch reads % in --output as a pattern: a folder's own % is written %%.
+logs="${output//%/%%}"
 
-# --parsable prints the job's id (and ";cluster" on a federation).
-array="$(sbatch --parsable ${options[@]+"${options[@]}"} --array="1-$tasks" --job-name=konjugate-batch --output="$output/slurm-%A_%a.out" \
-    "$here/batch.sbatch" "$output" "$@")"
+# --parsable prints the job's id (and ";cluster" on a federation). Every task is told the slices' count, whichever tasks run.
+array="$(sbatch --parsable ${options[@]+"${options[@]}"} --array="1-$tasks" --export="ALL,KONJUGATE_SLICES=$tasks" --job-name=konjugate-batch \
+    --output="$logs/slurm-%A_%a.out" "$here/batch.sbatch" "$output" "$@")"
 array="${array%%;*}"
-# afterany, not afterok: a slice with a failed row ends with status 1, and the merge still puts together what ran.
-merge="$(sbatch --parsable ${options[@]+"${options[@]}"} --dependency="afterany:$array" --job-name=konjugate-merge --output="$output/slurm-%j-merge.out" \
-    "$here/merge.sbatch" "$output")"
+# afterany, not afterok: a slice with a failed row ends with status 1, and the merge still puts together what ran. If the merge cannot be
+# submitted, the array is cancelled rather than left to run with nothing to put it together.
+if ! merge="$(sbatch --parsable ${options[@]+"${options[@]}"} --dependency="afterany:$array" --job-name=konjugate-merge \
+    --output="$logs/slurm-%j-merge.out" "$here/merge.sbatch" "$output")"; then
+    scancel "$array" || true
+    echo "The merge job could not be submitted, so the job array $array is cancelled." >&2
+    exit 1
+fi
 merge="${merge%%;*}"
 echo "Submitted the batch as job array $array ($tasks tasks) and its merge as job $merge; the merged batch will be in $output/merged."

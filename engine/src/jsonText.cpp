@@ -8,7 +8,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <optional>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace konjugate::jsonText {
 namespace {
@@ -168,6 +170,14 @@ public:
     }
 
 private:
+    // Values are read by recursion, and so is everything that walks them after (stringify, the preparation's steps, their destruction):
+    // nesting deeper than this is refused rather than running out of stack. JSON.parse has no such limit, but no project nests past a few
+    // dozen levels.
+    static constexpr int maximumDepth = 1000;
+    [[noreturn]] void tooDeep() const {
+        throw std::runtime_error("The JSON text nests deeper than " + std::to_string(maximumDepth) + " levels at position " + std::to_string(position_) + ".");
+    }
+
     [[noreturn]] void fail() const {
         throw std::runtime_error("The JSON text is not valid at position " + std::to_string(position_) + ".");
     }
@@ -187,7 +197,7 @@ private:
     }
 
     Value parseValue(int depth) {
-        if (depth > 100000) fail();
+        if (depth > maximumDepth) tooDeep();
         if (position_ >= text_.size()) fail();
         const auto character = text_[position_];
         if (character == '{') return parseObject(depth);
@@ -210,6 +220,8 @@ private:
             return value;
         }
         const auto base = members_.size();
+        constexpr std::size_t indexedFrom = 32;
+        std::unordered_map<std::string, std::size_t> index;
         while (true) {
             skipWhitespace();
             if (position_ >= text_.size() || text_[position_] != '"') fail();
@@ -222,10 +234,22 @@ private:
             // The member the caller will take out unread: checked to be JSON, as JSON.parse would, and kept as null in its place.
             if (depth == 0 && !skippedKey_.empty() && key == skippedKey_) skipValue(depth + 1);
             else item = parseValue(depth + 1);
-            // A key given twice keeps its first place and takes the last value, as JSON.parse does.
-            auto same = std::find_if(members_.begin() + static_cast<std::ptrdiff_t>(base), members_.end(), [&](const auto& member) { return member.first == key; });
-            if (same != members_.end()) same->second = std::move(item);
-            else members_.emplace_back(std::move(key), std::move(item));
+            // A key given twice keeps its first place and takes the last value, as JSON.parse does. Looked for one by one in a small object,
+            // by a hash of the keys once it holds many (an object of 100,000 keys would otherwise take 5e9 comparisons).
+            const auto count = members_.size() - base;
+            if (count == indexedFrom) for (std::size_t at = 0; at < count; ++at) index.emplace(members_[base + at].first, at);
+            std::optional<std::size_t> same;
+            if (count >= indexedFrom) {
+                if (const auto found = index.find(key); found != index.end()) same = found->second;
+            } else {
+                const auto found = std::find_if(members_.begin() + static_cast<std::ptrdiff_t>(base), members_.end(), [&](const auto& member) { return member.first == key; });
+                if (found != members_.end()) same = static_cast<std::size_t>(found - members_.begin()) - base;
+            }
+            if (same) members_[base + *same].second = std::move(item);
+            else {
+                if (count >= indexedFrom) index.emplace(key, count);
+                members_.emplace_back(std::move(key), std::move(item));
+            }
             skipWhitespace();
             if (position_ >= text_.size()) fail();
             if (text_[position_] == ',') { ++position_; continue; }
@@ -266,7 +290,7 @@ private:
 
     // A value read only to check it is JSON, as parseValue would read it, and nothing kept.
     void skipValue(int depth) {
-        if (depth > 100000) fail();
+        if (depth > maximumDepth) tooDeep();
         if (position_ >= text_.size()) fail();
         const auto character = text_[position_];
         if (character == '{' || character == '[') {
@@ -750,6 +774,30 @@ std::string trim(std::string_view text) {
         end = start;
     }
     return std::string(text.substr(begin, end - begin));
+}
+
+
+bool isDecimalLiteral(std::string_view text) {
+    std::size_t at = 0;
+    const auto digits = [&] {
+        const auto start = at;
+        while (at < text.size() && text[at] >= '0' && text[at] <= '9') ++at;
+        return at - start;
+    };
+    if (at < text.size() && (text[at] == '+' || text[at] == '-')) ++at;
+    const auto whole = digits();
+    if (at < text.size() && text[at] == '.') {
+        ++at;
+        if (digits() == 0 && whole == 0) return false;
+    } else if (whole == 0) {
+        return false;
+    }
+    if (at < text.size() && (text[at] == 'e' || text[at] == 'E')) {
+        ++at;
+        if (at < text.size() && (text[at] == '+' || text[at] == '-')) ++at;
+        if (digits() == 0) return false;
+    }
+    return at == text.size();
 }
 
 }

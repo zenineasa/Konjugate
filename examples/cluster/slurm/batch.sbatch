@@ -13,8 +13,9 @@ output="$1"
 shift
 read -r -a konjugate <<< "${KONJUGATE:-konjugate}"
 task="$SLURM_ARRAY_TASK_ID"
-# SLURM_ARRAY_TASK_COUNT, or on a Slurm too old to set it the array's last id, the count for an array 1-<tasks>.
-count="${SLURM_ARRAY_TASK_COUNT:-$SLURM_ARRAY_TASK_MAX}"
+# The slices' count submit.sh gives (KONJUGATE_SLICES): SLURM_ARRAY_TASK_COUNT is the count of tasks submitted, which a resubmission of
+# some tasks only (--array=2,5) makes smaller. Without it, SLURM_ARRAY_TASK_COUNT, or on a Slurm too old to set it the array's last id.
+count="${KONJUGATE_SLICES:-${SLURM_ARRAY_TASK_COUNT:-$SLURM_ARRAY_TASK_MAX}}"
 folders=()
 if [ -n "${KONJUGATE_TOOLCHAINS:-}" ]; then folders+=(--toolchains "$KONJUGATE_TOOLCHAINS"); fi
 # A cache of the task's own on the node's disk: FMUs unpacked and built there are not written by two tasks at once.

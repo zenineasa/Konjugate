@@ -11,6 +11,7 @@
 #include "messageArguments.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -38,6 +39,10 @@
 #include <sstream>
 #include <system_error>
 #include <thread>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #else
 #include "konjugate/processExit.hpp"
 #endif
@@ -196,18 +201,23 @@ std::string sha256Hex(std::string_view bytes) {
 // A SHA-256 fed in parts (headersSha256).
 class Sha256 {
 public:
-    Sha256() : context_(EVP_MD_CTX_new()) { EVP_DigestInit_ex(context_, EVP_sha256(), nullptr); }
+    Sha256() : context_(EVP_MD_CTX_new()) {
+        if (!context_ || EVP_DigestInit_ex(context_, EVP_sha256(), nullptr) != 1) {
+            EVP_MD_CTX_free(context_);
+            throw std::runtime_error("SHA-256 failed");
+        }
+    }
     ~Sha256() { EVP_MD_CTX_free(context_); }
     Sha256(const Sha256&) = delete;
     Sha256& operator=(const Sha256&) = delete;
     Sha256& update(std::string_view bytes) {
-        EVP_DigestUpdate(context_, bytes.data(), bytes.size());
+        if (EVP_DigestUpdate(context_, bytes.data(), bytes.size()) != 1) throw std::runtime_error("SHA-256 failed");
         return *this;
     }
     std::string hex() {
         std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
         unsigned int length = 0;
-        EVP_DigestFinal_ex(context_, digest.data(), &length);
+        if (EVP_DigestFinal_ex(context_, digest.data(), &length) != 1) throw std::runtime_error("SHA-256 failed");
         return hexOf(digest.data(), length);
     }
 
@@ -229,6 +239,22 @@ bool strictlyInside(const std::filesystem::path& path, const std::filesystem::pa
     return first != ".." && first != "." && !relative.is_absolute();
 }
 
+// A path inside a folder, written with `/` (an archive's entry name, a file a record lists): not empty, no leading slash, backslash, colon
+// or NUL, no `.` or `..` part (zip::readArchive's rule). Whatever the name came from, joined to the folder it stays in it.
+bool safeRelativePath(std::string_view path) {
+    if (path.empty() || path.front() == '/' || path.find_first_of(std::string_view("\\:\0", 3)) != std::string_view::npos) return false;
+    std::size_t start = 0;
+    for (;;) {
+        const auto end = path.find('/', start);
+        const auto part = path.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+        if (part.empty() || part == "." || part == "..") return false;
+        if (end == std::string_view::npos) return true;
+        start = end + 1;
+    }
+}
+// One name in a folder (a library file a build record names, a guid as a folder): a safe path of one part.
+bool safeFileName(std::string_view name) { return safeRelativePath(name) && name.find('/') == std::string_view::npos; }
+
 void writeWhole(const std::filesystem::path& path, std::string_view bytes) {
     std::ofstream stream(path, std::ios::binary | std::ios::trunc);
     if (!stream) throw std::runtime_error("could not create " + utf8OfPath(path));
@@ -245,6 +271,28 @@ std::string randomSuffix() {
     return text.str();
 }
 
+// A report, written beside its place and then put there, so a reader never sees half of one (docs/engineCli.md).
+void writeReport(const std::filesystem::path& path, std::string_view bytes) {
+    const auto temporary = std::filesystem::path(path.native() + pathOfUtf8(".tmp-" + randomSuffix()).native());
+    try {
+        writeWhole(temporary, bytes);
+    } catch (...) {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        throw;
+    }
+    std::error_code error;
+    std::filesystem::rename(temporary, path, error);
+    if (error) {
+        std::filesystem::remove(path, error);
+        std::filesystem::rename(temporary, path, error);
+        if (error) {
+            std::filesystem::remove(temporary, error);
+            throw std::runtime_error("could not put " + utf8OfPath(path) + " in place");
+        }
+    }
+}
+
 // ---- JavaScript's readings of text --------------------------------------------------------------------------------------------------
 
 bool xmlSpace(char character) { return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\f' || character == '\v'; }
@@ -254,8 +302,7 @@ std::string trimmed(std::string_view text) { return jsonText::trim(text); }
 // /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/ over the trimmed text, then Number().
 std::optional<double> decimalNumber(const std::string& text) {
     const auto value = trimmed(text);
-    static const std::regex pattern(R"(^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$)");
-    if (!std::regex_match(value, pattern)) return std::nullopt;
+    if (!jsonText::isDecimalLiteral(value)) return std::nullopt;
     return std::strtod(value.c_str(), nullptr);
 }
 
@@ -808,7 +855,7 @@ Description parseFmi2(const xml::Element& root) {
         const auto* referenceText = raw->attribute("valueReference");
         if (!referenceText) throw DescriptionError("fmiModelDescription.noValueReference", "Variable '" + *name + "' is missing its valueReference.", {{"name", *name}});
         const auto reference = parseInteger(referenceText);
-        if (!reference || !isWholeNumber(*reference) || *reference < 0) {
+        if (!reference || !isWholeNumber(*reference) || *reference < 0 || *reference > 4294967295.0) {
             throw DescriptionError("fmiModelDescription.invalidValueReference", "Variable '" + *name + "' has an invalid valueReference.", {{"name", *name}});
         }
         std::string type;
@@ -898,7 +945,7 @@ Description parseFmi3(const xml::Element& root) {
             const auto* referenceText = raw->attribute("valueReference");
             if (!referenceText) throw DescriptionError("fmiModelDescription.noValueReference", "Variable '" + *name + "' is missing its valueReference.", {{"name", *name}});
             const auto reference = parseInteger(referenceText);
-            if (!reference || !isWholeNumber(*reference) || *reference < 0) {
+            if (!reference || !isWholeNumber(*reference) || *reference < 0 || *reference > 4294967295.0) {
                 throw DescriptionError("fmiModelDescription.invalidValueReference", "Variable '" + *name + "' has an invalid valueReference.", {{"name", *name}});
             }
             Variable variable;
@@ -1073,6 +1120,8 @@ struct FmuFiles {
             for (const auto& entry : *entries) if (entry.name == relativePath) return entry.bytes;
             return std::nullopt;
         }
+        // A name made from what the FMU says (its modelIdentifier) is read only when it stays inside the FMU's folder.
+        if (!safeRelativePath(relativePath)) return std::nullopt;
         return readBytes(root / pathOfUtf8(relativePath));
     }
 };
@@ -1534,8 +1583,8 @@ std::optional<KeptBuild> cachedBuild(const std::filesystem::path& builds, const 
     const auto record = readJsonFile(folder / "build.json");
     if (!record || !record->isObject()) return std::nullopt;
     const auto* library = record->member("library");
-    if (!jsonText::truthy(library)) return std::nullopt;
-    const auto libraryName = jsonText::stringOf(library);
+    if (!isSha256Text(key) || !library || !library->isString() || !safeFileName(library->text)) return std::nullopt;
+    const auto libraryName = library->text;
     auto bytes = readBytes(folder / pathOfUtf8(libraryName));
     if (!bytes || sha256Hex(*bytes) != jsonText::stringOf(record->member("librarySha256"))) return std::nullopt;
     return KeptBuild{*record, folder / pathOfUtf8(libraryName), std::move(*bytes)};
@@ -1576,15 +1625,15 @@ KeptBuild withPlace(KeptBuild build, bool inLibrary) {
     return build;
 }
 
+std::filesystem::path cacheRoot(const FmuContext& context);
+
 // A build of the archive kept on this computer: the app's, in the library, then the engine's own, in the cache.
 std::optional<KeptBuild> keptBuildFor(const FmuContext& context, const std::optional<std::string>& archiveSha256, bool preferredOnly,
                                       const std::optional<std::optional<std::string>>& modelIdentifier) {
     if (!context.library.empty()) {
         if (auto build = currentBuildFor(context.library / "fmuBuilds", archiveSha256, preferredOnly, modelIdentifier)) return withPlace(std::move(*build), true);
     }
-    if (!context.cache.empty()) {
-        if (auto build = currentBuildFor(context.cache / "fmuBuilds", archiveSha256, preferredOnly, modelIdentifier)) return withPlace(std::move(*build), false);
-    }
+    if (auto build = currentBuildFor(cacheRoot(context) / "fmuBuilds", archiveSha256, preferredOnly, modelIdentifier)) return withPlace(std::move(*build), false);
     return std::nullopt;
 }
 
@@ -2591,10 +2640,13 @@ void rememberConfirmedArchive(const std::filesystem::path& builds, const std::st
     const auto path = builds / "confirmed.json";
     const auto lock = builds / "confirmed.json.lock";
     for (;;) {
+        errno = 0;
         if (const auto handle = std::fopen(utf8OfPath(lock).c_str(), "wx")) {
             std::fclose(handle);
             break;
         }
+        // Only a lock someone holds is waited for: a folder the lock cannot be made in (read-only, missing) is a failure, not a wait.
+        if (errno != EEXIST && !std::filesystem::exists(lock)) throw std::runtime_error("could not make " + utf8OfPath(lock) + ": " + std::generic_category().message(errno));
         std::error_code error;
         const auto written = std::filesystem::last_write_time(lock, error);
         if (!error && std::filesystem::file_time_type::clock::now() - written > std::chrono::minutes(1)) {
@@ -2666,10 +2718,23 @@ std::string isoNow() {
     return buffer;
 }
 
+// The cache named, or, with none (no home folder to find the app's), a folder of this user's own in the temporary folder: on a computer
+// others use too, a shared name there could be made first by another user, with FMUs or builds of theirs in it.
 std::filesystem::path cacheRoot(const FmuContext& context) {
     if (!context.cache.empty()) return context.cache;
     std::error_code error;
-    return std::filesystem::temp_directory_path(error) / "konjugate-engine-cache";
+    const auto temporary = std::filesystem::temp_directory_path(error);
+#if defined(_WIN32)
+    return temporary / "konjugate-engine-cache";
+#else
+    const auto folder = temporary / ("konjugate-engine-cache-" + std::to_string(::getuid()));
+    ::mkdir(folder.c_str(), 0700);
+    struct stat status {};
+    if (::lstat(folder.c_str(), &status) != 0 || !S_ISDIR(status.st_mode) || status.st_uid != ::getuid() || (status.st_mode & 077) != 0) {
+        throw std::runtime_error(utf8OfPath(folder) + " is not a folder of this user's own; name a cache folder with --cache.");
+    }
+    return folder;
+#endif
 }
 
 // A refusal saying a sentence the app has (`sentence`, message()): its key as the messageKey, its values as the refusal's, a sentence or
@@ -2783,10 +2848,13 @@ BuildOutcome buildFromSources(const FmuContext& context, const std::filesystem::
         }
     } cleanup{folder, {}};
     std::filesystem::create_directories(folder, error);
-    std::filesystem::copy(root / "sources", folder / "sources", std::filesystem::copy_options::recursive, error);
+    // Links among the sources are left out: one could copy a file from anywhere on this computer into the build.
+    std::filesystem::copy(root / "sources", folder / "sources", std::filesystem::copy_options::recursive | std::filesystem::copy_options::skip_symlinks, error);
     if (error) refuseFmu("fmuBuildFailed", "fmuBuild.cannotBuild", "Konjugate cannot build " + name + ": its sources could not be copied (" + error.message() + ").", {{"name", name}});
     const auto modelIdentifier = build->modelIdentifier.value_or(description.modelIdentifier);
     const auto libraryName = modelIdentifier + thisMachine().extension;
+    // The library is written under that name in the build's folder: a modelIdentifier with a path in it would write it elsewhere.
+    if (!safeFileName(libraryName)) cannotBuild(message("fmuBuild.unsafeFile", {{"file", Value::ofString(libraryName)}}));
 
     // The plan (src/fmuSourceBuild.mjs fmuSourceBuildPlan, as it was).
     const int major = description.fmi3() ? 3 : 2;
@@ -2915,11 +2983,17 @@ BuildOutcome buildFromSources(const FmuContext& context, const std::filesystem::
     const auto lock = builds / (key + ".lock");
     for (;;) {
         std::error_code lockError;
+        errno = 0;
         const auto handle = std::fopen(utf8OfPath(lock).c_str(), "wx");
         if (handle) {
             std::fclose(handle);
             cleanup.lock = lock;
             break;
+        }
+        // A lock that cannot be made at all (a read-only or missing folder) would be waited for forever.
+        if (errno != EEXIST && !std::filesystem::exists(lock, lockError)) {
+            const auto reason = std::generic_category().message(errno);
+            throw BuildFailure("Konjugate could not build " + name + ": " + utf8OfPath(builds) + " cannot be written in (" + reason + ").", reason);
         }
         const auto written = std::filesystem::last_write_time(lock, lockError);
         if (!lockError && std::filesystem::file_time_type::clock::now() - written > std::chrono::minutes(10)) {
@@ -2951,7 +3025,10 @@ BuildOutcome buildFromSources(const FmuContext& context, const std::filesystem::
         }
         throw BuildFailure(firstError(failure.what()), trimmed(failure.what()));
     }
-    const auto library = readBytes(plan.artifactPath).value_or("");
+    // A compiler that said it succeeded but left no library (or an empty one) has not built it: never kept as a build.
+    const auto built = readBytes(plan.artifactPath);
+    if (!built || built->empty()) throw BuildFailure("The compiler made no library (" + libraryName + ").", "The compiler finished without making " + libraryName + ".");
+    const auto& library = *built;
     auto record = Value::object();
     record.set("key", Value::ofString(key));
     record.set("archiveSha256", Value::ofString(*archiveSha256));
@@ -3016,6 +3093,7 @@ bool unpackedIntact(const std::filesystem::path& folder, const std::string& sha2
     const auto* files = meta->member("files");
     if (!files || !files->isObject()) return false;
     for (const auto& [name, size] : files->members) {
+        if (!safeRelativePath(name)) return false;
         std::error_code error;
         const auto actual = std::filesystem::file_size(folder / pathOfUtf8(name), error);
         if (error || !size.isNumber() || static_cast<double>(actual) != size.number) return false;
@@ -3038,6 +3116,7 @@ std::filesystem::path unpackKept(const ProjectAttachment& attachment, const FmuC
     try {
         auto files = Value::object();
         for (const auto& entry : entries) {
+            if (!safeRelativePath(entry.name)) throw std::runtime_error("unsafe entry path " + entry.name);
             const auto path = partial / pathOfUtf8(entry.name);
             std::filesystem::create_directories(path.parent_path(), error);
             writeWhole(path, entry.bytes);
@@ -3053,7 +3132,8 @@ std::filesystem::path unpackKept(const ProjectAttachment& attachment, const FmuC
         refuseFmu("fmuArchiveInvalid", "fmuPackage.archiveInvalid", "The project's FMU " + attachment.name + " could not be unpacked into the cache: " + failure.what(),
             {{"name", attachment.name}, {"reason", failure.what()}});
     }
-    std::filesystem::remove_all(folder, error);
+    // A copy another engine put in place meanwhile is kept (it may be running from it); only a damaged one is replaced.
+    if (std::filesystem::exists(folder, error) && !unpackedIntact(folder, attachment.sha256)) std::filesystem::remove_all(folder, error);
     std::filesystem::rename(partial, folder, error);
     if (error) {
         // Another engine unpacked it meanwhile.
@@ -3099,7 +3179,8 @@ std::optional<Located> locate(const Value& implementation, const FmuContext& con
     }
     const auto fmusRoot = normalAbsolute(context.library / "fmus");
     const auto root = normalAbsolute(fmusRoot / pathOfUtf8(guid->text) / pathOfUtf8(version->text));
-    if (!strictlyInside(root, fmusRoot)) {
+    // The guid is one folder's name: `a/../b` would land inside but on another FMU's folder.
+    if (!safeFileName(guid->text) || !safeFileName(version->text) || !strictlyInside(root, fmusRoot)) {
         if (!refusing) return std::nullopt;
         refuseFmu("fmuReferenceInvalid", "fmiResolver.unsafePath", "The FMU reference path is unsafe.");
     }
@@ -3501,7 +3582,7 @@ void describeFmuCommand(int argc, char** argv) {
     context.toolchains = folders.toolchains;
     const auto write = [&](const std::string& text) {
         if (reportPath.empty()) { std::cout << text << '\n' << std::flush; return; }
-        writeWhole(pathOfUtf8(reportPath), text);
+        writeReport(pathOfUtf8(reportPath), text);
     };
     try {
         const auto path = pathOfUtf8(argv[2]);
@@ -3557,7 +3638,7 @@ void describeFmuCommand(int argc, char** argv) {
             report.set("code", Value::ofString(code.empty() ? error.code() : code));
             report.set("message", Value::ofString(error.what()));
             report.set("values", std::move(values));
-            try { writeWhole(pathOfUtf8(reportPath), jsonText::stringify(report)); } catch (const std::exception&) {}
+            try { writeReport(pathOfUtf8(reportPath), jsonText::stringify(report)); } catch (const std::exception&) {}
         }
         exitImmediately(3);
     } catch (const std::exception& error) {
@@ -3629,7 +3710,7 @@ void buildFmuCommand(int argc, char** argv) {
     const auto write = [&](const Value& report) {
         const auto text = jsonText::stringify(report);
         if (reportPath.empty()) { std::cout << text << '\n' << std::flush; return; }
-        writeWhole(pathOfUtf8(reportPath), text);
+        writeReport(pathOfUtf8(reportPath), text);
     };
     std::string name;
     try {

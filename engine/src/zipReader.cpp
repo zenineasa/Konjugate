@@ -16,15 +16,16 @@ namespace {
 }
 
 std::uint32_t little16(std::string_view bytes, std::size_t at) {
-    if (at + 2 > bytes.size()) notZip("the archive is truncated");
+    if (at > bytes.size() || bytes.size() - at < 2) notZip("the archive is truncated");
     return static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[at])) | (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[at + 1])) << 8);
 }
 std::uint32_t little32(std::string_view bytes, std::size_t at) { return little16(bytes, at) | (little16(bytes, at + 2) << 16); }
 std::uint64_t little64(std::string_view bytes, std::size_t at) { return static_cast<std::uint64_t>(little32(bytes, at)) | (static_cast<std::uint64_t>(little32(bytes, at + 4)) << 32); }
 
-// src/fmuPackage.mjs safeArchivePath.
+// src/fmuPackage.mjs safeArchivePath. A colon is refused too: on Windows `C:/x` or `C:x` would leave the folder it is unpacked into, and
+// `name:stream` would write an alternate data stream.
 void checkPath(const std::string& name) {
-    bool unsafe = name.empty() || name.find('\\') != std::string::npos || name.front() == '/' || name.find('\0') != std::string::npos;
+    bool unsafe = name.empty() || name.find_first_of(std::string_view("\\:\0", 3)) != std::string::npos || name.front() == '/';
     if (!unsafe) {
         std::size_t start = 0;
         for (;;) {
@@ -50,26 +51,39 @@ std::string nameText(std::string_view raw, bool utf8) {
     return out;
 }
 
-std::string inflated(std::string_view compressed, std::size_t expected) {
-    z_stream stream{};
+[[noreturn]] void tooLargeUnpacked() {
+    throw ZipError("ARCHIVE_LIMIT", "expandedSize", "", "The FMU archive is larger than 256 MB unpacked.");
+}
+
+// `room`: what is left of the 256 MB for all files; an entry whose sizes say less than it holds grows only into that, so entries that
+// claim nothing cannot each inflate to 64 MB before the total is looked at.
+std::string inflated(std::string_view compressed, std::size_t expected, std::size_t room) {
+    const auto limit = std::min(maximumFileBytes, room);
+    struct Stream {
+        z_stream value{};
+        bool started = false;
+        ~Stream() { if (started) inflateEnd(&value); }
+    } guarded;
+    auto& stream = guarded.value;
     if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) notZip("the decoder could not start");
+    guarded.started = true;
     std::string out;
-    out.resize(expected);
+    out.resize(std::min(expected, limit));
     stream.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(compressed.data()));
     stream.avail_in = static_cast<uInt>(compressed.size());
     stream.next_out = reinterpret_cast<Bytef*>(out.data());
     stream.avail_out = static_cast<uInt>(out.size());
     int status = inflate(&stream, Z_FINISH);
     // A size that says less than the entry holds: grown as it goes, up to the limit for one file.
-    while (status == Z_BUF_ERROR && stream.avail_out == 0 && out.size() < maximumFileBytes) {
+    while (status == Z_BUF_ERROR && stream.avail_out == 0 && out.size() < limit) {
         const auto written = out.size();
-        out.resize(std::min(maximumFileBytes, written * 2 + 4096));
+        out.resize(std::min(limit, written * 2 + 4096));
         stream.next_out = reinterpret_cast<Bytef*>(out.data() + written);
         stream.avail_out = static_cast<uInt>(out.size() - written);
         status = inflate(&stream, Z_FINISH);
     }
     const auto total = stream.total_out;
-    inflateEnd(&stream);
+    if (status == Z_BUF_ERROR && stream.avail_out == 0 && limit < maximumFileBytes) tooLargeUnpacked();
     if (status != Z_STREAM_END) notZip("an entry's compressed data is damaged");
     out.resize(total);
     return out;
@@ -93,7 +107,7 @@ std::vector<Entry> readArchive(std::string_view archive) {
     // Zip64: the locator just before names the zip64 end record, which holds the real count and offset.
     if ((count == 0xFFFF || directoryOffset == 0xFFFFFFFF) && end >= 20 && little32(archive, end - 20) == 0x07064b50) {
         const auto record = little64(archive, end - 12);
-        if (record + 56 > archive.size() || little32(archive, static_cast<std::size_t>(record)) != 0x06064b50) notZip("invalid zip64 data");
+        if (record > archive.size() || archive.size() - record < 56 || little32(archive, static_cast<std::size_t>(record)) != 0x06064b50) notZip("invalid zip64 data");
         count = little64(archive, static_cast<std::size_t>(record) + 32);
         directoryOffset = little64(archive, static_cast<std::size_t>(record) + 48);
     }
@@ -101,6 +115,7 @@ std::vector<Entry> readArchive(std::string_view archive) {
     std::map<std::string, std::size_t> positions;
     std::size_t declaredFiles = 0;
     std::uint64_t declaredBytes = 0;
+    std::size_t unpackedBytes = 0;
     std::size_t at = static_cast<std::size_t>(directoryOffset);
     for (std::uint64_t index = 0; index < count; ++index) {
         if (little32(archive, at) != 0x02014b50) notZip("invalid zip data");
@@ -120,9 +135,16 @@ std::vector<Entry> readArchive(std::string_view archive) {
             const auto length = little16(archive, extra + 2);
             if (id == 0x0001) {
                 std::size_t field = extra + 4;
-                if (size == 0xFFFFFFFF) { size = little64(archive, field); field += 8; }
-                if (compressedSize == 0xFFFFFFFF) { compressedSize = little64(archive, field); field += 8; }
-                if (localOffset == 0xFFFFFFFF) localOffset = little64(archive, field);
+                const std::size_t fieldEnd = std::min<std::size_t>(field + length, at + 46 + nameLength + extraLength);
+                const auto next = [&]() {
+                    if (field + 8 > fieldEnd) notZip("invalid zip64 data");
+                    const auto value = little64(archive, field);
+                    field += 8;
+                    return value;
+                };
+                if (size == 0xFFFFFFFF) size = next();
+                if (compressedSize == 0xFFFFFFFF) compressedSize = next();
+                if (localOffset == 0xFFFFFFFF) localOffset = next();
             }
             extra += 4 + length;
         }
@@ -138,15 +160,22 @@ std::vector<Entry> readArchive(std::string_view archive) {
         const auto localName = little16(archive, static_cast<std::size_t>(localOffset) + 26);
         const auto localExtra = little16(archive, static_cast<std::size_t>(localOffset) + 28);
         const auto dataStart = static_cast<std::size_t>(localOffset) + 30 + localName + localExtra;
-        if (dataStart + compressedSize > archive.size()) notZip("the archive is truncated");
+        if (dataStart > archive.size() || compressedSize > archive.size() - dataStart) notZip("the archive is truncated");
         const auto data = archive.substr(dataStart, static_cast<std::size_t>(compressedSize));
+        // What is unpacked so far is counted as it comes (stored entries may overlap the same bytes and claim any size).
+        const std::size_t room = maximumExpandedBytes - unpackedBytes;
         std::string bytes;
-        if (method == 0) bytes = std::string(data);
-        else if (method == 8) bytes = inflated(data, static_cast<std::size_t>(size));
+        if (method == 0) {
+            if (data.size() > room) tooLargeUnpacked();
+            bytes = std::string(data);
+        } else if (method == 8) bytes = inflated(data, static_cast<std::size_t>(size), room);
         else notZip("unknown compression type " + std::to_string(method));
+        unpackedBytes += bytes.size();
         // The same name twice: the later one, in the first one's place (an object's key, as fflate gives the files).
-        if (const auto found = positions.find(name); found != positions.end()) entries[found->second].bytes = std::move(bytes);
-        else {
+        if (const auto found = positions.find(name); found != positions.end()) {
+            unpackedBytes -= entries[found->second].bytes.size();
+            entries[found->second].bytes = std::move(bytes);
+        } else {
             positions.emplace(name, entries.size());
             entries.push_back({name, std::move(bytes)});
         }
@@ -154,7 +183,7 @@ std::vector<Entry> readArchive(std::string_view archive) {
     if (entries.empty() || entries.size() > maximumFileCount) throw ZipError("ARCHIVE_LIMIT", "fileCount", "", "The FMU archive holds no files, or more than 5,000.");
     std::uint64_t expanded = 0;
     for (const auto& entry : entries) expanded += entry.bytes.size();
-    if (expanded > maximumExpandedBytes) throw ZipError("ARCHIVE_LIMIT", "expandedSize", "", "The FMU archive is larger than 256 MB unpacked.");
+    if (expanded > maximumExpandedBytes) tooLargeUnpacked();
     return entries;
 }
 

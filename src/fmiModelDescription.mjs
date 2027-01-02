@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Parses an FMU's modelDescription.xml into the small, version-agnostic shape general FMI import
 // needs -- unlike the export side's own modelDescriptionXml() (src/fmiExport.mjs), which only
@@ -305,7 +305,7 @@ function parseFmi2(root) {
         const valueReferenceText = rawVariable['@_valueReference'];
         if (valueReferenceText === undefined) throw new FmiModelDescriptionError('fmiModelDescription.noValueReference', { name });
         const valueReference = Number.parseInt(valueReferenceText, 10);
-        if (!Number.isInteger(valueReference) || valueReference < 0) {
+        if (!Number.isInteger(valueReference) || valueReference < 0 || valueReference > 0xFFFFFFFF) {
             throw new FmiModelDescriptionError('fmiModelDescription.invalidValueReference', { name });
         }
         const type = scalarVariableType(rawVariable);
@@ -389,7 +389,7 @@ function parseFmi3(root) {
             const valueReferenceText = rawVariable['@_valueReference'];
             if (valueReferenceText === undefined) throw new FmiModelDescriptionError('fmiModelDescription.noValueReference', { name });
             const valueReference = Number.parseInt(valueReferenceText, 10);
-            if (!Number.isInteger(valueReference) || valueReference < 0) {
+            if (!Number.isInteger(valueReference) || valueReference < 0 || valueReference > 0xFFFFFFFF) {
                 throw new FmiModelDescriptionError('fmiModelDescription.invalidValueReference', { name });
             }
             const startText = rawVariable['@_start'];

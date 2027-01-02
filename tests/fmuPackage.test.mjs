@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -173,3 +173,15 @@ test('an FMU whose files add up to more than the unpacked limit is refused befor
     assert.ok(archive.length < 2 * 1024 * 1024, 'The archive itself is small.');
     assert.throws(() => inspectFmuArchive(archive), (error) => error instanceof FmuPackageError && error.code === 'ARCHIVE_LIMIT' && /expanded FMU size/.test(error.message));
 });
+
+test('an FMU entry named with a colon (a Windows drive or stream) is refused', () => {
+    for (const name of ['resources/C:evil.txt', 'resources/file.txt:stream']) {
+        const archive = zipSync({ 'modelDescription.xml': fmuBytesXml(), [name]: new TextEncoder().encode('x') }, { level: 0 });
+        assert.throws(() => inspectFmuArchive(archive), (error) => error instanceof FmuPackageError && error.code === 'UNSAFE_PATH');
+    }
+});
+
+function fmuBytesXml() {
+    return new TextEncoder().encode(`<?xml version="1.0"?>
+<fmiModelDescription fmiVersion="2.0" modelName="TestModel" guid="guid-1"><CoSimulation modelIdentifier="testModel"/><ModelVariables/></fmiModelDescription>`);
+}

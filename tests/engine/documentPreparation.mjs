@@ -75,7 +75,8 @@ async function validationReport(path) {
     const report = join(directory, `report${++made}.bin`);
     const { code, stderr } = await engine(['validate', path, '--report', report, '--library', library]);
     const refusal = /^(PLUGIN_[A-Z_]+): /.exec(stderr);
-    if (code === 5 && refusal) return { refused: refusal[1] };
+    // A plugin refusal is the project's (invalid input, 3), as docs/engineCli.md says, on the lower-level command line too.
+    if (code === 3 && refusal) return { refused: refusal[1] };
     assert.ok(code === 0 || code === 2, `${path}: ${stderr}`);
     return readFile(report);
 }

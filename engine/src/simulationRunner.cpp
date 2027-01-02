@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 #include "simulationRunner.hpp"
 #include "engineProtocol.pb.h"
@@ -6037,8 +6037,11 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     // Programs evaluated at stages are given the method's step: Runge–Kutta 4's, or under Dormand–Prince the global step, its largest.
     StageRequest request{&wholeModel, &heldValues, 0, integration.method == IntegrationMethod::rungeKutta4 ? internalStep : synchronizationStep,
         false, synchronizationStep};
-    // What a program's message names as where it was called from.
-    auto& callContext = programCallContext();
+    // What a program's message names as where it was called from. Only a run with programs has readers for it, and it is one process-wide
+    // place: a run without them writes to its own, so batch rows run on threads (docs/engineCli.md, batch; only projects naming no
+    // implementation run there) never write to the shared one at once.
+    ProgramCallContext ownCallContext;
+    auto& callContext = providerRuntime ? programCallContext() : ownCallContext;
     callContext = {integration.method == IntegrationMethod::rungeKutta4 ? "Runge–Kutta 4" : integration.method == IntegrationMethod::bdf ? "Stiff, BDF"
         : integration.method == IntegrationMethod::rodas5p ? "Stiff, Rodas5P"
         : isStiff(integration) || integration.method == IntegrationMethod::rodas4 ? "Stiff, Rodas4"

@@ -364,7 +364,7 @@ const serialBytes = await folderBytes(serial);
     assert.equal(resumed.code, 0, resumed.stderr);
     assert.match(resumed.stdout, new RegExp(`${there} already there, ${100 - there} to run`));
     const resumedBytes = await folderBytes(stopped);
-    for (const name of Object.keys(resumedBytes).filter((file) => file.endsWith('.tmp'))) delete resumedBytes[name];
+    for (const name of Object.keys(resumedBytes).filter((file) => /\.tmp-[0-9a-f]+-[0-9]+$/.test(file))) delete resumedBytes[name];
     assertSameFolders(serialBytes, resumedBytes, 'a stopped batch run again');
     // A finished batch run again runs nothing and leaves its rows as they were.
     const before = (await stat(join(stopped, 'runs', 'row-050.csv'))).mtimeMs;

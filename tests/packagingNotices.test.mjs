@@ -1,9 +1,13 @@
 // Copyright © 2026-2027 Zenin Easa Panthakkalakath
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { zipSync } from 'fflate';
 import { createPackageOptions } from '../scripts/packageElectron.mjs';
 
 const rootDirectory = join(import.meta.dirname, '..');
@@ -42,6 +46,23 @@ test('the engine on its own and the pip package verify their notices', async () 
         assert.notEqual(start, -1, `${target} must exist`);
         const nextTarget = makefile.indexOf('\n\n', start + 1);
         assert.match(makefile.slice(start, nextTarget === -1 ? undefined : nextTarget), verified);
+    }
+});
+
+test('a wheel whose file names leave its folder is refused before anything is written', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'konjugateWheelSlip-'));
+    try {
+        const escaped = `konjugateWheelEscaped-${process.pid}.txt`;
+        for (const name of [`../../../../../../../../${join(tmpdir(), escaped).replace(/^\/+/, '')}`, 'konjugate\\..\\..\\x', 'C:x']) {
+            const wheel = join(folder, 'konjugate-1.0.0-py3-none-any.whl');
+            writeFileSync(wheel, zipSync({ [name]: new TextEncoder().encode('outside') }));
+            const verified = spawnSync(process.execPath, [join(rootDirectory, 'scripts', 'verifyPackagingNotices.mjs'), '--wheel', wheel], { encoding: 'utf8' });
+            assert.notEqual(verified.status, 0);
+            assert.match(verified.stderr, /not a path inside it/);
+        }
+        assert.equal(existsSync(join(tmpdir(), escaped)), false);
+    } finally {
+        rmSync(folder, { recursive: true, force: true });
     }
 });
 

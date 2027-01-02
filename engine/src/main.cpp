@@ -1,5 +1,6 @@
 /* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
+#include "boundedJsonCallbacks.hpp"
 #include "causalInference.hpp"
 #include "causalInferenceReport.hpp"
 #include "batchRuns.hpp"
@@ -152,9 +153,11 @@ void sendRunFailure(std::ostream* events, const std::exception& error) {
     }
 }
 
+// The option's value; given twice, the last (as the portable commands take it, commandLine.cpp).
 std::filesystem::path optionPath(int argc, char** argv, const std::string& option) {
-    for (int index = 3; index + 1 < argc; ++index) if (std::string(argv[index]) == option) return argv[index + 1];
-    return {};
+    std::filesystem::path found;
+    for (int index = 3; index + 1 < argc; ++index) if (std::string(argv[index]) == option) found = argv[index + 1];
+    return found;
 }
 
 // A switch with no value after it.
@@ -700,7 +703,7 @@ int main(int argc, char** argv) {
             // time through a stream buffer: the same parse, tree and error positions, in a fraction of the time for a large model. It is
             // the parser read_json itself calls (boost/property_tree/json_parser/detail/read.hpp), with Boost pinned by vcpkg's baseline.
             {
-                using Callbacks = boost::property_tree::json_parser::detail::standard_callbacks<boost::property_tree::ptree>;
+                using Callbacks = konjugate::BoundedJsonCallbacks<boost::property_tree::ptree>;
                 Callbacks callbacks;
                 boost::property_tree::json_parser::detail::encoding<char> encoding;
                 boost::property_tree::json_parser::detail::read_json_internal(
@@ -947,6 +950,7 @@ int main(int argc, char** argv) {
         if (coded && (!pluginCode.empty() || coded->code() == "pythonNotPrepared") && std::getenv("KONJUGATE_APP_EVENTS") && std::string(std::getenv("KONJUGATE_APP_EVENTS")) == "json") {
             std::cerr << "PREPARATION_REFUSED " << konjugate::pluginRefusalJson(*coded) << '\n';
         }
-        konjugate::exitImmediately(5);
+        // A plugin or an FMU refused is the input's (3), as the portable commands say it; only the engine's own failure is 5.
+        konjugate::exitImmediately(pluginCode.empty() ? 5 : 3);
     }
 }

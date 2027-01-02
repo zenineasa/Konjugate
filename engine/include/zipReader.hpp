@@ -4,7 +4,7 @@
 
 // A zip archive read as the app's fflate unzipSync read an FMU (src/fmuPackage.mjs inspectFmuArchive; docs/proposals/engineCommandLine.md,
 // stage 5): its entries by the central directory, stored or deflated, each path checked before anything is inflated (no backslash, no
-// leading slash, no NUL, no `.` or `..` segment), folders left out, and the same limits held as the entries come: an archive of at most
+// leading slash, no NUL, no colon, no `.` or `..` segment), folders left out, and the same limits held as the entries come: an archive of at most
 // 64 MB, at most 5,000 files, each at most 64 MB unpacked and 256 MB in all.
 
 #include <cstddef>

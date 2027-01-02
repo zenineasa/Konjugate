@@ -136,6 +136,13 @@ private:
     }
 
     Element element() {
+        // Elements are read by recursion: a file nesting thousands of them (no FMU's does) is refused rather than running out of stack.
+        struct Deeper {
+            int& depth;
+            explicit Deeper(int& given) : depth(given) { ++depth; }
+            ~Deeper() { --depth; }
+        } deeper(depth_);
+        if (depth_ > maximumDepth) fail("The XML nests elements deeper than " + std::to_string(maximumDepth) + " levels.");
         ++at_; // '<'
         Element element;
         element.name = name();
@@ -194,8 +201,10 @@ private:
         return element;
     }
 
+    static constexpr int maximumDepth = 256;
     std::string_view text_;
     std::size_t at_ = 0;
+    int depth_ = 0;
 };
 
 }

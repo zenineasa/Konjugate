@@ -1,5 +1,6 @@
 /* Copyright © 2027 Zenin Easa Panthakkalakath */
 
+#include "boundedJsonCallbacks.hpp"
 #include "commandLine.hpp"
 #include "portableCommands.hpp"
 #include "documentPreparation.hpp"
@@ -19,6 +20,7 @@
 #include <boost/property_tree/json_parser.hpp>
 #include <zlib.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -58,15 +60,34 @@ Value valuesOf(std::initializer_list<std::pair<const char*, std::string>> entrie
     throw Refusal(code, message, std::move(values), exitStatus);
 }
 
-void writeFileAtomically(const std::filesystem::path& path, const std::string& bytes) {
-    const auto temporary = std::filesystem::path(path.string() + ".tmp");
-    {
-        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-        if (!stream) throw std::runtime_error("the file could not be created");
-        stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        stream.close();
-        if (!stream) throw std::runtime_error("the file could not be written");
+// A name of its own beside `path` for writing it before putting it in place: two writers of one file never write into each other's, and
+// nothing made there beforehand under a name one could guess is written through.
+std::filesystem::path temporaryBeside(const std::filesystem::path& path) {
+    static std::atomic<std::uint64_t> counter{0};
+    std::random_device device;
+    std::ostringstream suffix;
+    suffix << ".tmp-" << std::hex << ((static_cast<std::uint64_t>(device()) << 32) ^ device()) << "-" << counter++;
+    return std::filesystem::path(path.native() + std::filesystem::path(suffix.str()).native());
+}
+
+namespace {
+
+// The bytes written to a file of their own beside `path`, which is returned; none is left when the writing fails.
+std::filesystem::path writtenBeside(const std::filesystem::path& path, const std::string& bytes) {
+    const auto temporary = temporaryBeside(path);
+    std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+    if (!stream) throw std::runtime_error("the file could not be created");
+    stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    stream.close();
+    if (!stream) {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        throw std::runtime_error("the file could not be written");
     }
+    return temporary;
+}
+
+void putInPlace(const std::filesystem::path& temporary, const std::filesystem::path& path) {
     std::error_code error;
     std::filesystem::rename(temporary, path, error);
     if (error) {
@@ -77,6 +98,12 @@ void writeFileAtomically(const std::filesystem::path& path, const std::string& b
             throw std::runtime_error("the file could not be put in place");
         }
     }
+}
+
+}  // namespace
+
+void writeFileAtomically(const std::filesystem::path& path, const std::string& bytes) {
+    putInPlace(writtenBeside(path, bytes), path);
 }
 
 // ---- Arguments ------------------------------------------------------------------------------------------------------------------------
@@ -177,7 +204,7 @@ OpenedProject openOrRefuse(const std::string& path) {
 
 ptree parsedTree(const std::string& json) {
     // Boost's own JSON parser run straight over the text, as main.cpp reads a model.
-    using Callbacks = boost::property_tree::json_parser::detail::standard_callbacks<ptree>;
+    using Callbacks = BoundedJsonCallbacks<ptree>;
     Callbacks callbacks;
     boost::property_tree::json_parser::detail::encoding<char> encoding;
     boost::property_tree::json_parser::detail::read_json_internal(json.cbegin(), json.cend(), encoding, callbacks, std::string{});
@@ -540,7 +567,12 @@ std::filesystem::path temporaryDirectory() {
         std::ostringstream name;
         name << "konjugateRun-" << std::hex << generator();
         const auto path = base / name.str();
-        if (std::filesystem::create_directory(path)) return path;
+        if (std::filesystem::create_directory(path)) {
+            // The run's results (an encrypted project's too) are this user's alone, in a temporary folder others may read.
+            std::error_code ignored;
+            std::filesystem::permissions(path, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, ignored);
+            return path;
+        }
     }
     throw std::runtime_error("A temporary folder for the run could not be made.");
 }
@@ -630,9 +662,10 @@ double targetTimeOf(const std::optional<std::string>& given, const ChosenConfigu
     exitImmediately(status);
 }
 
-// A CSV field as the app's former writer wrote one (tests/engine/fixtures/resultExportReference.mjs): quoted, its quotes doubled, when it holds a quote, a comma or a line end.
+// A CSV field as the app's former writer wrote one (tests/engine/fixtures/resultExportReference.mjs): quoted, its quotes doubled, when it holds a quote, a comma or a line end
+// (a carriage return too: a reader, batch-merge's among them, ends a record at one).
 std::string csvField(const std::string& text) {
-    if (text.find_first_of("\",\n") == std::string::npos) return text;
+    if (text.find_first_of("\",\r\n") == std::string::npos) return text;
     std::string out = "\"";
     for (const auto character : text) {
         if (character == '"') out += '"';
@@ -736,25 +769,45 @@ SimulatedRun simulateRun(const ptree& document, const ptree& configuration, cons
     const auto& resultBytes = simulated.resultBytes;
     const auto& columns = simulated.columns;
 
-    auto written = Value::array();
-    const auto output = [&](const std::string& path, const std::function<std::string()>& bytes) {
-        try {
-            writeFileAtomically(path, bytes());
-        } catch (const Refusal&) {
-            throw;
-        } catch (const std::exception& error) {
-            refuse("OUTPUT_UNWRITABLE", "Could not write \"" + path + "\": " + error.what() + ".", valuesOf({{"path", path}, {"reason", error.what()}}), exitFailed);
-        }
-        written.items.push_back(Value::ofString(path));
-        std::cout << "Wrote " << path << std::endl;
-    };
+    // Every output written beside its place first, and put in place only once all are written: a refused run (one output unwritable)
+    // leaves none of them, not the project without its CSV.
+    std::vector<std::pair<std::string, std::function<std::string()>>> outputs;
     if (kjtPath) {
-        output(*kjtPath, [&] {
+        outputs.emplace_back(*kjtPath, [&] {
             const auto now = static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
             return encodedProjectFile(stampedProjectContent(project.text, &document, now, konjugateVersion()), resultBytes, project.opened.attachments);
         });
     }
-    if (csvPath) output(*csvPath, [&] { return resultCsv(document, columns); });
+    if (csvPath) outputs.emplace_back(*csvPath, [&] { return resultCsv(document, columns); });
+    std::vector<std::filesystem::path> temporaries;
+    const auto unwritable = [&](const std::string& path, const char* reason) {
+        std::error_code ignored;
+        for (const auto& temporary : temporaries) std::filesystem::remove(temporary, ignored);
+        refuse("OUTPUT_UNWRITABLE", "Could not write \"" + path + "\": " + reason + ".", valuesOf({{"path", path}, {"reason", reason}}), exitFailed);
+    };
+    for (const auto& [path, bytes] : outputs) {
+        try {
+            temporaries.push_back(writtenBeside(path, bytes()));
+        } catch (const Refusal&) {
+            std::error_code ignored;
+            for (const auto& temporary : temporaries) std::filesystem::remove(temporary, ignored);
+            throw;
+        } catch (const std::exception& error) {
+            unwritable(path, error.what());
+        }
+    }
+    auto written = Value::array();
+    for (std::size_t index = 0; index < outputs.size(); ++index) {
+        const auto& path = outputs[index].first;
+        try {
+            putInPlace(temporaries[index], path);
+        } catch (const std::exception& error) {
+            temporaries.erase(temporaries.begin(), temporaries.begin() + static_cast<std::ptrdiff_t>(index) + 1);
+            unwritable(path, error.what());
+        }
+        written.items.push_back(Value::ofString(path));
+        std::cout << "Wrote " << path << std::endl;
+    }
     if (!kjtPath && !csvPath) std::cout << "Simulation completed. Pass --output-kjt and/or --output-csv to save the result." << std::endl;
     auto answer = Value::object();
     answer.set("ok", Value::ofBoolean(true));
@@ -816,10 +869,12 @@ bool isPortableCommand(int argc, char** argv) {
         return true;
     }
     if (command == "validate") {
+        // The last --report, as parseArguments (and the low-level validate, main.cpp optionPath) take it.
+        bool portable = true;
         for (int index = 2; index < argc; ++index) {
-            if (std::string(argv[index]) == "--report") return index + 1 < argc && endsWithJson(argv[index + 1]);
+            if (std::string(argv[index]) == "--report") portable = index + 1 < argc && endsWithJson(argv[index + 1]);
         }
-        return true;
+        return portable;
     }
     return false;
 }
@@ -905,7 +960,7 @@ void resultCsvCommand(int argc, char** argv) {
         }
         // Written beside the output a part at a time, then put in its place.
         const auto output = std::filesystem::u8path(*outputPath);
-        const auto temporary = std::filesystem::path(output.string() + ".tmp");
+        const auto temporary = temporaryBeside(output);
         std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
         if (!stream) refuse("OUTPUT_UNWRITABLE", "Could not write \"" + *outputPath + "\": the file could not be created.", valuesOf({{"path", *outputPath}}), exitFailed);
         std::string csv;
@@ -975,13 +1030,13 @@ void forEachResultBatch(const std::string& bytes, const std::function<void(const
     }
     const auto headerLength = bigEndian(bytes, 4);
     protocol::ResultFile header;
-    if (8 + static_cast<std::size_t>(headerLength) > bytes.size() || !header.ParseFromArray(bytes.data() + 8, static_cast<int>(headerLength))) {
+    if (headerLength > bytes.size() - 8 || headerLength > static_cast<std::uint64_t>(std::numeric_limits<int>::max()) || !header.ParseFromArray(bytes.data() + 8, static_cast<int>(headerLength))) {
         throw std::runtime_error("Its header cannot be read.");
     }
     const auto indexLengthOffset = bytes.size() - 8;
     const auto indexLength = bigEndian(bytes, indexLengthOffset);
     protocol::ResultIndex index;
-    if (indexLength > indexLengthOffset || !index.ParseFromArray(bytes.data() + indexLengthOffset - indexLength, static_cast<int>(indexLength))) {
+    if (indexLength > indexLengthOffset || indexLength > static_cast<std::uint64_t>(std::numeric_limits<int>::max()) || !index.ParseFromArray(bytes.data() + indexLengthOffset - indexLength, static_cast<int>(indexLength))) {
         throw std::runtime_error("Its index cannot be read.");
     }
     std::vector<double> stateIds;
@@ -990,11 +1045,14 @@ void forEachResultBatch(const std::string& bytes, const std::function<void(const
     const auto width = stateIds.size();
     protocol::SampleBatch batch;
     for (const auto& entry : index.batches()) {
-        const auto offset = entry.offset() + 4;
-        if (offset + entry.length() > bytes.size() || !batch.ParseFromArray(bytes.data() + offset, static_cast<int>(entry.length()))) {
+        // Bounds by subtraction, so offsets and lengths near 2^64 cannot wrap past them.
+        const std::uint64_t offset = entry.offset();
+        const std::uint64_t length = entry.length();
+        if (offset > bytes.size() || bytes.size() - offset < 4 || length > bytes.size() - offset - 4 || length > static_cast<std::uint64_t>(std::numeric_limits<int>::max())
+            || !batch.ParseFromArray(bytes.data() + offset + 4, static_cast<int>(length))) {
             throw std::runtime_error("Its samples cannot be read.");
         }
-        if (batch.state_count() != width || static_cast<std::size_t>(batch.values_size()) != static_cast<std::size_t>(batch.times_size()) * width) {
+        if (batch.state_count() != width || static_cast<std::uint64_t>(batch.values_size()) != static_cast<std::uint64_t>(batch.times_size()) * static_cast<std::uint64_t>(width)) {
             throw std::runtime_error("A batch of its samples is inconsistent with its index.");
         }
         visit(batch);

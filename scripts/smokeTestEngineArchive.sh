@@ -75,7 +75,7 @@ echo "Unpacked $(basename "$engineFolder") into a fresh folder."
 if [ "$(uname -s)" = Linux ]; then
     echo "glibc here: $(getconf GNU_LIBC_VERSION 2>/dev/null || ldd --version 2>&1 | head -n 1)"
     if command -v objdump >/dev/null 2>&1; then
-        newest="$(objdump -T "$konjugate" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -u -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
+        newest="$(objdump -T "$konjugate" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -u -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
         echo "The newest glibc symbol version konjugate needs: $newest"
         [ "$(printf '%s\n2.28\n' "$newest" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" = 2.28 ] || fail "konjugate needs glibc $newest, newer than 2.28."
     fi
@@ -131,7 +131,7 @@ konjugate batch "$example" "${folders[@]}" "${batchArguments[@]}" --slice 1/2 --
 konjugate batch "$example" "${folders[@]}" "${batchArguments[@]}" --slice 2/2 --output-dir "$work/out/slice2" > /dev/null || fail "batch --slice 2/2."
 konjugate batch-merge "$work/out/slice1" "$work/out/slice2" --output-dir "$work/out/merged" > /dev/null || fail "batch-merge."
 for file in summary.csv batch.json parameters.csv runs/row-1.csv runs/row-4.csv; do
-    [ "$(cat "$work/out/batch/$file")" = "$(cat "$work/out/merged/$file")" ] || fail "batch-merge: $file differs from the batch run in one go."
+    cmp -s "$work/out/batch/$file" "$work/out/merged/$file" || fail "batch-merge: $file differs from the batch run in one go."
 done
 echo "batch: 4 rows on two jobs, and two slices merged into the same summary.csv and batch.json."
 

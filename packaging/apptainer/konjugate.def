@@ -37,15 +37,19 @@ From: almalinux:8
         none) names="" ;;
         *) echo "TOOLCHAINS is all, zig, python or none, not {{ TOOLCHAINS }}." >&2; exit 1 ;;
     esac
-    installed=/tmp/konjugateToolchains
-    for name in $names; do
-        /opt/konjugate/engine/konjugate toolchains install "--$name" --toolchains "$installed"
-        # Installed as <name>-<version>-<platform>-<digest>; used in place as <name> beside the engine's folder.
-        mv "$(ls -d "$installed/$name"-*-linux-* | grep -v '\.partial-' | head -n 1)" "/opt/konjugate/toolchains/$name"
-    done
-    rm -rf "$installed"
+    if [ -n "$names" ]; then
+        installed="$(mktemp -d)"
+        # One install for both, so the release's manifest is fetched and checked once.
+        /opt/konjugate/engine/konjugate toolchains install $(for name in $names; do printf ' --%s' "$name"; done) --toolchains "$installed"
+        for name in $names; do
+            # Installed as <name>-<version>-<platform>-<digest>; used in place as <name> beside the engine's folder.
+            mv "$(ls -d "$installed/$name"-*-linux-* | grep -v '\.partial-' | head -n 1)" "/opt/konjugate/toolchains/$name"
+        done
+        rm -rf "$installed"
+    fi
     rmdir /opt/konjugate/toolchains 2> /dev/null || true
-    chmod -R a+rX /opt/konjugate
+    # Readable by every user of the image, writable by none but root.
+    chmod -R go-w,a+rX /opt/konjugate
 
 %environment
     export PATH="/opt/konjugate/engine:$PATH"

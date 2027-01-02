@@ -19,6 +19,7 @@ export const engineTestScripts = [
     ['tests/engine/resultCsvParity.mjs', withEngine],
     ['tests/engine/fmuBuildCommand.mjs', withEngine],
     ['tests/engine/batchRuns.mjs', withEngine],
+    ['tests/engine/untrustedInputs.mjs', withEngine],
     ['tests/engine/documentPreparation.mjs', withEngine],
     ['tests/engine/toolchainCommands.mjs', withEngine],
     ['tests/engine/projectCatParity.mjs', withEngine],

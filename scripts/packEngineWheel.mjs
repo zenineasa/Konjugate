@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { zipSync } from 'fflate';
 import { platformKey } from '../src/toolchainPins.mjs';
-import { engineArchiveFolder, modificationTime } from './packEngineArchive.mjs';
+import { engineArchiveFolder, modificationTime, zipTime } from './packEngineArchive.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -101,7 +101,7 @@ export async function packEngineWheel({ version, platform = platformKey(), stage
     files.push({ name: `${distInfo}/RECORD`, bytes: Buffer.from(record) });
 
     // Unix modes in the entries' external attributes, so pip installs the engine executable.
-    const mtime = new Date(modificationTime() * 1000);
+    const mtime = zipTime(modificationTime());
     const entries = {};
     for (const file of files) {
         entries[file.name] = [new Uint8Array(file.bytes), { level: 9, mtime, os: 3, attrs: ((file.executable ? 0o100755 : 0o100644) << 16) >>> 0 }];

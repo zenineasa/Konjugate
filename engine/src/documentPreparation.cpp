@@ -86,8 +86,7 @@ double numberOfText(const std::string& given) {
         }
         return number;
     }
-    static const std::regex decimal(R"(^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$)");
-    if (!std::regex_match(text, decimal)) return std::numeric_limits<double>::quiet_NaN();
+    if (!jsonText::isDecimalLiteral(text)) return std::numeric_limits<double>::quiet_NaN();
     return std::strtod(text.c_str(), nullptr);
 }
 
@@ -257,9 +256,17 @@ struct Member {
 };
 
 // arrayMembers: every member in the pattern's order, a hole (a node that is null) skipped with its index counted.
+// The most members an array is listed with here: a list of n nodes makes n(n−1) ordered pairs, so a few kilobytes of ids could ask for
+// billions (and the memory they take) before anything else looks at it.
+constexpr double maximumArrayMembers = 20000000;
+
 std::vector<Member> arrayMembers(const Value& record) {
     std::vector<Member> found;
     const auto* members = get(&record, "members");
+    if (const double count = memberCount(members); count > maximumArrayMembers) {
+        throw std::runtime_error("The relationship array " + templateText(get(&record, "id")) + " has " + jsonText::numberText(count) + " members, more than " +
+            jsonText::numberText(maximumArrayMembers) + ".");
+    }
     if (isText(get(members, "pattern"), "pairs")) {
         const auto& pairs = itemsOf(get(members, "pairs"));
         for (std::size_t index = 0; index < pairs.size(); ++index) {
@@ -1138,16 +1145,20 @@ bool dropDefinitionKeys(Value& value) {
     return changed;
 }
 
-const Value* subsystemWithId(const std::vector<Value>& subsystems, const Value* id) {
-    // A Map of the records by id: the last of two with one id.
-    const Value* found = nullptr;
-    const auto key = keyOf(id);
-    for (const auto& subsystem : subsystems) if (keyOf(get(&subsystem, "id")) == key) found = &subsystem;
-    return found;
+// A Map of the records by id: the last of two with one id. Made once, not searched for every node and every level it is in.
+using SubsystemsById = std::unordered_map<std::string, const Value*>;
+SubsystemsById subsystemsById(const std::vector<Value>& subsystems) {
+    SubsystemsById byId;
+    for (const auto& subsystem : subsystems) byId[keyOf(get(&subsystem, "id"))] = &subsystem;
+    return byId;
+}
+const Value* subsystemWithId(const SubsystemsById& subsystems, const Value* id) {
+    const auto found = subsystems.find(keyOf(id));
+    return found == subsystems.end() ? nullptr : found->second;
 }
 
 // subsystemsAround: the subsystems a node is in, innermost first.
-std::vector<const Value*> subsystemsAround(const Value& node, const std::vector<Value>& subsystems) {
+std::vector<const Value*> subsystemsAround(const Value& node, const SubsystemsById& subsystems) {
     std::vector<const Value*> around;
     std::unordered_set<std::string> seen;
     for (const auto* at = subsystemWithId(subsystems, get(&node, "subsystemId")); at && !seen.contains(keyOf(get(at, "id")));
@@ -1158,7 +1169,7 @@ std::vector<const Value*> subsystemsAround(const Value& node, const std::vector<
     return around;
 }
 
-std::vector<const Value*> settlingSubsystems(const Value& node, const std::vector<Value>& subsystems) {
+std::vector<const Value*> settlingSubsystems(const Value& node, const SubsystemsById& subsystems) {
     std::vector<const Value*> found;
     for (const auto* at : subsystemsAround(node, subsystems)) {
         if (isText(get(at, "updates"), "oncePerStep")) break;
@@ -1187,11 +1198,12 @@ bool flattenSubsystems(Value& document) {
     }
     if (auto* edges = mutableItems(document.member("edges"))) for (auto& edge : *edges) changed = edge.erase("subsystemId") || changed;
     const std::vector<Value> subsystems = itemsOf(document.member("subsystems"));
+    const auto byId = subsystemsById(subsystems);
     auto* nodes = mutableItems(document.member("nodes"));
     // A node a subsystem settles settles its Updates, with the limit the engine would give it from the subsystems (nodeUpdates).
     if (nodes && std::any_of(subsystems.begin(), subsystems.end(), [](const Value& subsystem) { return isText(get(&subsystem, "updates"), "settle"); })) {
         for (auto& node : *nodes) {
-            const auto settling = settlingSubsystems(node, subsystems);
+            const auto settling = settlingSubsystems(node, byId);
             std::optional<double> limit = statedLimit(&node);
             for (const auto* subsystem : settling) if (const auto stated = statedLimit(subsystem)) limit = limit ? std::max(*limit, *stated) : *stated;
             const double value = limit ? *limit : 1000;
@@ -1199,7 +1211,7 @@ bool flattenSubsystems(Value& document) {
             if (saysUpdates(&node)) {
                 updates = get(&node, "updates");
             } else {
-                for (const auto* at : subsystemsAround(node, subsystems)) if (saysUpdates(at)) { updates = get(at, "updates"); break; }
+                for (const auto* at : subsystemsAround(node, byId)) if (saysUpdates(at)) { updates = get(at, "updates"); break; }
             }
             if (!(updates ? isText(updates, "settle") : false) || settling.empty()) continue;
             node.set("updates", text("settle"));
@@ -1211,7 +1223,7 @@ bool flattenSubsystems(Value& document) {
     if (nodes && std::any_of(subsystems.begin(), subsystems.end(), [](const Value& subsystem) { return solvesRings(&subsystem); })) {
         for (auto& node : *nodes) {
             if (solvesRings(&node)) continue;
-            const auto settling = settlingSubsystems(node, subsystems);
+            const auto settling = settlingSubsystems(node, byId);
             if (std::none_of(settling.begin(), settling.end(), solvesRings)) continue;
             Value numerics = isObject(node.member("numerics")) ? *node.member("numerics") : Value::object();
             numerics.set("settleRings", text("solve"));
@@ -1624,6 +1636,7 @@ PreparationNeeds preparationNeeds(std::string_view json, const DocumentStep* aft
     for (const char letter : std::string_view("scdeafir")) first[static_cast<unsigned char>(letter)] = true;
     if (stepNames) {
         for (const auto& stepName : after->names) {
+            if (stepName.empty()) continue;
             first[static_cast<unsigned char>(stepName[0])] = stepFirst[static_cast<unsigned char>(stepName[0])] = true;
             stepSecond[static_cast<unsigned char>(stepName.size() > 1 ? stepName[1] : '\0')] = true;
         }

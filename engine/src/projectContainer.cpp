@@ -1,5 +1,6 @@
 /* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
+#include "boundedJsonCallbacks.hpp"
 #include "projectContainer.hpp"
 #include "wholeModelIntegration.hpp"
 #include <algorithm>
@@ -42,7 +43,7 @@ boost::property_tree::ptree parseJsonTree(const std::string& text, char expected
         throw ContainerError("CORRUPT_PAYLOAD", "The project payload is damaged.");
     }
     try {
-        using Callbacks = boost::property_tree::json_parser::detail::standard_callbacks<boost::property_tree::ptree>;
+        using Callbacks = BoundedJsonCallbacks<boost::property_tree::ptree>;
         Callbacks callbacks;
         boost::property_tree::json_parser::detail::encoding<char> encoding;
         boost::property_tree::json_parser::detail::read_json_internal(text.cbegin(), text.cend(), encoding, callbacks, std::string{});

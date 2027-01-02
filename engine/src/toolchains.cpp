@@ -12,6 +12,7 @@
 #include <cctype>
 #include <memory>
 #include <chrono>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -20,6 +21,7 @@
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <regex>
@@ -197,7 +199,9 @@ void report(const std::string& name, const std::string& phase, double done = 0, 
         std::cerr << "TOOLCHAIN_PROGRESS " << jsonText::stringify(event) << std::endl;
         return;
     }
+    static std::mutex saying;
     static std::map<std::string, std::string> said;
+    const std::lock_guard<std::mutex> held(saying);
     if (said[name] == phase) return;
     said[name] = phase;
     static const std::map<std::string, std::string> words = {
@@ -216,6 +220,10 @@ std::filesystem::path safeTarget(const std::filesystem::path& root, const std::s
     auto target = root;
     std::stringstream parts(clean);
     for (std::string part; std::getline(parts, part, '/');) {
+#ifdef _WIN32
+        // On Windows a backslash separates too and a colon names a drive or a stream: either would let a part leave its folder.
+        if (part.find_first_of("\\:") != std::string::npos) throw ToolchainError("unsafePath", "The archive names a path outside its folder: \"" + name + "\".");
+#endif
         if (part.empty() || part == "..") throw ToolchainError("unsafePath", "The archive names a path outside its folder: \"" + name + "\".");
         target /= pathOfUtf8(part);
     }
@@ -257,9 +265,15 @@ public:
     void finish() {
         if (current_ && current_->stream) current_->stream->close();
         if (!ended_) throw ToolchainError("truncated", "The archive ended before its last entry.");
-        // Links last, so none can redirect a file written after it.
+        // Links last, so none can redirect a file written after it; and none is made through another link (`a -> .` then `a/b -> ../x`
+        // each land inside, but together `b` would be made beside the folder, pointing out of it).
         for (const auto& [target, linkName] : links_) {
             std::error_code error;
+            for (auto folder = target.parent_path(); folder != root_ && folder.has_relative_path() && folder != folder.parent_path(); folder = folder.parent_path()) {
+                if (std::filesystem::is_symlink(std::filesystem::symlink_status(folder, error))) {
+                    throw ToolchainError("unsafePath", "The archive's link " + utf8OfPath(target.lexically_relative(root_)) + " is made through another link.");
+                }
+            }
             std::filesystem::create_directories(target.parent_path(), error);
             std::filesystem::create_symlink(pathOfUtf8(linkName), target, error);
             if (error) throw ToolchainError("incomplete", "The link " + utf8OfPath(target) + " could not be made: " + error.message() + ".");
@@ -326,6 +340,9 @@ private:
             return;
         }
         if (type == '2') {
+#ifdef _WIN32
+            if (linkName.find_first_of("\\:") != std::string::npos) throw ToolchainError("unsafePath", "The archive's link " + name + " points outside its folder (" + linkName + ").");
+#endif
             const auto landing = (target.parent_path() / pathOfUtf8(linkName)).lexically_normal();
             const auto rootText = utf8OfPath(root_.lexically_normal());
             const auto landingText = utf8OfPath(landing);
@@ -477,10 +494,17 @@ public:
     explicit Lock(std::filesystem::path path) : path_(std::move(path)) {
         const auto started = std::chrono::steady_clock::now();
         for (;;) {
+            errno = 0;
             if (FILE* file = std::fopen(utf8OfPath(path_).c_str(), "wx")) {
                 std::fprintf(file, "engine %s\n", isoNow().c_str());
                 std::fclose(file);
                 return;
+            }
+            // Only a lock someone holds is waited for: a folder that cannot be written in is said at once.
+            if (errno != EEXIST) {
+                const int reason = errno;
+                std::error_code exists;
+                if (!std::filesystem::exists(path_, exists)) throw ToolchainError("incomplete", "Could not make the lock " + utf8OfPath(path_) + ": " + std::generic_category().message(reason) + ".");
             }
             std::error_code error;
             const auto modified = std::filesystem::last_write_time(path_, error);
@@ -505,6 +529,14 @@ private:
     std::filesystem::path path_;
 };
 
+// curl's arguments for fetching `url` into `path`: a server that stops answering (under a byte a second for two minutes) ends the download
+// rather than holding it forever, and a URL is never read as an option.
+std::vector<std::string> curlArguments(const std::string& url, const std::filesystem::path& path) {
+    if (url.empty() || url.front() == '-') throw ToolchainError("download", "The release address is not a URL: " + url + ".");
+    return {"--fail", "--location", "--silent", "--show-error", "--retry", "3", "--connect-timeout", "60", "--speed-limit", "1", "--speed-time", "120",
+        "--output", utf8OfPath(path), url};
+}
+
 // Downloads `url` to `path` with curl (on every system Konjugate supports: macOS, Windows 10 and later, and the Linux systems clusters run),
 // kept only when its size and digest are those expected.
 void downloadChecked(const std::string& url, const std::filesystem::path& path, double size, const std::string& digest, const EVP_MD* algorithm,
@@ -513,7 +545,7 @@ void downloadChecked(const std::string& url, const std::filesystem::path& path, 
     std::filesystem::create_directories(path.parent_path(), error);
     const auto partial = std::filesystem::path(path.string() + ".partial-" + randomHex(4));
     report(name, "downloading", 0, size);
-    const auto run = cppToolchain::runProgram("curl", {"--fail", "--location", "--silent", "--show-error", "--retry", "3", "--output", utf8OfPath(partial), url});
+    const auto run = cppToolchain::runProgram("curl", curlArguments(url, partial));
     if (!run.success) {
         std::filesystem::remove(partial, error);
         auto reason = jsonText::trim(run.output);
@@ -591,13 +623,21 @@ bool isReady(const std::filesystem::path& directory, const std::string& sha256) 
     return marker && jsonText::trim(*marker) == sha256 && checkUnpacked(directory, false).empty();
 }
 
+// Whether `file` is an unpacked copy of toolchain `name` (unpackedDirectory: `<name>-<version>-<platform>-<12 hex>`), not its lock, a copy
+// still being unpacked (`.partial-`) or Zig's cache (`zig-cache`, which starts the same way).
+bool isUnpackedCopy(const std::string& file, const std::string& name) {
+    if (file.rfind(name + "-", 0) != 0 || file.find(".partial-") != std::string::npos || file.size() < name.size() + 1 + 13) return false;
+    const auto tail = std::string_view(file).substr(file.size() - 13);
+    return tail[0] == '-' && std::all_of(tail.begin() + 1, tail.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
 // Removes every unpacked copy of toolchain `name` but `keep` (src/packedToolchains.mjs removeOtherVersions).
 void removeOtherVersions(const std::filesystem::path& toolchains, const std::string& name, const std::filesystem::path& keep) {
     std::error_code error;
     std::vector<std::filesystem::path> gone;
     for (std::filesystem::directory_iterator entry(toolchains, error), end; !error && entry != end; entry.increment(error)) {
         const auto file = utf8OfPath(entry->path().filename());
-        if (file.rfind(name + "-", 0) == 0 && entry->path() != keep && (file.size() < 5 || file.compare(file.size() - 5, 5, ".lock") != 0)) gone.push_back(entry->path());
+        if (isUnpackedCopy(file, name) && entry->path() != keep) gone.push_back(entry->path());
     }
     for (const auto& path : gone) std::filesystem::remove_all(path, error);
 }
@@ -1348,12 +1388,14 @@ void installCommand(int argc, char** argv) {
         std::error_code error;
         std::filesystem::create_directories(folders.toolchains / "downloads", error);
         const auto downloads = folders.toolchains / "downloads";
-        // The release's signed manifest, fetched afresh each time.
+        // The release's signed manifest, fetched afresh each time (into a name of its own: two installs at once never read each other's).
         const auto fetched = [&](const std::string& file) {
-            const auto path = downloads / file;
-            std::filesystem::remove(path, error);
-            const auto run = cppToolchain::runProgram("curl", {"--fail", "--location", "--silent", "--show-error", "--retry", "3", "--output", utf8OfPath(path), releaseUrl() + "/" + file});
-            if (!run.success) throw ToolchainError("download", "Downloading " + releaseUrl() + "/" + file + " failed: " + jsonText::trim(run.output));
+            const auto path = downloads / (file + ".partial-" + randomHex(4));
+            const auto run = cppToolchain::runProgram("curl", curlArguments(releaseUrl() + "/" + file, path));
+            if (!run.success) {
+                std::filesystem::remove(path, error);
+                throw ToolchainError("download", "Downloading " + releaseUrl() + "/" + file + " failed: " + jsonText::trim(run.output));
+            }
             auto text = readText(path).value_or("");
             std::filesystem::remove(path, error);
             return text;
@@ -1385,6 +1427,12 @@ void installCommand(int argc, char** argv) {
                 continue;
             }
             Lock lock(folders.toolchains / (name + ".lock"));
+            // Another install may have unpacked it (and removed the archive) while this one waited for the lock.
+            if (isReady(directory, sha256)) {
+                std::cout << displayName(name) << " " << toolchainVersion << " is installed in " << utf8OfPath(directory) << "." << std::endl;
+                continue;
+            }
+            if (digestOfFile(archive, EVP_sha256()) != sha256) throw ToolchainError("download", "The archive " + utf8OfPath(archive) + " changed while waiting to unpack it.");
             unpackChecked(archive, folders.toolchains, name, directory, sha256, {}, 0, 0);
             std::filesystem::remove(archive, error);
             std::cout << "Installed " << displayName(name) << " " << toolchainVersion << " in " << utf8OfPath(directory) << "." << std::endl;

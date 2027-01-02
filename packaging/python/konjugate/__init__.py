@@ -19,10 +19,13 @@ docs/proposals/engineCommandLine.md, stage 8; docs/engineCli.md, "Python: the ko
 
 import csv
 import json
+import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 __version__ = "development"
@@ -42,7 +45,9 @@ def engine_path():
         raise KonjugateError("ENGINE_UNAVAILABLE", f"There is no Konjugate engine at {path}.", 1)
     if os.name != "nt" and not os.access(path, os.X_OK):
         try:
-            path.chmod(path.stat().st_mode | 0o111)
+            # Executable for whoever may read it, no one more (pip may drop the bit a wheel gives it).
+            mode = path.stat().st_mode
+            path.chmod(mode | ((mode & 0o444) >> 2))
         except OSError:
             pass
     return str(path)
@@ -155,17 +160,32 @@ def command(*arguments, check=True, password=None, progress=False):
         environment["KONJUGATE_PASSWORD"] = password
     line = [engine_path(), *[str(argument) for argument in arguments]]
     if progress:
-        child = subprocess.Popen(line, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=environment)
+        child = subprocess.Popen(line, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                 errors="replace", env=environment)
         printed = []
-        for text in child.stdout:
-            printed.append(text)
-            sys.stdout.write(text)
-            sys.stdout.flush()
-        errors = child.stderr.read()
-        child.wait()
-        completed = subprocess.CompletedProcess(line, child.returncode, "".join(printed), errors)
+        errors = []
+        # Standard error read meanwhile, on a thread of its own: an engine that writes more of it than a pipe holds (a compiler's
+        # diagnostics, a program's prints) would otherwise wait for it to be read while this waits for standard output to end.
+        reader = threading.Thread(target=lambda: errors.append(child.stderr.read()), daemon=True)
+        reader.start()
+        try:
+            for text in child.stdout:
+                printed.append(text)
+                sys.stdout.write(text)
+                sys.stdout.flush()
+            child.wait()
+        except BaseException:
+            # Interrupted (KeyboardInterrupt in a notebook): the engine is stopped, not left running.
+            child.kill()
+            child.wait()
+            raise
+        finally:
+            reader.join()
+            child.stdout.close()
+            child.stderr.close()
+        completed = subprocess.CompletedProcess(line, child.returncode, "".join(printed), "".join(errors))
     else:
-        completed = subprocess.run(line, capture_output=True, text=True, encoding="utf-8", errors="replace", env=environment)
+        completed = subprocess.run(line, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", env=environment)
     if check and completed.returncode != 0:
         raise _refusal(completed)
     return completed
@@ -174,7 +194,8 @@ def command(*arguments, check=True, password=None, progress=False):
 def _refusal(completed, report=None):
     if report is not None and report.get("ok") is False and report.get("code"):
         return KonjugateError(report["code"], report.get("message", ""), completed.returncode, report.get("values"), completed.stderr)
-    for line in completed.stderr.splitlines():
+    # The engine's refusal is the last such line it writes: a program's print before it ("NOTE: ...") is not the engine's code.
+    for line in reversed(completed.stderr.splitlines()):
         code, separator, message = line.partition(": ")
         if separator and code and code.replace("_", "").isalnum() and code.upper() == code:
             return KonjugateError(code, message, completed.returncode, None, completed.stderr)
@@ -206,7 +227,10 @@ def _number(value):
         raise TypeError("a number is wanted, not True or False")
     if isinstance(value, int):
         return str(value)
-    return repr(float(value))
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"a finite number is wanted, not {number!r}")
+    return repr(number)
 
 
 def _read_report(path):
@@ -275,7 +299,12 @@ class BatchResult:
             if entry.get("row") == number:
                 if not entry.get("file"):
                     raise KonjugateError(entry.get("code", "ROW_FAILED"), entry.get("message", f"Row {number} failed."), 1, {"row": number})
-                return read_table(self.output_dir / entry["file"])
+                # A batch.json someone else wrote may name any file: only one in the batch's own folder is read.
+                folder = self.output_dir.resolve()
+                path = (folder / str(entry["file"])).resolve()
+                if folder not in path.parents:
+                    raise KonjugateError("BATCH_NOT_FOUND", f"Row {number}'s file ({entry['file']}) is not in {self.output_dir}.", 3, {"row": number})
+                return read_table(path)
         raise KeyError(f"row {number} is not in {self.output_dir}")
 
     def __repr__(self):
@@ -310,9 +339,18 @@ def _write_table(table, path):
             writer.writerow([_number(value) for value in row])
 
 
+def _bound(value):
+    if isinstance(value, bool):
+        raise TypeError("a range's bounds are numbers, not True or False")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"a range's bounds are finite numbers, not {number!r}")
+    return number
+
+
 def _ranges(ranges):
     if isinstance(ranges, dict):
-        return [{"key": key, "minimum": float(bounds[0]), "maximum": float(bounds[1])} for key, bounds in ranges.items()]
+        return [{"key": key, "minimum": _bound(bounds[0]), "maximum": _bound(bounds[1])} for key, bounds in ranges.items()]
     return [dict(entry) for entry in ranges]
 
 
@@ -336,8 +374,21 @@ def batch(project, table=None, *, ranges=None, samples=None, seed=None, output_d
     ...). A row that fails is recorded in the result, not raised; a refusal of the batch itself raises KonjugateError."""
     if (table is None) == (ranges is None):
         raise TypeError("give a table, or ranges with samples and seed, not both")
-    if output_dir is None:
+    made = output_dir is None
+    if made:
         output_dir = tempfile.mkdtemp(prefix="konjugate-batch-")
+    try:
+        return _batch(project, table, ranges, samples, seed, output_dir, slice, jobs, summary, configuration, target_time, record_array_parts,
+                      no_fmus, build_fmus, library, toolchains, cache, password, progress)
+    except BaseException:
+        # A folder made here for a batch that was refused (or interrupted) is not left behind.
+        if made:
+            shutil.rmtree(output_dir, ignore_errors=True)
+        raise
+
+
+def _batch(project, table, ranges, samples, seed, output_dir, slice, jobs, summary, configuration, target_time, record_array_parts, no_fmus,
+           build_fmus, library, toolchains, cache, password, progress):
     arguments = ["batch", os.fspath(project)]
     with tempfile.TemporaryDirectory(prefix="konjugate-") as scratch:
         if table is not None:
@@ -354,7 +405,7 @@ def batch(project, table=None, *, ranges=None, samples=None, seed=None, output_d
                 raise TypeError("a Latin hypercube needs ranges, samples and seed")
             path = os.path.join(scratch, "ranges.json")
             with open(path, "w", encoding="utf-8") as stream:
-                json.dump(_ranges(ranges), stream)
+                json.dump(_ranges(ranges), stream, allow_nan=False)
             arguments += ["--design", "latin-hypercube", "--ranges", path, "--samples", str(int(samples)), "--seed", _number(seed)]
         arguments += ["--output-dir", os.fspath(output_dir)]
         if slice is not None:
@@ -385,7 +436,10 @@ def _main():
     """The `konjugate` command pip puts on PATH: the engine itself, with the arguments as given."""
     line = [engine_path(), *sys.argv[1:]]
     if os.name == "nt":
-        sys.exit(subprocess.call(line))
+        try:
+            sys.exit(subprocess.call(line))
+        except KeyboardInterrupt:
+            sys.exit(130)
     # The engine names itself by argv[0] in its usage lines: konjugate, as the engine on its own is called.
     os.execv(line[0], ["konjugate", *line[1:]])
 

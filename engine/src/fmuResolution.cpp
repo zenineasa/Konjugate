@@ -19,6 +19,7 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <unordered_map>
 
 #ifndef __EMSCRIPTEN__
 #include "cppToolchain.hpp"
@@ -39,9 +40,13 @@
 #include <sstream>
 #include <system_error>
 #include <thread>
+#include <cctype>
 #if !defined(_WIN32)
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#include <process.h>
 #endif
 #else
 #include "konjugate/processExit.hpp"
@@ -1633,7 +1638,11 @@ std::optional<KeptBuild> keptBuildFor(const FmuContext& context, const std::opti
     if (!context.library.empty()) {
         if (auto build = currentBuildFor(context.library / "fmuBuilds", archiveSha256, preferredOnly, modelIdentifier)) return withPlace(std::move(*build), true);
     }
-    if (auto build = currentBuildFor(cacheRoot(context) / "fmuBuilds", archiveSha256, preferredOnly, modelIdentifier)) return withPlace(std::move(*build), false);
+    if (auto build = currentBuildFor(cacheRoot(context) / "fmuBuilds", archiveSha256, preferredOnly, modelIdentifier)) {
+        // Marked used, so pruning the cache keeps it (runFolders.hpp pruneCache); the library's are never written.
+        markUsed(build->libraryPath.parent_path());
+        return withPlace(std::move(*build), false);
+    }
     return std::nullopt;
 }
 
@@ -1673,19 +1682,24 @@ std::string sanitizeToLowerCamelCase(const std::string& name) {
     return result;
 }
 
-// Variable names and their keys, in the order the variables come.
+// Variable names and their keys, in the order the variables come; each name and each key once (keyByVariableName refuses a repeat), looked
+// up by hash: an FMU may list a hundred thousand variables.
 struct KeyMap {
     std::vector<std::pair<std::string, std::string>> entries;
+    std::unordered_map<std::string, std::size_t> byName, byKey;
     const std::string& get(const std::string& name) const {
-        for (const auto& [variable, key] : entries) if (variable == name) return key;
+        if (const auto found = byName.find(name); found != byName.end()) return entries[found->second].second;
         static const std::string none;
         return none;
     }
-    bool hasKey(const std::string& key) const {
-        return std::any_of(entries.begin(), entries.end(), [&](const auto& entry) { return entry.second == key; });
+    bool hasKey(const std::string& key) const { return byKey.contains(key); }
+    const std::string* nameWithKey(const std::string& key) const {
+        const auto found = byKey.find(key);
+        return found == byKey.end() ? nullptr : &entries[found->second].first;
     }
-    void set(const std::string& name, const std::string& key) {
-        for (auto& entry : entries) if (entry.first == name) { entry.second = key; return; }
+    void add(const std::string& name, const std::string& key) {
+        byName.emplace(name, entries.size());
+        byKey.emplace(key, entries.size());
         entries.emplace_back(name, key);
     }
 };
@@ -1694,14 +1708,14 @@ KeyMap keyByVariableName(const std::vector<std::string>& names, bool output) {
     KeyMap keys;
     for (const auto& name : names) {
         const auto key = sanitizeToLowerCamelCase(name);
-        for (const auto& [existingName, existingKey] : keys.entries) {
-            if (existingKey != key) continue;
+        // A name listed twice has its own key already, and is refused as a collision with itself, as the app's resolver refused it.
+        if (const auto* existingName = keys.nameWithKey(key)) {
             refuseFmu("fmuKeyCollision", output ? "fmiResolver.keyCollisionOutput" : "fmiResolver.keyCollisionInput",
-                std::string("FMU ") + (output ? "output" : "input/parameter") + " '" + name + "' and '" + existingName + "' both sanitize to the binding key '" + key +
+                std::string("FMU ") + (output ? "output" : "input/parameter") + " '" + name + "' and '" + *existingName + "' both sanitize to the binding key '" + key +
                     "' -- Konjugate cannot tell them apart.",
-                {{"name", name}, {"other", existingName}, {"key", key}});
+                {{"name", name}, {"other", *existingName}, {"key", key}});
         }
-        keys.set(name, key);
+        keys.add(name, key);
     }
     return keys;
 }
@@ -2721,7 +2735,12 @@ std::string isoNow() {
 // The cache named, or, with none (no home folder to find the app's), a folder of this user's own in the temporary folder: on a computer
 // others use too, a shared name there could be made first by another user, with FMUs or builds of theirs in it.
 std::filesystem::path cacheRoot(const FmuContext& context) {
-    if (!context.cache.empty()) return context.cache;
+    if (!context.cache.empty()) {
+        // A cache someone else may write in is not used: a build or an FMU put there would be loaded as this user's (runFolders.hpp).
+        requireOwnCache(context.cache);
+        pruneCache(context.cache);
+        return context.cache;
+    }
     std::error_code error;
     const auto temporary = std::filesystem::temp_directory_path(error);
 #if defined(_WIN32)
@@ -2768,6 +2787,53 @@ std::string compilerFamily(const std::string& name) {
     if (text.find("clang") != std::string::npos) return "clang";
     if (std::regex_search(text, gcc)) return "gcc";
     return text;
+}
+
+// A build lock's text: this engine's process, this computer's name and the time (seconds since 1970) its build may run until.
+std::string thisComputerName() {
+#if defined(_WIN32)
+    const char* name = std::getenv("COMPUTERNAME");
+    return name ? name : "";
+#else
+    char name[256] = {};
+    return ::gethostname(name, sizeof name - 1) == 0 ? std::string(name) : std::string();
+#endif
+}
+
+long long secondsNow() { return static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
+
+// The computer's name as a lock gives it: one word, spaces made underscores, "-" when it has none.
+std::string lockComputerName() {
+    auto computer = thisComputerName();
+    std::replace_if(computer.begin(), computer.end(), [](unsigned char c) { return std::isspace(c) != 0; }, '_');
+    return computer.empty() ? std::string("-") : computer;
+}
+
+std::string buildLockText(long long seconds) {
+#if defined(_WIN32)
+    const long long process = static_cast<long long>(::_getpid());
+#else
+    const long long process = static_cast<long long>(::getpid());
+#endif
+    return std::to_string(process) + " " + lockComputerName() + " " + std::to_string(secondsNow() + seconds);
+}
+
+// Whether a build lock's holder has gone: its time is past, or it is this computer's and its process has ended; a lock in another form (an
+// older engine's, the app's) after ten minutes, as before.
+bool buildLockAbandoned(const std::filesystem::path& lock) {
+    std::ifstream stream(lock);
+    long long process = 0, until = 0;
+    std::string computer;
+    if (stream >> process >> computer >> until && process > 0) {
+        if (secondsNow() > until) return true;
+#if !defined(_WIN32)
+        if (computer == lockComputerName() && computer != "-" && ::kill(static_cast<pid_t>(process), 0) != 0 && errno == ESRCH) return true;
+#endif
+        return false;
+    }
+    std::error_code error;
+    const auto written = std::filesystem::last_write_time(lock, error);
+    return !error && std::filesystem::file_time_type::clock::now() - written > std::chrono::minutes(10);
 }
 
 // How a build from sources goes (the app's Build button, `buildFmu`; a run's --build-fmus): where its builds are kept, the C compiler given
@@ -2979,13 +3045,16 @@ BuildOutcome buildFromSources(const FmuContext& context, const std::filesystem::
         // Read again and written under a lock of its own: two engines confirming different archives at once keep both.
         rememberConfirmedArchive(builds, *archiveSha256);
     }
-    // One build of a key at a time (another window's or engine's building the same FMU): wait for it, then take its build.
+    // One build of a key at a time (another window's or engine's building the same FMU): wait for it, then take its build. The lock says who
+    // holds it and until when its build may run (its own --timeout, and two minutes to keep it): taken over once that has passed, or at once
+    // when its engine, on this computer, has ended.
     const auto lock = builds / (key + ".lock");
     for (;;) {
         std::error_code lockError;
         errno = 0;
         const auto handle = std::fopen(utf8OfPath(lock).c_str(), "wx");
         if (handle) {
+            std::fprintf(handle, "%s\n", buildLockText(request.timeoutSeconds + 120).c_str());
             std::fclose(handle);
             cleanup.lock = lock;
             break;
@@ -2995,8 +3064,7 @@ BuildOutcome buildFromSources(const FmuContext& context, const std::filesystem::
             const auto reason = std::generic_category().message(errno);
             throw BuildFailure("Konjugate could not build " + name + ": " + utf8OfPath(builds) + " cannot be written in (" + reason + ").", reason);
         }
-        const auto written = std::filesystem::last_write_time(lock, lockError);
-        if (!lockError && std::filesystem::file_time_type::clock::now() - written > std::chrono::minutes(10)) {
+        if (buildLockAbandoned(lock)) {
             std::filesystem::remove(lock, lockError);
             continue;
         }
@@ -3103,7 +3171,10 @@ bool unpackedIntact(const std::filesystem::path& folder, const std::string& sha2
 
 std::filesystem::path unpackKept(const ProjectAttachment& attachment, const FmuContext& context) {
     const auto folder = cacheRoot(context) / "fmus" / attachment.sha256;
-    if (unpackedIntact(folder, attachment.sha256)) return folder;
+    if (unpackedIntact(folder, attachment.sha256)) {
+        markUsed(folder);
+        return folder;
+    }
     std::vector<zip::Entry> entries;
     try {
         entries = zip::readArchive(attachment.bytes);
@@ -3117,6 +3188,9 @@ std::filesystem::path unpackKept(const ProjectAttachment& attachment, const FmuC
         auto files = Value::object();
         for (const auto& entry : entries) {
             if (!safeRelativePath(entry.name)) throw std::runtime_error("unsafe entry path " + entry.name);
+            // The record of the unpacked copy is Konjugate's own, as an installed FMU's is (src/fmuPackage.mjs writes it over one the
+            // archive holds): an archive's own would be overwritten, and the copy never found whole, unpacked again on every run.
+            if (entry.name == "fmuMeta.json") continue;
             const auto path = partial / pathOfUtf8(entry.name);
             std::filesystem::create_directories(path.parent_path(), error);
             writeWhole(path, entry.bytes);

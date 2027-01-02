@@ -59,4 +59,8 @@ std::string preparedDocumentText(OpenedProject& opened);
 // portable run and validate, stage 5): the project is left holding that text, no longer chunked. A project that is not chunked is left as it is.
 void assembleChunkedModel(OpenedProject& opened);
 
+// The command line's code for a project the preparation cannot read (RELATIONSHIP_ARRAY_INVALID for relationshipArrayInvalid), refused as
+// the input's (exit 3); empty for any other code.
+std::string preparationRefusalCode(const std::string& code);
+
 }

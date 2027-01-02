@@ -99,7 +99,7 @@ import { packageFmuAttachments, readIncludedProject } from './sspIncludedProject
 import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from './fmuBuilds.mjs';
 import { createPackedToolchain, toolchainResourcesDirectory } from './appToolchains.mjs';
 import { snapLayout } from './snapEnvironment.mjs';
-import { appFolders } from './cliLauncher.mjs';
+import { appFolders, engineCommands } from './cliLauncher.mjs';
 import { chooseCppCompiler, cppCheckCommand, isZig, konjugateZigUsable, objectiveBuildArguments, zigLintFlags, zigTarget } from './konjugateCompiler.mjs';
 import { toolchainPins, zigPin } from './toolchainPins.mjs';
 import { createExtensionStateStore } from './extensionStateStore.mjs';
@@ -2903,7 +2903,7 @@ async function installPackageAtPath(targetWindow, path) {
 // describeInstalledFmuPorts), or { error } when it cannot be read.
 ipcMain.handle('packageFmuPorts', async (_event, { guid, version }) => {
     try {
-        return await describeInstalledFmuPorts(join(app.getPath('userData'), 'packages'), guid, version);
+        return await describeInstalledFmuPorts(join(app.getPath('userData'), 'packages'), guid, version, { cache: engineFolders().cache });
     } catch (error) {
         return { error: error.message };
     }
@@ -3019,10 +3019,17 @@ ipcMain.handle('packageSaveFmuWithBinary', async (event, { guid, version }) => {
     await writeFile(path, saved.buffer);
     return { path, fileName: basename(path), directory: saved.directory };
 });
-ipcMain.handle('packageFmuBuildsKept', () => buildsKept(join(app.getPath('userData'), 'packages')));
+// The FMU builds this computer keeps: the library's (the card's Build) and the engine cache's (a run's --build-fmus, a build of an FMU outside
+// the library), counted and cleared together by Settings.
+const fmuBuildFolders = () => [join(app.getPath('userData'), 'packages'), engineFolders().cache];
+const fmuBuildsKept = async () => {
+    const kept = await Promise.all(fmuBuildFolders().map((folder) => buildsKept(folder)));
+    return { count: kept.reduce((total, { count }) => total + count, 0), bytes: kept.reduce((total, { bytes }) => total + bytes, 0) };
+};
+ipcMain.handle('packageFmuBuildsKept', () => fmuBuildsKept());
 ipcMain.handle('packageClearFmuBuilds', async () => {
-    await removeBuilds(join(app.getPath('userData'), 'packages'), null);
-    return buildsKept(join(app.getPath('userData'), 'packages'));
+    for (const folder of fmuBuildFolders()) await removeBuilds(folder, null);
+    return fmuBuildsKept();
 });
 ipcMain.handle('packageCancelFmuBuild', (event) => { fmuBuildControllers.get(event.sender.id)?.abort(); return true; });
 ipcMain.handle('packageFmuBuildLog', (_event, { archiveSha256 }) => buildLog(join(app.getPath('userData'), 'packages'), String(archiveSha256 ?? '')));
@@ -3220,7 +3227,7 @@ ipcMain.handle('projectImportSsp', async (event, { token, ssdName } = {}) => {
                 const prepared = await prepareFmuArchive(event, bytes, basename(fmuPath));
                 if (!prepared) { declined = true; return { refused: { reason: 'buildDeclined', detail: '' } }; } // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
                 if (prepared.error) return { refused: { reason: prepared.refusal ?? 'cannotRun', detail: prepared.error } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
-                return { guid: prepared.guid, version: prepared.version, ports: await describeInstalledFmuPorts(join(app.getPath('userData'), 'packages'), prepared.guid, prepared.version) };
+                return { guid: prepared.guid, version: prepared.version, ports: await describeInstalledFmuPorts(join(app.getPath('userData'), 'packages'), prepared.guid, prepared.version, { cache: engineFolders().cache }) };
             } catch (error) {
                 return { refused: { reason: 'unreadable', detail: localizedMessage(error) } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
             }
@@ -5971,6 +5978,8 @@ const cliUsage = 'Usage: konjugate --cli run <project.kjt> [--target-time <secon
     + '       konjugate --cli batch <project.kjt> (--parameters <table.csv> | --design latin-hypercube --ranges <ranges.json> --samples <n> --seed <n>) '
     + '--output-dir <dir> [--slice <i>/<n>] [--jobs <k>] [--summary <outputs>]\n'
     + '       konjugate --cli batch-merge <dir>... --output-dir <dir>\n'
+    + '       konjugate --cli fit | fitTable | infer | inspect | convert | capabilities | session | describeProgram | checkProgram | toolchains | '
+    + 'buildFmu | resultCsv ...   (the engine\'s, as docs/engineCli.md gives them)\n'
     + '       konjugate --cli mcp [--workspace <folder>]\n'
     + pushCliUsage.replace(/^Usage: /, '       ');
 
@@ -6011,9 +6020,9 @@ async function runCliMode() {
         app.exit(await runMcpServerCli(cliArgs.slice(1)));
         return;
     }
-    // `run`, `validate`, `cat`, `describeFmu`, `batch` and `batch-merge` are the engine's (src/cliLauncher.mjs;
-    // docs/proposals/engineCommandLine.md, stages 1 to 7): here only when there is no engine.
-    if (['run', 'validate', 'cat', 'describeFmu', 'batch', 'batch-merge'].includes(subcommand)) {
+    // The engine's commands (src/cliLauncher.mjs engineCommands; docs/proposals/engineCommandLine.md, stages 1 to 7): here only when there
+    // is no engine.
+    if (engineCommands.includes(subcommand)) {
         if (subcommand === 'cat') app.dock?.hide();
         console.error('ENGINE_UNAVAILABLE: The simulation engine is unavailable.');
         app.exit(1);

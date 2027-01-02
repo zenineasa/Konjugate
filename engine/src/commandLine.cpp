@@ -38,6 +38,14 @@
 #include <sstream>
 #include <stdexcept>
 
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <cerrno>
+#include <csignal>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 #ifndef KONJUGATE_VERSION
 #define KONJUGATE_VERSION ""
 #endif
@@ -61,12 +69,18 @@ Value valuesOf(std::initializer_list<std::pair<const char*, std::string>> entrie
 }
 
 // A name of its own beside `path` for writing it before putting it in place: two writers of one file never write into each other's, and
-// nothing made there beforehand under a name one could guess is written through.
+// nothing made there beforehand under a name one could guess is written through. `<name>.tmp-<random>-<process>-<count>`: the writer's
+// process is named, so one a killed engine left can be told from one being written (batchRuns.cpp sweeps a batch folder's).
 std::filesystem::path temporaryBeside(const std::filesystem::path& path) {
     static std::atomic<std::uint64_t> counter{0};
     std::random_device device;
     std::ostringstream suffix;
-    suffix << ".tmp-" << std::hex << ((static_cast<std::uint64_t>(device()) << 32) ^ device()) << "-" << counter++;
+#if defined(_WIN32)
+    const auto process = static_cast<long long>(::_getpid());
+#else
+    const auto process = static_cast<long long>(::getpid());
+#endif
+    suffix << ".tmp-" << std::hex << ((static_cast<std::uint64_t>(device()) << 32) ^ device()) << std::dec << "-" << process << "-" << counter++;
     return std::filesystem::path(path.native() + std::filesystem::path(suffix.str()).native());
 }
 
@@ -274,8 +288,10 @@ ReadProject readProject(const std::string& path, bool keepText, const RunFolders
     } catch (const CodedError& error) {
         const auto plugin = pluginRefusalCode(error.code());
         const auto fmu = fmu::fmuRefusalCode(error.code());
-        if (plugin.empty() && fmu.empty()) throw;
-        refuseResolution(error, plugin.empty() ? fmu : plugin);
+        // A project the preparation cannot read (a damaged relationship array): the input's, as a plugin or FMU refused is.
+        const auto preparation = preparationRefusalCode(error.code());
+        if (plugin.empty() && fmu.empty() && preparation.empty()) throw;
+        refuseResolution(error, !plugin.empty() ? plugin : !fmu.empty() ? fmu : preparation);
     }
     const auto& runText = prepared ? *prepared : project.opened.json;
     try {
@@ -559,13 +575,57 @@ Value stampedOwnership(const std::optional<Value>& block, long long now, const s
 
 // ---- The commands ---------------------------------------------------------------------------------------------------------------------
 
+// The temporary folders of runs whose engine has ended without taking its own away (killed: SIGKILL, an out-of-memory kill, a cluster's
+// time limit), taken away by the next engine, once a process: a folder names its engine's process, and one whose process is gone (or, on
+// Windows, and for folders named before, one a day old) is left over. A process id used again by another program only keeps it longer.
+void sweepLeftoverRunFolders(const std::filesystem::path& base) {
+    static std::atomic<bool> swept{false};
+    if (swept.exchange(true)) return;
+    std::error_code error;
+    const auto now = std::filesystem::file_time_type::clock::now();
+    std::vector<std::filesystem::path> gone;
+    for (std::filesystem::directory_iterator entry(base, error), end; !error && entry != end; entry.increment(error)) {
+        const auto name = entry->path().filename().string();
+        if (name.rfind("konjugateRun-", 0) != 0) continue;
+        std::error_code status;
+        if (!entry->is_directory(status) || entry->is_symlink(status)) continue;
+        bool leftover = false;
+        bool named = false;
+#if !defined(_WIN32)
+        // konjugateRun-<process>-<random>
+        const auto dash = name.find('-', 13);
+        if (dash != std::string::npos && dash > 13) {
+            const auto digits = name.substr(13, dash - 13);
+            if (std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; }) && digits.size() < 10) {
+                const auto process = static_cast<pid_t>(std::stol(digits));
+                named = process > 0;
+                leftover = named && ::kill(process, 0) != 0 && errno == ESRCH;
+            }
+        }
+#endif
+        // A folder whose engine is still running is never taken, however long its run.
+        if (!named) {
+            const auto written = std::filesystem::last_write_time(entry->path(), status);
+            leftover = !status && now - written > std::chrono::hours(24);
+        }
+        if (leftover) gone.push_back(entry->path());
+    }
+    for (const auto& path : gone) std::filesystem::remove_all(path, error);
+}
+
 std::filesystem::path temporaryDirectory() {
     std::random_device device;
     std::mt19937_64 generator((static_cast<std::uint64_t>(device()) << 32) ^ static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
     const auto base = std::filesystem::temp_directory_path();
+    sweepLeftoverRunFolders(base);
+#if defined(_WIN32)
+    const auto process = static_cast<long long>(::_getpid());
+#else
+    const auto process = static_cast<long long>(::getpid());
+#endif
     for (int attempt = 0; attempt < 100; ++attempt) {
         std::ostringstream name;
-        name << "konjugateRun-" << std::hex << generator();
+        name << "konjugateRun-" << process << "-" << std::hex << generator();
         const auto path = base / name.str();
         if (std::filesystem::create_directory(path)) {
             // The run's results (an encrypted project's too) are this user's alone, in a temporary folder others may read.
@@ -593,9 +653,15 @@ ChosenConfiguration chooseConfiguration(const Value& document, const ptree& tree
     const auto chosen = [&](std::size_t index) {
         ChosenConfiguration result;
         if (index < trees.size()) result.tree = *trees[index];
-        const auto& item = configurations.items[index];
+        auto item = configurations.items[index];
+        // The programs a project's configuration would name to run with (a compiler, an interpreter, an SDK, toolchain settings) are not
+        // taken from the project: reading its programs before running them would mean nothing if it chose the executables too. They are
+        // this computer's, found as the app finds them (toolchains.cpp); a configuration file given on the command line may still name them.
+        result.tree.erase("providers");
+        if (item.isObject()) item.erase("providers");
         result.name = jsonText::stringOf(item.member("name"));
         result.targetTime = positiveNumber(item.member("targetTime"));
+        result.text = jsonText::stringify(item);
         return result;
     };
     if (requested) {
@@ -619,6 +685,7 @@ ChosenConfiguration chooseConfiguration(const Value& document, const ptree& tree
                 result.tree = parsedTree(text);
                 result.name = jsonText::stringOf(parsed.member("name"));
                 result.targetTime = positiveNumber(parsed.member("targetTime"));
+                result.text = jsonText::stringify(parsed);
             } catch (const std::exception& failure) {
                 refuse("CONFIGURATION_UNREADABLE", "The run configuration \"" + *requested + "\" could not be read: " + failure.what() + ".",
                     valuesOf({{"configuration", *requested}, {"reason", failure.what()}}), exitInvalidInput);
@@ -638,6 +705,7 @@ ChosenConfiguration chooseConfiguration(const Value& document, const ptree& tree
     fallback.tree.put("globalTimeStep", "0.01");
     fallback.tree.put("outputInterval", "0.1");
     fallback.name = "Default";
+    fallback.text = R"({"id":"0","name":"Default","globalTimeStep":0.01,"outputInterval":0.1})";
     return fallback;
 }
 
@@ -738,6 +806,31 @@ SimulatedRun simulateRun(const ptree& document, const ptree& configuration, cons
     return run;
 }
 
+// A model that does not pass validation, refused saying why: its errors in the report's values (code, message and where), the first three in
+// the message.
+[[noreturn]] void refuseInvalidModel(const ValidationResult& validation) {
+    auto issues = Value::array();
+    std::string said;
+    std::size_t errors = 0;
+    for (const auto& issue : validation.issues) {
+        if (issue.severity != "error") continue;
+        if (++errors <= 3) said += (said.empty() ? ": " : "; ") + issue.message;
+        auto location = Value::object();
+        location.set("kind", Value::ofString(issue.location.kind));
+        if (!issue.location.entityId.empty()) location.set("entityId", Value::ofString(issue.location.entityId));
+        if (!issue.location.field.empty()) location.set("field", Value::ofString(issue.location.field));
+        auto entry = Value::object();
+        entry.set("code", Value::ofString(issue.code));
+        entry.set("message", Value::ofString(issue.message));
+        entry.set("location", std::move(location));
+        issues.items.push_back(std::move(entry));
+    }
+    if (errors > 3) said += " (and " + std::to_string(errors - 3) + " more)";
+    auto values = Value::object();
+    values.set("issues", std::move(issues));
+    refuse("MODEL_INVALID", "The model must pass validation before it can run" + said + ".", std::move(values), exitValidationErrors);
+}
+
 [[noreturn]] void runCommand(const Arguments& arguments) {
     const auto report = arguments.value("report");
     const auto csvPath = arguments.value("output-csv");
@@ -757,7 +850,7 @@ SimulatedRun simulateRun(const ptree& document, const ptree& configuration, cons
     std::cout << "Running \"" << arguments.project << "\" with configuration \"" << chosen.name << "\" for " << jsonText::numberText(targetTime)
               << "s of simulated time..." << std::endl;
     const auto validation = validateModel(project.document);
-    if (!validation.valid) refuse("MODEL_INVALID", "The model must pass validation before it can run.", Value::object(), exitValidationErrors);
+    if (!validation.valid) refuseInvalidModel(validation);
 
     const auto directory = temporaryDirectory();
     // Taken away when a refusal unwinds past it, and before the process ends (which runs no destructors) when the run succeeds.

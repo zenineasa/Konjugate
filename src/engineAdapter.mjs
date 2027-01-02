@@ -85,6 +85,8 @@ const pluginRefusalMessages = {
 // resolver's own were: for a plugin's author), and the code it had (PLUGIN_NOT_INSTALLED, ...).
 export function pluginRefusalError({ code, values = {} }, englishMessage) {
     if (code === 'pythonNotPrepared') return new LocalizedError('engine.python.notPrepared', { reason: values.reason ?? englishMessage });
+    // A relationship array the engine's preparation cannot read (engine/src/documentPreparation.cpp), as src/relationshipArrays.mjs said it.
+    if (code === 'relationshipArrayInvalid') return new LocalizedError('projectFile.document.relationshipArrayInvalid', { name: values.name ?? '?' });
     // An FMU that cannot run, as the app's FMU resolver threw it (src/fmuRefusals.mjs).
     const fmu = fmuRefusalError({ code, values });
     if (fmu) return fmu;
@@ -274,6 +276,24 @@ export async function exportResultCsvWithEngine({ resultPath, content, endTime =
         const args = ['resultCsv', resultPath, '--project', projectPath, '--output', outputPath, ...(Number.isFinite(endTime) ? ['--end-time', String(endTime)] : [])];
         const { code, diagnostics } = await runEngine(executable, args);
         if (code !== 0) throw diagnostics.trim() ? new Error(diagnostics.trim()) : new LocalizedError('engine.process.exited', { code: String(code) });
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+}
+
+// The project as the engine prepares it to run (its components opened up, its groups taken out, its arrays packed as a file holds them;
+// engine/src/documentPreparation.cpp): the document whose nodes and states a run's results are about, for naming them (the MCP server).
+export async function preparedWithEngine(content, options) {
+    const executable = await resolveEnginePath(options);
+    if (!executable) return null;
+    const directory = await mkdtemp(join(tmpdir(), 'konjugatePrepared-'));
+    const inputPath = join(directory, 'input.kjt');
+    const outputPath = join(directory, 'prepared.json');
+    try {
+        await writeFile(inputPath, await encodeEngineInput(content, { formLimits: options?.formLimits }));
+        const execution = await runEngine(executable, ['prepare', inputPath, '--output', outputPath, ...engineFolderArguments(options)], {}, options?.signal);
+        if (execution.code !== 0) throw new Error(execution.diagnostics || `The engine could not prepare the model (exit ${execution.code}).`); // i18n-ignore: for the MCP server, whose answers are in English
+        return JSON.parse(await readFile(outputPath, 'utf8'));
     } finally {
         await rm(directory, { recursive: true, force: true });
     }

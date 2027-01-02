@@ -207,6 +207,52 @@ class StandInEngine(unittest.TestCase):
         self.assertEqual(list(temporary.iterdir()), [])
 
 
+    @unittest.skipIf(os.name == "nt", "the stand-in is stopped by SIGINT")
+    def test_an_interrupted_command_stops_its_engine(self):
+        # KeyboardInterrupt while the engine runs (Ctrl-C in a notebook): the engine is asked to stop (SIGINT), not left running.
+        record = self.folder / "record.txt"
+        self.stand_in("import signal, time\n"
+                      f"signal.signal(signal.SIGINT, lambda *unused: (open({str(record)!r}, 'w').write('stopped'), sys.exit(130)))\n"
+                      "print('started', flush=True)\nwhile True: time.sleep(0.05)")
+        original = konjugate.sys.stdout.write
+        def interrupt(text):
+            original(text)
+            if text.startswith("started"):
+                raise KeyboardInterrupt
+        self.addCleanup(setattr, konjugate.sys.stdout, "write", original)
+        konjugate.sys.stdout.write = interrupt
+        with self.assertRaises(KeyboardInterrupt):
+            konjugate.command("run", progress=True)
+        konjugate.sys.stdout.write = original
+        self.assertEqual(record.read_text(encoding="utf-8"), "stopped")
+
+    def test_a_batch_in_a_folder_of_its_own_is_removed_with_its_result(self):
+        # batch() without output_dir makes a folder of its own, removed by remove() (or when the result is no longer used).
+        self.stand_in("import json, os, sys\n"
+                      "folder = sys.argv[sys.argv.index('--output-dir') + 1]\n"
+                      "os.makedirs(folder, exist_ok=True)\n"
+                      "open(os.path.join(folder, 'batch.json'), 'w').write(json.dumps({'rows': 1, 'succeeded': 1, 'failed': 0, 'runs': []}))")
+        result = konjugate.batch(EXAMPLE, {"Conduction.conductance": [1]})
+        folder = result.output_dir
+        self.assertTrue(folder.is_dir())
+        result.remove()
+        self.assertFalse(folder.exists())
+        kept = self.folder / "kept"
+        konjugate.batch(EXAMPLE, {"Conduction.conductance": [1]}, output_dir=kept).remove()
+        self.assertTrue(kept.is_dir(), "a folder the caller named is theirs")
+        again = konjugate.batch(EXAMPLE, {"Conduction.conductance": [1]})
+        folder = again.output_dir
+        del again
+        import gc
+        gc.collect()
+        self.assertFalse(folder.exists())
+
+    def test_summary_names_with_commas_are_quoted(self):
+        self.assertEqual(konjugate._summary_item("Hot body.temperature"), "Hot body.temperature")
+        self.assertEqual(konjugate._summary_item("Hot, body.temperature"), '"Hot, body.temperature"')
+        self.assertEqual(konjugate._summary_item('max(Say "hi".x)'), '"max(Say ""hi"".x)"')
+
+
 class UntrustedBatchFolders(unittest.TestCase):
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory(prefix="konjugateTest-")

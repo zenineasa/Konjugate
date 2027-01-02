@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Konjugate's MCP server (docs/proposals/mcpServer.md, stage 1): the protocol, the folder it keeps to, and a model built, run, saved,
 // changed "in the app" and read back, through the server as an agent's client drives it.
@@ -500,7 +500,6 @@ test('an agent fits a relationship array\'s own parameter, one value for every m
 test('an agent validates, runs and fits a model with a large relationship array without the server making its members', { skip: !existsSync(enginePath) && 'the engine is not built', timeout: 600000 }, async (t) => {
     const { largeModel } = await import('../benchmarks/largeModels/models.mjs');
     const { membersMade, resetMembersMade } = await import('../src/modelRelationships.mjs');
-    const { executionDocument } = await import('../src/mcpServer/tools.mjs');
     const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
     const server = await serverOver(folder, []);
     t.after(async () => {
@@ -522,9 +521,7 @@ test('an agent validates, runs and fits a model with a large relationship array 
         return { model, document };
     };
     resetMembersMade();
-    const { document } = await swarm(1000);
-    // What the engine is given: the array as the file holds it, one sentinel among the relationships.
-    assert.equal(executionDocument(document).edges.length, 1);
+    await swarm(1000);
     // A handful at most: one member for each role a node has in it, which saying the kinds of states reads.
     assert.ok(membersMade() <= 10, `Opening and validating the 499,500 pulses made ${membersMade()} members.`);
 

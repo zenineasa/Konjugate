@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync, createHash } from 'node:crypto';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -285,16 +285,28 @@ try {
     await writeFile(settingsPath, JSON.stringify({ version: 1, cpp: { compilerPath: '', choice: 'konjugate' }, python: { interpreterPath: '', use: '' } }));
 
     // The one an installation carries, unpacked into the toolchains folder when first needed, its progress said as JSON for the app.
+    // Unpacking it removes the other copies of the compiler only this installation, or installations no longer on this computer, used: not
+    // one another installation still here (another engine sharing the folder) uses.
     const fresh = join(directory, 'freshToolchains');
-    const carried = await runWith(await installation('carrying', true), fresh, join(directory, 'cache2'));
+    const carrying = await installation('carrying', true);
+    const owner = await realpath(join(directory, 'carrying', 'toolchains'));
+    const others = { 'zig-0.16.0-x-000000000000': [owner], 'zig-0.16.1-x-111111111111': [owner, await realpath(join(directory, 'bare'))],
+        'zig-0.16.2-x-222222222222': [join(directory, 'uninstalled')], 'zig-0.16.3-x-333333333333': [] };
+    for (const [name, owners] of Object.entries(others)) {
+        await mkdir(join(fresh, name), { recursive: true });
+        if (owners.length) await writeFile(join(fresh, name, '.konjugate-owners'), owners.map((line) => `${line}\n`).join(''));
+    }
+    const carried = await runWith(carrying, fresh, join(directory, 'cache2'));
     assert.equal(carried.code, 0, carried.stderr);
     const phases = phasesOf(carried.stderr);
     assert.ok(phases.includes('unpacking') && phases.includes('warming') && phases.at(-1) === 'ready', `Unpacked, warmed and ready, said as it went (${phases.join(', ')}).`);
     const unpacked = join(fresh, `zig-0.17.1-${platform}-${zig.sha256.slice(0, 12)}`);
     assert.equal((await readFile(join(unpacked, '.konjugate-verified'), 'utf8')).trim(), zig.sha256);
     assert.equal(sha256(await readFile(join(unpacked, 'zig'))), sha256(Buffer.from(zigStandIn)));
+    assert.equal(await readFile(join(unpacked, '.konjugate-owners'), 'utf8'), `${owner}\n`, 'The copy names the installation that unpacked it.');
+    assert.deepEqual((await readdir(fresh)).filter((name) => name.startsWith('zig-0.16')), ['zig-0.16.1-x-111111111111'], 'Only the copy another installation here uses is kept.');
 
-    console.log(`✓ toolchains: the engine carries the app's release keys; toolchains install fetches, checks and unpacks a release's toolchains where the app does, once, and refuses a damaged or lying archive, another signer or version, a toolchain the release lacks, a missing release and a wrong command; a run finds the compiler installed in its toolchains folder, or packed beside the engine, and builds with it; this computer's Python is looked for once until the PATH or the program changes.`);
+    console.log(`✓ toolchains: the engine carries the app's release keys; toolchains install fetches, checks and unpacks a release's toolchains where the app does, once, and refuses a damaged or lying archive, another signer or version, a toolchain the release lacks, a missing release and a wrong command; a run finds the compiler installed in its toolchains folder, or packed beside the engine, and builds with it, removing other copies only it or a removed installation used; this computer's Python is looked for once until the PATH or the program changes.`);
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

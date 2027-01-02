@@ -111,6 +111,11 @@ test('the engine\'s app events are read from its standard error: progress handed
     const python = appEventReader();
     python.append('ENGINE_FAILURE: Konjugate\'s Python could not be prepared: venv failed\nPREPARATION_REFUSED {"code":"pythonNotPrepared","values":{"reason":"venv failed"}}\n');
     assert.deepEqual([python.pluginRefusal().key, python.pluginRefusal().values], ['engine.python.notPrepared', { reason: 'venv failed' }]);
+    // A relationship array the engine's preparation cannot read, said as src/relationshipArrays.mjs said it.
+    const array = appEventReader();
+    array.append('RELATIONSHIP_ARRAY_INVALID: The relationship array “Pulses” cannot be read (Body has no state pressure).\n'
+        + 'PREPARATION_REFUSED {"code":"relationshipArrayInvalid","values":{"name":"Pulses","messageKey":"projectFile.document.relationshipArrayInvalid"}}\n');
+    assert.deepEqual([array.pluginRefusal().key, array.pluginRefusal().values], ['projectFile.document.relationshipArrayInvalid', { name: 'Pulses' }]);
     assert.equal(appEventReader().pluginRefusal(), null);
 });
 

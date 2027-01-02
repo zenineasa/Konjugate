@@ -173,7 +173,10 @@ try {
         delete copy.edges[0].equationModel;
         return copy;
     })(thermalDocument));
-    await refused(['run', broken, '--target-time', '1'], 'MODEL_INVALID', 2, {});
+    // The model's errors, in the message and every one in the report.
+    const invalid = await refused(['run', broken, '--target-time', '1'], 'MODEL_INVALID', 2, { issues: [{ code: 'edgeEquationInvalid',
+        message: String.raw`Equation requires a valid executable expression: \mathrm{noSuchState} could not be read.`, location: { kind: 'edge', entityId: String(thermalDocument.edges[0].id), field: 'equation' } }] });
+    assert.match(invalid.message, /^The model must pass validation before it can run: Equation requires a valid executable expression/);
     const coarse = await project(model((document) => { document.runConfigurations = [{ id: 50, name: 'Coarse', globalTimeStep: 1, outputInterval: 1 }];
         document.activeRunConfigurationId = 50;
     }));

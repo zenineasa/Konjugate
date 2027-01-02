@@ -18,7 +18,7 @@
 import { createHash, createPublicKey, randomBytes, verify as verifySignature } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import {
-    chmod, lstat, mkdir, open, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile
+    chmod, lstat, mkdir, open, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, writeFile
 } from 'node:fs/promises';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -437,7 +437,7 @@ async function readDescriptor(path) {
 
 // Waits for, then holds, a lock file beside the toolchains, so two windows never unpack one toolchain at once. A lock older than
 // `staleMs` (a crashed app) is taken over.
-async function withLock(path, action, { staleMs = 10 * 60 * 1000, pollMs = 250, timeoutMs = 15 * 60 * 1000 } = {}) {
+export async function withLock(path, action, { staleMs = 10 * 60 * 1000, pollMs = 250, timeoutMs = 15 * 60 * 1000 } = {}) {
     const started = Date.now();
     for (;;) {
         try {
@@ -522,15 +522,22 @@ export function unpackedDirectory(dataDirectory, descriptor) {
 export async function ensureToolchain({ resourcesDirectory, descriptorFile, dataDirectory, repairUrl = null, fetchImpl = globalThis.fetch, onProgress = () => {} }) {
     const descriptor = await readDescriptor(join(resourcesDirectory, descriptorFile));
     const directory = unpackedDirectory(dataDirectory, descriptor);
+    const owner = await installationOf(resourcesDirectory);
     const isReady = async () => {
         const marker = await readFile(join(directory, verifiedMarkerName), 'utf8').catch(() => '');
         return marker.trim() === descriptor.sha256 && (await checkUnpacked(directory, { hashes: false })).length === 0;
     };
-    if (await isReady()) return { directory, descriptor, prepared: false };
+    if (await isReady()) {
+        await addOwner(directory, owner);
+        return { directory, descriptor, prepared: false };
+    }
     const toolchains = join(dataDirectory, 'toolchains');
     await mkdir(toolchains, { recursive: true });
     return withLock(join(toolchains, `${descriptor.name}.lock`), async () => {
-        if (await isReady()) return { directory, descriptor, prepared: false };
+        if (await isReady()) {
+            await addOwner(directory, owner);
+            return { directory, descriptor, prepared: false };
+        }
         onProgress({ phase: 'checking', done: 0, total: descriptor.size });
         let archive = join(resourcesDirectory, descriptor.file);
         const shipped = await stat(archive).then((info) => info.size === descriptor.size, () => false) && (await sha256OfFile(archive)) === descriptor.sha256;
@@ -559,24 +566,48 @@ export async function ensureToolchain({ resourcesDirectory, descriptorFile, data
             if (problems.length) throw new ToolchainError('incomplete', `The unpacked toolchain is not whole: ${problems.slice(0, 5).join('; ')}.`, { problems });
             await rm(directory, { recursive: true, force: true });
             await rename(staging, directory);
+            await addOwner(directory, owner);
             await writeFile(join(directory, verifiedMarkerName), `${descriptor.sha256}\n`);
         } catch (error) {
             await rm(staging, { recursive: true, force: true });
             throw error;
         }
-        await removeOtherVersions(dataDirectory, descriptor.name, directory);
+        await removeOtherVersions(dataDirectory, descriptor.name, directory, owner);
         return { directory, descriptor, prepared: true };
     });
 }
 
-// Removes every unpacked copy of toolchain `name` but `keep` (and any half-unpacked folder).
-export async function removeOtherVersions(dataDirectory, name, keep) {
+// Who uses an unpacked copy: `.konjugate-owners` in it, a line per installation that unpacked or used it (engine/src/toolchains.cpp keeps
+// the same file). An installation is named by the folder its archives come from (the app's resources/toolchains; the engine on its own by
+// its own folder).
+const ownersFileName = '.konjugate-owners';
+const installationOf = (folder) => realpath(folder).catch(() => resolve(folder));
+async function ownersOf(directory) {
+    const text = await readFile(join(directory, ownersFileName), 'utf8').catch(() => '');
+    return text.split('\n').map((line) => line.trim()).filter(Boolean);
+}
+async function addOwner(directory, owner) {
+    if (!owner) return;
+    const owners = await ownersOf(directory);
+    if (owners.includes(owner)) return;
+    // A copy in a folder that cannot be written in is used all the same.
+    await writeFile(join(directory, ownersFileName), [...owners, owner].map((line) => `${line}\n`).join('')).catch(() => {});
+}
+const exists = (path) => stat(path).then(() => true, () => false);
+
+// Removes the unpacked copies of toolchain `name` but `keep` that no other installation may still use: one `owner` alone uses (this
+// installation's older version, as an update leaves it), one whose every user is gone from this computer, and one unpacked before copies
+// named their users. A copy another installation uses (a pip or downloaded engine at another version sharing the folder) is kept.
+export async function removeOtherVersions(dataDirectory, name, keep, owner = null) {
     const toolchains = join(dataDirectory, 'toolchains');
     const names = await readdir(toolchains).catch(() => []);
     for (const entry of names) {
         const path = join(toolchains, entry);
         // Unpacked copies only (`<name>-<version>-<platform>-<12 hex>`): not the lock, a copy still being unpacked, or Zig's `zig-cache`.
-        if (entry.startsWith(`${name}-`) && /-[0-9a-f]{12}$/.test(entry) && !entry.includes('.partial-') && path !== keep) await rm(path, { recursive: true, force: true });
+        if (!entry.startsWith(`${name}-`) || !/-[0-9a-f]{12}$/.test(entry) || entry.includes('.partial-') || path === keep) continue;
+        const owners = await ownersOf(path);
+        const used = await Promise.all(owners.map(async (other) => other !== owner && await exists(other)));
+        if (!used.some(Boolean)) await rm(path, { recursive: true, force: true });
     }
 }
 

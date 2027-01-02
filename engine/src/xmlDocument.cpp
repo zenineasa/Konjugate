@@ -3,6 +3,7 @@
 #include "xmlDocument.hpp"
 
 #include <cctype>
+#include <unordered_set>
 
 namespace konjugate::xml {
 
@@ -146,6 +147,9 @@ private:
         ++at_; // '<'
         Element element;
         element.name = name();
+        // Names already given, looked up by hash once there are more than a few (an element with a hundred thousand attributes would
+        // otherwise be checked in quadratic time).
+        std::unordered_set<std::string> given;
         for (;;) {
             const bool spaced = at_ < text_.size() && space(text_[at_]);
             skipSpace();
@@ -165,8 +169,14 @@ private:
             const auto raw = text_.substr(at_, end - at_);
             if (raw.find('<') != std::string_view::npos) fail("Attribute '" + attributeName + "' holds a '<'.");
             at_ = end + 1;
-            if (element.attribute(attributeName)) fail("Attribute '" + attributeName + "' is repeated.");
+            const auto repeated = [&] {
+                if (element.attributes.size() < 16) return element.attribute(attributeName) != nullptr;
+                if (given.empty()) for (const auto& [earlier, value] : element.attributes) given.insert(earlier);
+                return given.contains(attributeName);
+            }();
+            if (repeated) fail("Attribute '" + attributeName + "' is repeated.");
             element.attributes.emplace_back(std::move(attributeName), trimmed(entitiesRead(raw)));
+            if (!given.empty()) given.insert(element.attributes.back().first);
         }
         std::string text;
         for (;;) {

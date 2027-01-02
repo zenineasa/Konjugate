@@ -64,6 +64,8 @@ struct ChosenConfiguration {
     boost::property_tree::ptree tree;
     std::string name;
     std::optional<double> targetTime;
+    // The configuration as it is used, as JSON text: what a batch's identity hashes, so a configuration file changed between slices is seen.
+    std::string text;
 };
 // src/cliArgs.mjs matchRunConfiguration: by name, id or .json file, else the active one, the first, or the default.
 ChosenConfiguration chooseConfiguration(const jsonText::Value& document, const boost::property_tree::ptree& tree, const std::optional<std::string>& requested);

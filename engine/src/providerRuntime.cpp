@@ -1,5 +1,6 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
+#include "runFolders.hpp"
 #include "providerRuntime.hpp"
 #include "childProcess.hpp"
 #include "cppToolchain.hpp"
@@ -103,6 +104,8 @@ std::string preparePythonProviderSource(const std::string& source, const Provide
         ? std::filesystem::temp_directory_path() / "konjugateProviders"
         : std::filesystem::path(config.buildDirectory);
     const auto providerDirectory = buildRoot / hash;
+    // A build kept in the cache is marked used, so pruning the cache keeps it (runFolders.hpp pruneCache).
+    if (!config.buildDirectory.empty()) markUsed(providerDirectory);
     const auto sourcePath = providerDirectory / "relationship.py";
 
     if (!std::filesystem::exists(sourcePath)) {
@@ -174,6 +177,7 @@ std::string buildCppProvider(const std::string& givenSource, const ProviderConfi
         ? std::filesystem::temp_directory_path() / "konjugateProviders"
         : std::filesystem::path(config.buildDirectory);
     const auto providerDirectory = buildRoot / hash;
+    if (!config.buildDirectory.empty()) markUsed(providerDirectory);
 #ifdef _WIN32
     const auto artifactPath = providerDirectory / (sharedLibrary ? "provider.dll" : "provider.exe");
 #elif defined(__APPLE__)

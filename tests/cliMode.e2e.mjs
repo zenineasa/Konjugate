@@ -13,7 +13,7 @@
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -269,6 +269,40 @@ test('batch and batch-merge go to the engine, which names itself konjugate, and 
     assert.match(usage.stderr, /^INVALID_USAGE: batch needs a project\. Usage: konjugate batch <project\.kjt>/m);
 });
 
+test('fit, infer, inspect and capabilities go to the engine too, giving the engine\'s own answers', async () => {
+    const { decodeFittingReport } = await import('../src/reportProtocol.mjs');
+    const capabilities = [await konjugate(['capabilities']), await konjugate(['capabilities'], { alone: true })];
+    assert.equal(capabilities[0].code, 0, capabilities[0].stderr);
+    assert.equal(capabilities[0].stdout, capabilities[1].stdout);
+    // A fit of the example's conductance to readings of its hot body: the same report through the app as from the engine on its own (but the
+    // time it took).
+    const tuned = await projectFrom('tuned.kjt', (document) => { document.edges[0].parameters[0].tuning = { minimum: 10, maximum: 100 }; });
+    const measured = join(folder, 'measured.csv');
+    await writeFile(measured, `time,temperature\n${Array.from({ length: 11 }, (unused, index) => `${index / 2},${360 - index}`).join('\n')}\n`);
+    const reports = [];
+    for (const alone of [false, true]) {
+        const report = join(folder, `fit${alone ? 'Alone' : 'App'}.bin`);
+        const fitted = await konjugate(['fit', tuned, measured, '--report', report, '--max-iterations', '5'], { alone, timeout: 120000 });
+        assert.ok(fitted.code === 0 || fitted.code === 1, fitted.stderr);
+        const { elapsedSeconds: unusedSeconds, ...rest } = decodeFittingReport(await readFile(report));
+        reports.push(rest);
+    }
+    assert.deepEqual(reports[0], reports[1]);
+    // Inferring relationships from a table, and inspecting a project: the engine's bytes.
+    const series = join(folder, 'series.csv');
+    await writeFile(series, `time,a,b\n${Array.from({ length: 60 }, (unused, index) => `${index * 0.1},${Math.exp(-0.1 * index)},${1 - Math.exp(-0.1 * index) + 0.01 * Math.sin(index)}`).join('\n')}\n`);
+    for (const [command, args] of [['infer', [series]], ['inspect', [example]]]) {
+        const bytes = [];
+        for (const alone of [false, true]) {
+            const report = join(folder, `${command}${alone ? 'Alone' : 'App'}.bin`);
+            const answer = await konjugate([command, ...args, '--report', report], { alone });
+            assert.equal(answer.code, 0, answer.stderr);
+            bytes.push(await readFile(report));
+        }
+        assert.ok(bytes[0].equals(bytes[1]), `${command}: the app's --cli wrote other bytes than the engine`);
+    }
+});
+
 test('the start-up of --cli validate, measured', async (t) => {
     const time = async (alone) => {
         const started = performance.now();
@@ -301,6 +335,8 @@ test('a project that keeps its FMU runs from the command line, giving the number
     const output = join(folder, 'heatedRoomPid.csv');
     const { code, stdout, stderr } = await konjugate(['run', project, '--target-time', '14400', '--output-csv', output], { timeout: 600000 });
     assert.equal(code, 0, `${stdout}\n${stderr}`);
+    // Its FMU unpacked into the test profile's cache folder (KONJUGATE_INTERACTION_USER_DATA), never the person's own.
+    assert.ok((await readdir(join(folder, 'profile', 'engineCache', 'fmus'))).some((name) => /^[0-9a-f]{64}$/.test(name)), 'The FMU was unpacked into the profile\'s engineCache.');
     const [header, ...rows] = (await readFile(output, 'utf8')).trim().split('\n').map((line) => line.split(','));
     const column = (name) => {
         const index = header.indexOf(name);

@@ -20,7 +20,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,7 @@ await writeFile(settingsPath, JSON.stringify({ version: 1, cpp: { compilerPath: 
 function engine(args, { environment = {}, argv0 = undefined, onSpawn = null } = {}) {
     return new Promise((resolve, reject) => {
         const env = { ...process.env, KONJUGATE_PROVIDER_SETTINGS: settingsPath };
-        for (const key of ['KONJUGATE_PASSWORD', 'KONJUGATE_BATCH_PROCESSES', 'KONJUGATE_BATCH_TEST_END_AT_ROW']) delete env[key];
+        for (const key of ['KONJUGATE_PASSWORD', 'KONJUGATE_BATCH_PROCESSES', 'KONJUGATE_BATCH_TEST_END_AT_ROW', 'KONJUGATE_BATCH_TEST_END_AFTER_ROW']) delete env[key];
         Object.assign(env, environment);
         for (const [key, value] of Object.entries(environment)) if (value === undefined) delete env[key];
         const child = spawn(executable, args, { env, ...(argv0 ? { argv0 } : {}), stdio: ['ignore', 'pipe', 'pipe'] });
@@ -338,7 +338,74 @@ const serialBytes = await folderBytes(serial);
         const name = `runs/${rowName(row, 100)}.csv`;
         assert.equal((await folderBytes(ended))[name], serialBytes[name], `row ${row} after a process ended`);
     }
-    console.log('batch: failed rows recorded with their codes while the others finish, and a process that ended fails only its row.');
+    // A process that ended under a row says nothing about the row: a merge takes the row from a folder where it ran (in either order, and
+    // into a folder holding the crash), and the batch run again into its folder runs it, and only it.
+    const crashedCopy = join(directory, 'endedCopy');
+    await cp(ended, crashedCopy, { recursive: true });
+    for (const [folders, name] of [[[crashedCopy, serial], 'crashFirst'], [[serial, crashedCopy], 'crashLast']]) {
+        const merged = await engine(['batch-merge', ...folders, '--output-dir', join(directory, name)]);
+        assert.equal(merged.code, 0, `${name}: ${merged.stderr}`);
+        assertSameFolders(serialBytes, await folderBytes(join(directory, name)), `a merge of a crashed row and the same row run (${name})`);
+    }
+    const intoCrash = join(directory, 'intoCrash');
+    await cp(ended, intoCrash, { recursive: true });
+    const mergedInto = await engine(['batch-merge', serial, '--output-dir', intoCrash]);
+    assert.equal(mergedInto.code, 0, mergedInto.stderr);
+    assertSameFolders(serialBytes, await folderBytes(intoCrash), 'a merge into a folder holding the crashed row');
+    const rerunCrashed = await batch(thermal, [...thermalArguments, '--output-dir', ended, '--jobs', '2']);
+    assert.equal(rerunCrashed.code, 0, rerunCrashed.stderr);
+    assert.match(rerunCrashed.stdout, /99 already there, 1 to run/);
+    assertSameFolders(serialBytes, await folderBytes(ended), 'the crashed row run again');
+    // A process that ends after writing its row's files, before it answers: its row is kept, and the next row it would have been handed
+    // runs in a new process, never taken for crashed.
+    const afterWrite = join(directory, 'endedAfterWrite');
+    const endingAfter = await engine(['batch', thermal, ...thermalArguments, '--output-dir', afterWrite, '--jobs', '3', ...folderArguments],
+        { environment: { KONJUGATE_BATCH_PROCESSES: '1', KONJUGATE_BATCH_TEST_END_AFTER_ROW: '3' } });
+    assert.equal(endingAfter.code, 0, endingAfter.stdout + endingAfter.stderr);
+    assertSameFolders(serialBytes, await folderBytes(afterWrite), 'a process that ended after writing its row');
+    console.log('batch: failed rows recorded with their codes while the others finish, a process that ended fails only its row, and that row is run again or merged from where it ran.');
+}
+
+// ---- A configuration file is part of the batch -------------------------------------------------------------------------------------------
+{
+    const configuration = join(directory, 'configuration.json');
+    await writeFile(configuration, JSON.stringify({ name: 'File', globalTimeStep: 0.01, outputInterval: 1, targetTime: 3 }));
+    const table = join(directory, 'fourRows.csv');
+    await writeFile(table, 'Conduction.conductance\n10\n20\n30\n40\n');
+    const slicesOf = (name) => [1, 2].map((index) => join(directory, `${name}${index}`));
+    const [first, second] = slicesOf('configured');
+    const sliced = await batch(thermal, ['--parameters', table, '--configuration', configuration, '--output-dir', first, '--slice', '1/2']);
+    assert.equal(sliced.code, 0, sliced.stderr);
+    assert.match(JSON.parse(await readFile(join(first, 'batch.json'), 'utf8')).configurationSha256, /^[0-9a-f]{64}$/);
+    // The file changed: resuming into the folder, or merging with a slice run with the changed file, is another batch.
+    await writeFile(configuration, JSON.stringify({ name: 'File', globalTimeStep: 0.01, outputInterval: 0.5, targetTime: 3 }));
+    const resumed = await batch(thermal, ['--parameters', table, '--configuration', configuration, '--output-dir', first]);
+    assert.equal(resumed.code, 3, resumed.stderr);
+    assert.match(resumed.stderr, /^BATCH_MISMATCH: The folder ".*" holds another batch \(its configurationSha256 differs\)/m);
+    const other = await batch(thermal, ['--parameters', table, '--configuration', configuration, '--output-dir', second, '--slice', '2/2']);
+    assert.equal(other.code, 0, other.stderr);
+    const merged = await engine(['batch-merge', first, second, '--output-dir', join(directory, 'configuredMerged')]);
+    assert.equal(merged.code, 3, merged.stderr);
+    assert.match(merged.stderr, /^BATCH_MISMATCH: ".*" holds another batch than ".*" \(its configurationSha256 differs\)/m);
+    console.log('batch: a configuration file changed between slices, or before a batch is resumed, is another batch.');
+}
+
+// ---- A summary name holding a comma ------------------------------------------------------------------------------------------------------
+{
+    const commaDocument = structuredClone(thermalDocument);
+    const hot = commaDocument.nodes.find((node) => node.name === 'Hot body');
+    hot.name = 'Hot, body';
+    const commaProject = join(directory, 'comma.kjt');
+    await writeFile(commaProject, await encodeProjectFile(JSON.stringify(commaDocument)));
+    const table = join(directory, 'commaRows.csv');
+    await writeFile(table, 'Conduction.conductance\n10\n20\n');
+    const output = join(directory, 'comma');
+    const result = await batch(commaProject, ['--parameters', table, '--target-time', '2', '--output-dir', output, '--summary', '"Hot, body.temperature", max("Hot, body.temperature")']);
+    assert.equal(result.code, 0, result.stderr);
+    const header = csvLines(await readFile(join(output, 'summary.csv'), 'utf8'))[0];
+    assert.equal(header, 'row,Conduction.conductance,status,code,"Hot, body.temperature","max(""Hot, body.temperature"")"');
+    assert.equal(csvLines(await readFile(join(output, 'summary.csv'), 'utf8')).length, 3);
+    console.log('batch: a summary output whose name holds a comma, given in quotes.');
 }
 {
     // Killed part way, then run again: only the rows not yet there run, and the folder ends as one never stopped.
@@ -363,9 +430,8 @@ const serialBytes = await folderBytes(serial);
     const resumed = await batch(thermal, [...thermalArguments, '--output-dir', stopped, '--jobs', '4']);
     assert.equal(resumed.code, 0, resumed.stderr);
     assert.match(resumed.stdout, new RegExp(`${there} already there, ${100 - there} to run`));
-    const resumedBytes = await folderBytes(stopped);
-    for (const name of Object.keys(resumedBytes).filter((file) => /\.tmp-[0-9a-f]+-[0-9]+$/.test(file))) delete resumedBytes[name];
-    assertSameFolders(serialBytes, resumedBytes, 'a stopped batch run again');
+    // A row file the kill left half written (`.tmp-<random>-<process>-<count>`) is taken away by the batch run again.
+    assertSameFolders(serialBytes, await folderBytes(stopped), 'a stopped batch run again');
     // A finished batch run again runs nothing and leaves its rows as they were.
     const before = (await stat(join(stopped, 'runs', 'row-050.csv'))).mtimeMs;
     const rerun = await batch(thermal, [...thermalArguments, '--output-dir', stopped]);
@@ -373,6 +439,17 @@ const serialBytes = await folderBytes(serial);
     assert.match(rerun.stdout, /100 already there, 0 to run\./);
     assert.equal((await stat(join(stopped, 'runs', 'row-050.csv'))).mtimeMs, before);
     assertSameFolders(serialBytes, await folderBytes(stopped), 'a finished batch run again');
+    // Half-written files: one whose engine has ended is taken away, one whose process is running (this test's) is left.
+    const ended = spawn(process.execPath, ['-e', '']);
+    await new Promise((done) => ended.once('close', done));
+    const leftover = join(stopped, 'runs', `row-001.json.tmp-abc-${ended.pid}-0`);
+    const writing = join(stopped, 'runs', `row-002.json.tmp-abc-${process.pid}-0`);
+    await writeFile(leftover, 'half');
+    await writeFile(writing, 'half');
+    assert.equal((await batch(thermal, [...thermalArguments, '--output-dir', stopped])).code, 0);
+    assert.ok(!existsSync(leftover), 'a killed engine\'s half-written file is taken away');
+    assert.ok(existsSync(writing), 'a file a running process writes is left');
+    await rm(writing);
     console.log(`batch: killed after ${there} rows (${killed.signal ?? 'finished first'}), run again, only the rest ran and the folder is the same.`);
 }
 

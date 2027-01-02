@@ -7,6 +7,7 @@
 // Each function names the one it ports; a JavaScript `undefined` is a member left out.
 
 #include "documentPreparation.hpp"
+#include "messageArguments.hpp"
 
 #include <algorithm>
 #include <array>
@@ -255,6 +256,16 @@ struct Member {
     double targetPlace = 0;
 };
 
+// relationshipArrays.mjs invalid(): an array the project cannot be read with, refused by its code (exit 3 on the command line) with the app's
+// sentence, projectFile.document.relationshipArrayInvalid, said in the person's language from its name (PREPARATION_REFUSED); the reason only
+// in the English message, as the app kept it for the log.
+[[noreturn]] void invalidArray(const Value& record, const std::string& reason) {
+    const auto* name = orElse(get(&record, "name"), orElse(get(&record, "id"), nullptr));
+    const auto nameText = name ? templateText(name) : std::string("?");
+    throw CodedError("relationshipArrayInvalid", "The relationship array \u201c" + nameText + "\u201d cannot be read (" + reason + ").",
+        MessageArguments().text("name", nameText).text("messageKey", "projectFile.document.relationshipArrayInvalid"));
+}
+
 // arrayMembers: every member in the pattern's order, a hole (a node that is null) skipped with its index counted.
 // The most members an array is listed with here: a list of n nodes makes n(n−1) ordered pairs, so a few kilobytes of ids could ask for
 // billions (and the memory they take) before anything else looks at it.
@@ -264,8 +275,7 @@ std::vector<Member> arrayMembers(const Value& record) {
     std::vector<Member> found;
     const auto* members = get(&record, "members");
     if (const double count = memberCount(members); count > maximumArrayMembers) {
-        throw std::runtime_error("The relationship array " + templateText(get(&record, "id")) + " has " + jsonText::numberText(count) + " members, more than " +
-            jsonText::numberText(maximumArrayMembers) + ".");
+        invalidArray(record, "it has " + jsonText::numberText(count) + " members, more than " + jsonText::numberText(maximumArrayMembers));
     }
     if (isText(get(members, "pattern"), "pairs")) {
         const auto& pairs = itemsOf(get(members, "pairs"));
@@ -316,11 +326,6 @@ Value arrayMemberName(const Value& record, const Member& member) {
     return text(name + " " + jsonText::numberText(member.sourcePlace) + "\u2013" + jsonText::numberText(member.targetPlace));
 }
 
-[[noreturn]] void invalidArray(const Value& record, const std::string& reason) {
-    const auto* name = orElse(get(&record, "name"), orElse(get(&record, "id"), nullptr));
-    throw std::runtime_error("The relationship array \u201c" + (name ? templateText(name) : std::string("?")) + "\u201d cannot be read (" + reason + ").");
-}
-
 // expandMember: member `member` as an ordinary relationship (withArrayId false).
 Value expandMember(const Value& record, const Member& member, const NodesById& byId) {
     const Value* ends[2] = {nodeWithId(byId, member.source), nodeWithId(byId, member.target)};
@@ -328,7 +333,7 @@ Value expandMember(const Value& record, const Member& member, const NodesById& b
         if (!value.isString()) return value;
         if (key == "nodeId" && (value.text == "source" || value.text == "target")) {
             const auto* end = ends[value.text == "source" ? 0 : 1];
-            if (!end) throw std::runtime_error("A relationship array names a node the model does not have.");
+            if (!end) invalidArray(record, "a member node is not in the model");
             const auto* id = get(end, "id");
             return id ? *id : Value();
         }
@@ -508,11 +513,13 @@ std::optional<Derived> deriveArray(const Value& shape, const std::map<double, Va
         auto key = sharedPart(definition);
         candidates.push_back({&member, &edge, std::move(definition), std::move(key)});
     }
+    // Each shared part's count, in the order each first comes (the JS Map's), found by hash: an array whose members all differ has as many.
     std::vector<std::pair<std::string, std::size_t>> counts;
+    std::unordered_map<std::string_view, std::size_t> countAt;
     for (const auto& candidate : candidates) {
-        auto entry = std::find_if(counts.begin(), counts.end(), [&](const auto& item) { return item.first == candidate.key; });
-        if (entry == counts.end()) counts.emplace_back(candidate.key, 1);
-        else ++entry->second;
+        const auto [entry, added] = countAt.try_emplace(candidate.key, counts.size());
+        if (added) counts.emplace_back(candidate.key, 1);
+        else ++counts[entry->second].second;
     }
     const std::optional<std::string> previousKey = previous ? std::optional<std::string>(sharedPart(*previous)) : std::nullopt;
     const std::pair<std::string, std::size_t>* chosen = nullptr;
@@ -1733,5 +1740,7 @@ std::string preparedDocumentText(OpenedProject& opened) {
     prepareDocument(document);
     return jsonText::stringify(document);
 }
+
+std::string preparationRefusalCode(const std::string& code) { return code == "relationshipArrayInvalid" ? "RELATIONSHIP_ARRAY_INVALID" : std::string(); }
 
 }

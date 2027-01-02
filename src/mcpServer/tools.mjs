@@ -16,11 +16,9 @@ import { basename, dirname, join, relative } from 'node:path';
 import { applyAssistantProposal, assistantComponentEntry, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { modelFingerprint } from '../scenarios.mjs';
 import { assistantRulesText } from '../assistantCoverage.mjs';
-import { applyRootPortSignals } from '../components.mjs';
 import { algebraicStatesRequirement, markAlgebraicStates } from '../algebraicStates.mjs';
-import { engineDocument } from '../edgeGroups.mjs';
 import { issueMessage, findingMessage } from '../engineMessages.mjs';
-import { fitWithEngine, resultForProject, startEngineRun, validateWithEngine } from '../engineAdapter.mjs';
+import { fitWithEngine, preparedWithEngine, resultForProject, startEngineRun, validateWithEngine } from '../engineAdapter.mjs';
 import { exampleIdFromFileName, listExampleFiles } from '../exampleCatalog.mjs';
 import { exampleAppLinkUrl, exampleLinkUrl } from '../exampleLink.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
@@ -35,8 +33,7 @@ import { equalityToleranceRequirement } from '../equalityTolerance.mjs';
 import { fittedPartsRequirement } from '../fittedParts.mjs';
 import { solvedSettlingRingsRequirement } from '../ratesAndUpdates.mjs';
 import { maximumFileBytes } from './workspace.mjs';
-import { executionProjectDocument } from '../subsystems.mjs';
-import { arrayParameterIds, arrayTuningVariables, fileFormOfHeld, withArrayLiveLinked, heldRelationshipArrays, relationshipArraysRequirement, withArrayTuningLinked } from '../relationshipArrays.mjs';
+import { arrayParameterIds, arrayTuningVariables, fileFormOfHeld, heldRelationshipArrays, relationshipArraysRequirement, withArrayTuningLinked } from '../relationshipArrays.mjs';
 import { modelRelationships } from '../modelRelationships.mjs';
 import { ToolInputError } from './protocol.mjs';
 import { appNotOpen } from './appLink.mjs';
@@ -54,13 +51,6 @@ const keptRuns = 8;
 const offeredMethods = integrationMethods.filter((method) => method.offered !== false).map((method) => method.id);
 // Adaptive, as the Run dialog calls it.
 const defaultMethod = 'dormandPrince54';
-
-// The document as the engine runs it, prepared as the engine prepares the project it is given (docs/proposals/engineCommandLine.md,
-// stage 2): a component's ports, subsystems opened up, relationship groups taken out, and every relationship array packed as a file holds
-// it, which the engine expands itself, so no member is made here however many an array has (docs/relationshipArrays.md). Only to name
-// the states and nodes of a run's results (entityIndex): the engine is given the project as it is.
-// An array's live parameter linked first to the shared parameter the engine changes for every member.
-export const executionDocument = (document) => engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(document))));
 
 const emptyModel = () => ({
     format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], nodes: [], edges: []
@@ -406,7 +396,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             clearInterval(ticker);
         }
         const samples = (ran.times ?? []).map((time, index) => ({ time, states: ran.stateIds.map((stateId, column) => ({ stateId, value: ran.values[index][column] })) }));
-        const { states, names } = entityIndex(executionDocument(entry.document));
+        // Named from the project as the engine prepared it, whose states the run's are (its components opened up).
+        const { states, names } = entityIndex(await preparedWithEngine(JSON.stringify(entry.document), engineOptions));
         const summary = summarizeSamples(samples, states);
         // As the app lists them once a run has completed: an early growth finding only where a confirming check also flagged its node.
         const findings = reportedFindings(ran.findings, ran.lifecycle).map((finding) => {
@@ -710,7 +701,9 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
                 ...Object.fromEntries(Object.entries(saved).filter(([key]) => !['id', 'name'].includes(key))),
                 name: 'Agent run', targetTime, globalTimeStep, outputInterval: interval, method: method ?? (saved.method && saved.method !== 'nodeByNode' ? saved.method : defaultMethod)
             };
-            const prepared = executionDocument(entry.document);
+            // The states named from the project as the engine prepares it, asked while it runs.
+            const preparing = preparedWithEngine(JSON.stringify(entry.document), engineOptions);
+            preparing.catch(() => {});
             const started = Date.now();
             const execution = await startEngineRun(JSON.stringify(entry.document), configuration, engineOptions, { retainResult: true, checkpoints: 'none' });
             if (!execution.available) throw new Error('Konjugate\'s engine was not found, so the model could not be run.');
@@ -738,7 +731,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
                 signal.removeEventListener('abort', onAbort);
             }
             const wallSeconds = round((Date.now() - started) / 1000);
-            const { states, names } = entityIndex(prepared);
+            const { states, names } = entityIndex(await preparing);
             const summary = summarizeSamples(result.samples ?? [], states);
             const findings = reportedFindings(result.stabilityFindings, result.lifecycle).map((finding) => {
                 const about = names.get(String(finding.stateId)) ?? names.get(String(finding.nodeId));

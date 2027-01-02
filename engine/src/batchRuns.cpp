@@ -12,6 +12,7 @@
 #include "samplingDesign.hpp"
 #include <boost/property_tree/ptree.hpp>
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <cerrno>
 #include <cmath>
@@ -40,7 +41,11 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <signal.h>
 #include <unistd.h>
+#endif
+#if defined(__linux__)
+#include <sched.h>
 #endif
 
 namespace konjugate {
@@ -571,21 +576,37 @@ struct SummaryOutput {
     double stateId = 0;
 };
 
+// --summary's outputs, separated by commas outside parentheses; a name holding a comma (or a quote) may be given in double quotes, its
+// quotes doubled, as a CSV field is.
 std::vector<std::string> splitSummary(const std::string& text) {
     std::vector<std::string> items;
     std::string current;
     int depth = 0;
-    for (const char character : text) {
+    bool quoted = false, wasQuoted = false;
+    for (std::size_t at = 0; at < text.size(); ++at) {
+        const char character = text[at];
+        if (quoted) {
+            if (character == '"' && at + 1 < text.size() && text[at + 1] == '"') { current += '"'; ++at; }
+            else if (character == '"') quoted = false;
+            else current += character;
+            continue;
+        }
+        if (character == '"' && jsonText::trim(current).empty() && depth == 0) {
+            current.clear();
+            quoted = wasQuoted = true;
+            continue;
+        }
         if (character == '(') ++depth;
         if (character == ')' && depth > 0) --depth;
         if (character == ',' && depth == 0) {
-            items.push_back(jsonText::trim(current));
+            items.push_back(wasQuoted ? current : jsonText::trim(current));
             current.clear();
-        } else {
+            wasQuoted = false;
+        } else if (!(wasQuoted && std::isspace(static_cast<unsigned char>(character)))) {
             current += character;
         }
     }
-    items.push_back(jsonText::trim(current));
+    items.push_back(wasQuoted ? current : jsonText::trim(current));
     items.erase(std::remove(items.begin(), items.end(), std::string()), items.end());
     return items;
 }
@@ -603,6 +624,15 @@ std::vector<SummaryOutput> resolveSummary(const Value& document, const std::stri
             if (item.size() > prefix.size() && item.rfind(prefix, 0) == 0 && item.back() == ')') {
                 output.aggregate = aggregate;
                 name = jsonText::trim(item.substr(prefix.size(), item.size() - prefix.size() - 1));
+                // max("Owner, with a comma.state"): the name in quotes, its quotes doubled.
+                if (name.size() >= 2 && name.front() == '"' && name.back() == '"') {
+                    std::string unquoted;
+                    for (std::size_t at = 1; at + 1 < name.size(); ++at) {
+                        unquoted += name[at];
+                        if (name[at] == '"' && name[at + 1] == '"') ++at;
+                    }
+                    name = unquoted;
+                }
                 break;
             }
         }
@@ -750,6 +780,28 @@ void makeFolder(const fs::path& path) {
         refuse("OUTPUT_UNWRITABLE", "Could not make the folder \"" + path.string() + "\": " + (error ? error.message() : std::string("it is not a folder")) + ".",
             valuesOf({{"path", path.string()}, {"reason", error ? error.message() : std::string("not a folder")}}), exitFailed);
     }
+}
+
+// The files a killed engine left half written in a batch's runs/ (`<row file>.tmp-<random>-<process>-<count>`, commandLine.cpp
+// temporaryBeside), taken away when the batch is run again: only those whose process has ended, so a file another engine is writing stays.
+void sweepHalfWritten(const fs::path& runs) {
+#if !defined(_WIN32)
+    std::error_code error;
+    std::vector<fs::path> gone;
+    for (fs::directory_iterator entry(runs, error), end; !error && entry != end; entry.increment(error)) {
+        const auto name = entry->path().filename().string();
+        const auto at = name.find(".tmp-");
+        if (at == std::string::npos) continue;
+        std::istringstream parts(name.substr(at + 5));
+        std::string random, process, count;
+        if (!std::getline(parts, random, '-') || !std::getline(parts, process, '-') || !std::getline(parts, count) || process.empty() || process.size() > 9 ||
+            !std::all_of(process.begin(), process.end(), [](char c) { return c >= '0' && c <= '9'; })) continue;
+        if (::kill(static_cast<pid_t>(std::stol(process)), 0) != 0 && errno == ESRCH) gone.push_back(entry->path());
+    }
+    for (const auto& path : gone) fs::remove(path, error);
+#else
+    (void)runs;
+#endif
 }
 
 // parameters.csv: a `row` column, then a column per parameter, a line per row, each value as String(number) writes it.
@@ -924,6 +976,8 @@ Batch prepareBatch(const Arguments& arguments) {
     project.set("sha256", Value::ofString(sha256Hex(projectBytes)));
     batch.identity.set("project", std::move(project));
     batch.identity.set("configuration", Value::ofString(batch.configurationName));
+    // Its contents too: a configuration file changed between slices, or before a batch is resumed, is another batch.
+    batch.identity.set("configurationSha256", Value::ofString(sha256Hex(chosen.text)));
     batch.identity.set("targetTime", Value::ofNumber(batch.targetTime));
     batch.identity.set("recordArrayParts", Value::ofBoolean(recordArrayParts));
     batch.identity.set("table", std::move(table.source));
@@ -1098,14 +1152,23 @@ void runRowsInWorkers(const Batch& batch, const Arguments& arguments, const std:
                 const auto at = next++;
                 if (at >= pending.size()) break;
                 const auto row = pending[at];
-                if (!worker) worker = start();
                 std::string reply;
                 bool answered = false;
-                try {
-                    worker->writeFrame(std::to_string(row));
-                    answered = worker->readFrame(reply, ChildProcess::noLimit);
-                } catch (const std::exception&) {
-                    answered = false;
+                // A worker that ended while it waited (killed between rows) cannot be handed the row: another is started for it, once.
+                for (int attempt = 0; attempt < 2; ++attempt) {
+                    if (!worker) worker = start();
+                    try {
+                        worker->writeFrame(std::to_string(row));
+                    } catch (const std::exception&) {
+                        worker.reset();
+                        continue;
+                    }
+                    try {
+                        answered = worker->readFrame(reply, ChildProcess::noLimit);
+                    } catch (const std::exception&) {
+                        answered = false;
+                    }
+                    break;
                 }
                 std::optional<RowRecord> record;
                 if (answered && reply == std::to_string(row)) {
@@ -1115,8 +1178,19 @@ void runRowsInWorkers(const Batch& batch, const Arguments& arguments, const std:
                     const auto parsed = jsonText::parse(reply.substr(8));
                     throw Refusal(jsonText::stringOf(parsed.member("code")), jsonText::stringOf(parsed.member("message")), parsed.member("values") ? *parsed.member("values") : Value::object(), exitFailed);
                 }
+                // A worker that did not answer has ended (or cannot be trusted to go on): the next row gets a new one, so a row is never
+                // taken for crashed because the one before it brought its process down.
+                std::string lastSaid;
+                if (!answered && worker) {
+                    std::istringstream lines(worker->diagnostics());
+                    for (std::string line; std::getline(lines, line);) if (!jsonText::trim(line).empty()) lastSaid = jsonText::trim(line);
+                    worker.reset();
+                }
                 // A worker that ended after writing the row's files whole (they are written atomically) but before answering ran it.
                 if (!record) record = readRecord(batch.runs, row, batch.width, batch.summary.size());
+                // A record of RUN_CRASHED left by an earlier batch is not this row's outcome: it runs again (batchCommand), and a worker that
+                // ended again leaves a new one.
+                if (record && !answered && record->code == "RUN_CRASHED") record.reset();
                 if (!record) {
                     std::error_code ignored;
                     fs::remove(batch.runs / (rowName(row, batch.width) + ".csv"), ignored);
@@ -1124,10 +1198,7 @@ void runRowsInWorkers(const Batch& batch, const Arguments& arguments, const std:
                     crashed.row = row;
                     crashed.code = "RUN_CRASHED";
                     // What it said last on its standard error, when it said anything.
-                    std::string last;
-                    std::istringstream lines(worker ? worker->diagnostics() : std::string());
-                    for (std::string line; std::getline(lines, line);) if (!jsonText::trim(line).empty()) last = jsonText::trim(line);
-                    crashed.message = "The process running this row ended before it finished" + (last.empty() ? std::string(".") : ": " + last);
+                    crashed.message = "The process running this row ended before it finished" + (lastSaid.empty() ? std::string(".") : ": " + lastSaid);
                     writeOutput(batch.runs / (rowName(row, batch.width) + ".json"), recordJson(crashed));
                     record = crashed;
                     worker.reset();
@@ -1214,6 +1285,8 @@ bool writeFrame(int fd, const std::string& payload) {
         std::string answer = payload;
         try {
             runRow(batch, *row, scratch);
+            // The test's stand-in for a process brought down after its row's files are written, before it answers.
+            if (const char* ending = std::getenv("KONJUGATE_BATCH_TEST_END_AFTER_ROW"); ending && payload == ending) std::_Exit(134);
         } catch (const Refusal& refusal) {
             auto object = Value::object();
             object.set("code", Value::ofString(refusal.code));
@@ -1228,12 +1301,63 @@ bool writeFrame(int fd, const std::string& payload) {
     finish(0);
 }
 
+// How many rows run at once when --jobs is not given: the processors this process may use. On Linux, those its affinity allows (a SLURM
+// job's or a container's CPUs, not the node's) and no more than its cgroup's CPU quota: std::thread::hardware_concurrency counts the whole
+// computer, and a 4-CPU job on a 128-core node would start 128 runs (and their memory). Elsewhere, the computer's.
+std::size_t availableProcessors() {
+    std::size_t count = std::max(1u, std::thread::hardware_concurrency());
+#if defined(__linux__)
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (::sched_getaffinity(0, sizeof set, &set) == 0) {
+        if (const int allowed = CPU_COUNT(&set); allowed > 0) count = std::min<std::size_t>(count, static_cast<std::size_t>(allowed));
+    }
+    const auto firstLine = [](const fs::path& path) {
+        std::ifstream stream(path);
+        std::string line;
+        std::getline(stream, line);
+        return line;
+    };
+    // The quota over the period, rounded up: cgroup v2's cpu.max ("max 100000" when there is none), else v1's cfs files.
+    const auto limitBy = [&](double quota, double period) {
+        if (quota > 0 && period > 0) count = std::min<std::size_t>(count, std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(quota / period))));
+    };
+    std::vector<fs::path> v2{"/sys/fs/cgroup/cpu.max"};
+    {
+        std::ifstream cgroups("/proc/self/cgroup");
+        for (std::string line; std::getline(cgroups, line);) {
+            if (line.rfind("0::", 0) == 0 && line.size() > 3) v2.insert(v2.begin(), fs::path("/sys/fs/cgroup") / fs::path(line.substr(3)).relative_path() / "cpu.max");
+        }
+    }
+    bool found = false;
+    for (const auto& path : v2) {
+        std::istringstream words(firstLine(path));
+        std::string quota;
+        double period = 0;
+        if (!(words >> quota >> period)) continue;
+        found = true;
+        if (quota != "max") limitBy(std::strtod(quota.c_str(), nullptr), period);
+        break;
+    }
+    if (!found) {
+        for (const auto* folder : {"/sys/fs/cgroup/cpu", "/sys/fs/cgroup/cpu,cpuacct"}) {
+            const auto quota = firstLine(fs::path(folder) / "cpu.cfs_quota_us");
+            const auto period = firstLine(fs::path(folder) / "cpu.cfs_period_us");
+            if (quota.empty() || period.empty()) continue;
+            limitBy(std::strtod(quota.c_str(), nullptr), std::strtod(period.c_str(), nullptr));
+            break;
+        }
+    }
+#endif
+    return count;
+}
+
 // ---- The commands -----------------------------------------------------------------------------------------------------------------------
 
 [[noreturn]] void batchCommand(const Arguments& arguments) {
     auto batch = prepareBatch(arguments);
     if (arguments.switches.contains("batch-worker")) workOnRows(batch);
-    std::size_t jobs = std::max(1u, std::thread::hardware_concurrency());
+    std::size_t jobs = availableProcessors();
     if (const auto given = arguments.value("jobs")) {
         const auto parsed = wholeNumber(*given, 1);
         if (!parsed || *parsed > 4096) refuse("INVALID_USAGE", "--jobs takes a whole number from 1, not \"" + *given + "\". Usage: " + batchUsage(), valuesOf({{"option", "--jobs"}}), exitUsage);
@@ -1257,12 +1381,15 @@ bool writeFrame(int fd, const std::string& payload) {
                 valuesOf({{"path", batch.outputDirectory.string()}, {"field", "batch.json"}}), exitInvalidInput);
         }
     }
+    sweepHalfWritten(batch.runs);
     writeOutput(batch.outputDirectory / "parameters.csv", parametersCsv(batch.columns, batch.cells));
     const auto rows = rowsOf(batch);
     std::vector<RowRecord> finished;
     std::vector<std::size_t> pending;
+    // A row whose process ended under it (RUN_CRASHED: killed from outside, out of memory) says nothing about the row, so it runs again; a
+    // row that failed by itself (an invalid model, a run that stopped) is kept as it failed.
     for (const auto row : rows) {
-        if (auto record = readRecord(batch.runs, row, batch.width, batch.summary.size())) finished.push_back(std::move(*record));
+        if (auto record = readRecord(batch.runs, row, batch.width, batch.summary.size()); record && record->code != "RUN_CRASHED") finished.push_back(std::move(*record));
         else pending.push_back(row);
     }
     writeOutput(batchFile, batchJson(batch.identity, batch.slice, finished, batch.width));
@@ -1363,8 +1490,7 @@ bool writeFrame(int fd, const std::string& payload) {
             valuesOf({{"path", arguments.positionals.front()}}), exitInvalidInput);
     }
 
-    // Every folder is read and compared first, and only then is anything copied: a conflict found on any row leaves the output folder as
-    // it was, with no rows of a merge that did not happen.
+    // A row's file, or a refusal naming the folder it cannot be read from.
     const auto readRowFile = [&](const fs::path& path, std::size_t row, const std::string& directory) {
         try {
             return readWholeFile(path);
@@ -1373,9 +1499,14 @@ bool writeFrame(int fd, const std::string& payload) {
                 valuesOf({{"row", std::to_string(row)}, {"path", directory}}), exitInvalidInput);
         }
     };
-    std::vector<std::pair<fs::path, fs::path>> copies;  // from, to
-    std::map<std::size_t, RowRecord> merged;
-    std::map<fs::path, fs::path> planned; // each output file's source (the output's own when it is there already)
+    // Where rows come from: each folder's runs/, and the output folder's own (a merge into a folder of the batch, or into an earlier merge).
+    struct Source {
+        fs::path runs;
+        std::string name;
+        bool output = false;
+    };
+    std::vector<Source> sources;
+    bool outputListed = false;
     for (const auto& directory : arguments.positionals) {
         if (directory != arguments.positionals.front()) {
             std::string others;
@@ -1389,49 +1520,84 @@ bool writeFrame(int fd, const std::string& payload) {
                     valuesOf({{"path", directory}, {"field", "parameters.csv"}}), exitInvalidInput);
             }
         }
-        const auto runs = fs::path(directory) / "runs";
         std::error_code error;
-        const bool same = fs::equivalent(runs, output / "runs", error);
-        for (std::size_t row = 1; row <= total; ++row) {
-            auto record = readRecord(runs, row, width, outputs.size());
-            if (!record) continue;
-            const auto name = rowName(row, width);
-            if (const auto kept = merged.find(row); kept != merged.end() && recordJson(kept->second) != recordJson(*record)) {
-                refuse("BATCH_CONFLICT", "Row " + std::to_string(row) + " differs between the folders merged.", valuesOf({{"row", std::to_string(row)}, {"path", directory}}), exitInvalidInput);
+        const bool same = fs::equivalent(fs::path(directory) / "runs", output / "runs", error);
+        outputListed = outputListed || same;
+        sources.push_back({fs::path(directory) / "runs", directory, same});
+    }
+    if (!outputListed) sources.push_back({output / "runs", output.string(), true});
+    // Each folder's runs/ is listed once, and only the rows it holds are read: a thousand slices of a million rows each hold a thousandth,
+    // and asking every folder for every row would be a billion looks on a cluster's shared disk.
+    const auto rowsIn = [&](const fs::path& runs) {
+        std::vector<std::size_t> rows;
+        std::error_code error;
+        for (fs::directory_iterator entry(runs, error), end; !error && entry != end; entry.increment(error)) {
+            const auto file = entry->path().filename().string();
+            if (file.size() != 4 + width + 5 || file.rfind("row-", 0) != 0 || file.compare(4 + width, 5, ".json") != 0) continue;
+            const auto digits = file.substr(4, width);
+            if (!std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; })) continue;
+            const auto row = static_cast<std::size_t>(std::stoull(digits));
+            if (row >= 1 && row <= total && rowName(row, width) == file.substr(0, 4 + width)) rows.push_back(row);
+        }
+        return rows;
+    };
+    struct Candidate {
+        std::size_t source;
+        RowRecord record;
+    };
+    std::map<std::size_t, std::vector<Candidate>> candidates;
+    for (std::size_t index = 0; index < sources.size(); ++index) {
+        for (const auto row : rowsIn(sources[index].runs)) {
+            if (auto record = readRecord(sources[index].runs, row, width, outputs.size())) candidates[row].push_back({index, std::move(*record)});
+        }
+    }
+
+    // Each row's outcome: one that ran (ok) over a process that ended under it (RUN_CRASHED, which says nothing about the row); rows that ran,
+    // or failed by themselves, must be the same wherever they are. Every folder is compared first, and only then is anything copied: a
+    // conflict found on any row leaves the output folder as it was, with no rows of a merge that did not happen.
+    std::vector<std::pair<fs::path, fs::path>> copies;  // from, to
+    std::map<std::size_t, RowRecord> merged;
+    for (auto& [row, found] : candidates) {
+        const auto name = rowName(row, width);
+        const auto crashed = [](const Candidate& candidate) { return !candidate.record.ok && candidate.record.code == "RUN_CRASHED"; };
+        std::vector<const Candidate*> ran, failed, ended;
+        for (const auto& candidate : found) (candidate.record.ok ? ran : crashed(candidate) ? ended : failed).push_back(&candidate);
+        const auto conflict = [&](const Candidate& one, const Candidate& other) {
+            const auto& a = sources[one.source];
+            const auto& b = sources[other.source];
+            const auto& outside = a.output ? b : a;
+            if (a.output || b.output) {
+                refuse("BATCH_CONFLICT", "Row " + std::to_string(row) + " differs between \"" + outside.name + "\" and \"" + output.string() + "\".",
+                    valuesOf({{"row", std::to_string(row)}, {"path", outside.name}}), exitInvalidInput);
             }
-            if (!same) {
+            refuse("BATCH_CONFLICT", "Row " + std::to_string(row) + " differs between the folders merged.", valuesOf({{"row", std::to_string(row)}, {"path", b.name}}), exitInvalidInput);
+        };
+        if (!ran.empty() && !failed.empty()) conflict(*ran.front(), *failed.front());
+        const auto& group = !ran.empty() ? ran : !failed.empty() ? failed : ended;
+        // The output folder's own copy when it has one (nothing to copy), else the first folder's.
+        const Candidate* chosen = group.front();
+        for (const auto* candidate : group) if (sources[candidate->source].output) { chosen = candidate; break; }
+        if (&group != &ended) {
+            for (const auto* candidate : group) {
+                if (candidate == chosen) continue;
                 for (const auto& extension : {std::string(".csv"), std::string(".json")}) {
-                    if (extension == ".csv" && !record->ok) continue;
-                    const auto bytes = readRowFile(runs / (name + extension), row, directory);
-                    const auto target = output / "runs" / (name + extension);
-                    if (const auto earlier = planned.find(target); earlier != planned.end()) {
-                        if (readRowFile(earlier->second, row, directory) != bytes) {
-                            refuse("BATCH_CONFLICT", "Row " + std::to_string(row) + " differs between the folders merged.", valuesOf({{"row", std::to_string(row)}, {"path", directory}}), exitInvalidInput);
-                        }
-                        continue;
-                    }
-                    if (fs::is_regular_file(target, error)) {
-                        if (readRowFile(target, row, output.string()) != bytes) {
-                            refuse("BATCH_CONFLICT", "Row " + std::to_string(row) + " differs between \"" + directory + "\" and \"" + output.string() + "\".",
-                                valuesOf({{"row", std::to_string(row)}, {"path", directory}}), exitInvalidInput);
-                        }
-                        planned.emplace(target, target);
-                        continue;
-                    }
-                    planned.emplace(target, runs / (name + extension));
-                    copies.emplace_back(runs / (name + extension), target);
+                    if (extension == ".csv" && !chosen->record.ok) continue;
+                    const auto& from = sources[candidate->source];
+                    const auto& to = sources[chosen->source];
+                    if (readRowFile(from.runs / (name + extension), row, from.name) != readRowFile(to.runs / (name + extension), row, to.name)) conflict(*chosen, *candidate);
                 }
             }
-            merged[row] = std::move(*record);
         }
+        if (!sources[chosen->source].output) {
+            for (const auto& extension : {std::string(".csv"), std::string(".json")}) {
+                if (extension == ".csv" && !chosen->record.ok) continue;
+                copies.emplace_back(sources[chosen->source].runs / (name + extension), output / "runs" / (name + extension));
+            }
+        }
+        merged[row] = chosen->record;
     }
     makeFolder(output / "runs");
     for (const auto& [from, to] : copies) writeOutput(to, readRowFile(from, 0, from.parent_path().parent_path().string()));
-    // Rows already in the output folder (a merge into a folder of the batch) are kept too.
-    for (std::size_t row = 1; row <= total; ++row) {
-        if (merged.contains(row)) continue;
-        if (auto record = readRecord(output / "runs", row, width, outputs.size())) merged[row] = std::move(*record);
-    }
     std::vector<RowRecord> records;
     for (auto& [row, record] : merged) records.push_back(std::move(record));
     writeOutput(output / "parameters.csv", parameters);

@@ -71,11 +71,17 @@ export function inspectFmuArchive(archive) {
     // Each entry says its unpacked size before it is unpacked, so the limits hold as the entries come, before any over them is inflated.
     let declaredFiles = 0;
     let declaredBytes = 0;
+    // Each name once, compared as the file systems that fold case compare them (engine/src/zipReader.cpp): two entries differing only in
+    // case would be one file unpacked, and a reader and the unpacked copy could each take another.
+    const foldedNames = new Set();
     try {
         files = unzipSync(archive, {
             filter(file) {
                 safeArchivePath(file.name);
                 if (file.name.endsWith('/')) return false;
+                const folded = file.name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+                if (foldedNames.has(folded)) throw new FmuPackageError('fmuPackage.notZip', { reason: `the name ${file.name} is given to two entries` }, 'INVALID_ARCHIVE'); // i18n-ignore: the reason, as fflate's own below, is the archive's detail inside the translated sentence
+                foldedNames.add(folded);
                 if (file.originalSize > maximumFileBytes) throw new FmuPackageError('fmuPackage.entrySize', {}, 'ARCHIVE_LIMIT');
                 declaredFiles += 1;
                 declaredBytes += file.originalSize;

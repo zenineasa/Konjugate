@@ -631,13 +631,57 @@ bool isUnpackedCopy(const std::string& file, const std::string& name) {
     return tail[0] == '-' && std::all_of(tail.begin() + 1, tail.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 
-// Removes every unpacked copy of toolchain `name` but `keep` (src/packedToolchains.mjs removeOtherVersions).
-void removeOtherVersions(const std::filesystem::path& toolchains, const std::string& name, const std::filesystem::path& keep) {
+// Who uses an unpacked copy: `.konjugate-owners` in it, a line per installation that unpacked or used it (src/packedToolchains.mjs keeps the
+// same file). An installation is named by the folder its archives come from (the app's resources/toolchains, a checkout's
+// out/packageResources/toolchains) or, for the engine on its own (`toolchains install`), by its own folder.
+constexpr const char* ownersFileName = ".konjugate-owners";
+
+std::string installationOf(const std::filesystem::path& folder) {
+    std::error_code error;
+    const auto canonical = std::filesystem::weakly_canonical(folder, error);
+    return utf8OfPath(error ? folder : canonical);
+}
+
+std::vector<std::string> ownersOf(const std::filesystem::path& directory) {
+    std::vector<std::string> owners;
+    if (const auto text = readText(directory / ownersFileName)) {
+        std::istringstream lines(*text);
+        for (std::string line; std::getline(lines, line);) if (!jsonText::trim(line).empty()) owners.push_back(jsonText::trim(line));
+    }
+    return owners;
+}
+
+// Names `owner` among the copy's users, once (a copy in a folder that cannot be written in is used all the same).
+void addOwner(const std::filesystem::path& directory, const std::string& owner) {
+    if (owner.empty()) return;
+    auto owners = ownersOf(directory);
+    if (std::find(owners.begin(), owners.end(), owner) != owners.end()) return;
+    owners.push_back(owner);
+    std::string text;
+    for (const auto& line : owners) text += line + "\n";
+    try {
+        writeText(directory / ownersFileName, text);
+    } catch (const std::exception&) {
+    }
+}
+
+// Removes the unpacked copies of toolchain `name` but `keep` that no other installation may still use (src/packedToolchains.mjs
+// removeOtherVersions): a copy `owner` alone uses (this installation's older version, as an update leaves it), one whose every user is gone
+// from this computer (an app moved or removed), and one unpacked before copies named their users. A copy another installation on this
+// computer uses (the app at one version, a pip or downloaded engine at another, sharing the toolchains folder) is kept: removing it would
+// leave that one without its compiler or Python, perhaps while it compiles.
+void removeOtherVersions(const std::filesystem::path& toolchains, const std::string& name, const std::filesystem::path& keep, const std::string& owner) {
     std::error_code error;
     std::vector<std::filesystem::path> gone;
     for (std::filesystem::directory_iterator entry(toolchains, error), end; !error && entry != end; entry.increment(error)) {
         const auto file = utf8OfPath(entry->path().filename());
-        if (isUnpackedCopy(file, name) && entry->path() != keep) gone.push_back(entry->path());
+        if (!isUnpackedCopy(file, name) || entry->path() == keep) continue;
+        const auto owners = ownersOf(entry->path());
+        const bool unused = std::all_of(owners.begin(), owners.end(), [&](const std::string& other) {
+            std::error_code missing;
+            return other == owner || !std::filesystem::exists(pathOfUtf8(other), missing);
+        });
+        if (unused) gone.push_back(entry->path());
     }
     for (const auto& path : gone) std::filesystem::remove_all(path, error);
 }
@@ -646,7 +690,7 @@ void removeOtherVersions(const std::filesystem::path& toolchains, const std::str
 // when the archive's descriptor gives it) and every file, and puts it in place only then, with its verified marker.
 std::filesystem::path unpackChecked(const std::filesystem::path& archive, const std::filesystem::path& toolchains, const std::string& name,
                                     const std::filesystem::path& directory, const std::string& sha256, const std::string& manifestSha256, double unpackedSize,
-                                    double fileCount) {
+                                    double fileCount, const std::string& owner) {
     const auto staging = std::filesystem::path(directory.string() + ".partial-" + randomHex(4));
     std::error_code error;
     std::filesystem::remove_all(staging, error);
@@ -668,12 +712,13 @@ std::filesystem::path unpackChecked(const std::filesystem::path& archive, const 
         std::filesystem::remove_all(directory, error);
         std::filesystem::rename(staging, directory, error);
         if (error) throw ToolchainError("incomplete", "Could not put the toolchain in place: " + error.message() + ".");
+        addOwner(directory, owner);
         writeText(directory / verifiedMarkerName, sha256 + "\n");
     } catch (...) {
         std::filesystem::remove_all(staging, error);
         throw;
     }
-    removeOtherVersions(toolchains, name, directory);
+    removeOtherVersions(toolchains, name, directory, owner);
     return directory;
 }
 
@@ -707,11 +752,19 @@ std::optional<Toolchain> findToolchain(const std::string& name, const std::files
         const auto sha256 = jsonText::stringOf(descriptor->member("sha256"));
         const auto directory = unpackedDirectory(toolchains, name, version, sha256);
         Toolchain found{directory, version, darwinHeadersOf(*descriptor)};
-        if (!prepare || isReady(directory, sha256)) return found;
+        const auto owner = installationOf(packedToolchainsDirectory());
+        if (!prepare) return found;
+        if (isReady(directory, sha256)) {
+            addOwner(directory, owner);
+            return found;
+        }
         std::error_code error;
         std::filesystem::create_directories(toolchains, error);
         Lock lock(toolchains / (name + ".lock"));
-        if (isReady(directory, sha256)) return found;
+        if (isReady(directory, sha256)) {
+            addOwner(directory, owner);
+            return found;
+        }
         const auto size = descriptor->member("size") ? descriptor->member("size")->number : 0;
         report(name, "checking", 0, size);
         const auto file = jsonText::stringOf(descriptor->member("file"));
@@ -729,7 +782,7 @@ std::optional<Toolchain> findToolchain(const std::string& name, const std::files
         }
         unpackChecked(archive, toolchains, name, directory, sha256, jsonText::stringOf(descriptor->member("manifestSha256")),
             descriptor->member("unpackedSize") ? descriptor->member("unpackedSize")->number : 0,
-            descriptor->member("fileCount") ? descriptor->member("fileCount")->number : 0);
+            descriptor->member("fileCount") ? descriptor->member("fileCount")->number : 0, owner);
         report(name, "ready");
         return found;
     }
@@ -753,6 +806,8 @@ std::optional<Toolchain> findToolchain(const std::string& name, const std::files
         newest = Toolchain{entry->path(), file.substr(name.size() + 1, at - name.size() - 1), identity ? darwinHeadersOf(*identity) : true};
         newestTime = time;
     }
+    // This engine uses it: named among its users, so an installation unpacking another version leaves it.
+    if (newest && prepare) addOwner(newest->directory, installationOf(executableDirectory()));
     return newest;
 }
 
@@ -986,26 +1041,61 @@ std::string readyPython(const std::filesystem::path& toolchains) {
     const auto base = utf8OfPath(executableIn(found->directory, "python"));
     const auto environment = toolchains / environmentFolderName;
     const auto executable = environmentExecutable(environment);
-    const auto marker = readJson(environment / "konjugate.json");
-    if (marker && jsonText::stringOf(marker->member("base")) == base && jsonText::stringOf(marker->member("version")) == found->version && pathExists(executable)) {
-        return utf8OfPath(executable);
-    }
-    report("python", "environment");
+    const auto ready = [&] {
+        const auto marker = readJson(environment / "konjugate.json");
+        return marker && jsonText::stringOf(marker->member("base")) == base && jsonText::stringOf(marker->member("version")) == found->version && pathExists(executable);
+    };
+    if (ready()) return utf8OfPath(executable);
+    // Made by one process at a time (engines of a cluster's array tasks sharing the toolchains folder, two windows, the app's own Settings:
+    // src/pythonToolchain.mjs takes the same lock), and looked at again once the lock is held: another may have made it meanwhile. It is
+    // made in a folder of its own and put in place whole, so no process ever runs from one half made, or has it taken away while it starts.
     std::error_code error;
-    std::filesystem::remove_all(environment, error);
     std::filesystem::create_directories(toolchains, error);
-    const auto made = cppToolchain::runProgram(base, {"-I", "-m", "venv", "--without-scm-ignore-files", utf8OfPath(environment)});
-    if (!made.success || !pathExists(executable)) {
-        std::filesystem::remove_all(environment, error);
-        const auto reason = jsonText::trim(made.output).empty() ? std::string("venv failed") : jsonText::trim(made.output);
-        report("python", "failed", 0, 0, "pythonEnvironment");
-        throw CodedError("pythonNotPrepared", "Konjugate's Python could not be prepared: " + reason, MessageArguments().text("reason", reason));
+    try {
+        Lock lock(toolchains / (std::string(environmentFolderName) + ".lock"));
+        if (ready()) return utf8OfPath(executable);
+        report("python", "environment");
+        // What a process that held the lock before and was killed left: only the lock's holder makes them.
+        {
+            std::vector<std::filesystem::path> leftovers;
+            const std::string partialPrefix = std::string(environmentFolderName) + ".partial-", oldPrefix = std::string(environmentFolderName) + ".old-";
+            for (std::filesystem::directory_iterator entry(toolchains, error), end; !error && entry != end; entry.increment(error)) {
+                const auto file = utf8OfPath(entry->path().filename());
+                if (file.rfind(partialPrefix, 0) == 0 || file.rfind(oldPrefix, 0) == 0) leftovers.push_back(entry->path());
+            }
+            error.clear();
+            for (const auto& path : leftovers) std::filesystem::remove_all(path, error);
+        }
+        const auto partial = std::filesystem::path(environment.string() + ".partial-" + randomHex(4));
+        std::filesystem::remove_all(partial, error);
+        const auto made = cppToolchain::runProgram(base, {"-I", "-m", "venv", "--without-scm-ignore-files", utf8OfPath(partial)});
+        if (!made.success || !pathExists(environmentExecutable(partial))) {
+            std::filesystem::remove_all(partial, error);
+            const auto reason = jsonText::trim(made.output).empty() ? std::string("venv failed") : jsonText::trim(made.output);
+            report("python", "failed", 0, 0, "pythonEnvironment");
+            throw CodedError("pythonNotPrepared", "Konjugate's Python could not be prepared: " + reason, MessageArguments().text("reason", reason));
+        }
+        auto written = Value::object();
+        written.set("base", Value::ofString(base));
+        written.set("version", Value::ofString(found->version));
+        written.set("made", Value::ofString(isoNow()));
+        writeText(partial / "konjugate.json", jsonText::stringify(written, 4) + "\n");
+        // The one it replaces (made from a Python that has moved) is set aside first, then removed: a rename cannot land on a folder.
+        const auto old = std::filesystem::path(environment.string() + ".old-" + randomHex(4));
+        std::filesystem::rename(environment, old, error);
+        error.clear();
+        std::filesystem::rename(partial, environment, error);
+        if (error) {
+            std::filesystem::remove_all(partial, error);
+            report("python", "failed", 0, 0, "pythonEnvironment");
+            throw CodedError("pythonNotPrepared", "Konjugate's Python could not be prepared: its environment could not be put in place.",
+                MessageArguments().text("reason", "its environment could not be put in place"));
+        }
+        std::filesystem::remove_all(old, error);
+    } catch (const ToolchainError& failure) {
+        report("python", "failed", 0, 0, failure.code);
+        throw CodedError("pythonNotPrepared", std::string("Konjugate's Python could not be prepared: ") + failure.what(), MessageArguments().text("reason", failure.what()));
     }
-    auto written = Value::object();
-    written.set("base", Value::ofString(base));
-    written.set("version", Value::ofString(found->version));
-    written.set("made", Value::ofString(isoNow()));
-    writeText(environment / "konjugate.json", jsonText::stringify(written, 4) + "\n");
     report("python", "ready");
     return utf8OfPath(executable);
 }
@@ -1323,7 +1413,13 @@ void completeProviders(ptree& providers, const RunFolders& folders, const Needs&
         if (mode.empty()) mode = needs.inProcessNodeProvider ? "inProcess" : "sharedMemoryWorker";
         providers.put("executionMode", mode);
     }
-    if (providers.get<std::string>("buildDirectory", "").empty() && !folders.cache.empty()) providers.put("buildDirectory", utf8OfPath(folders.cache / "programs"));
+    if (providers.get<std::string>("buildDirectory", "").empty() && !folders.cache.empty()) {
+        // A cache someone else may write in is not built in (a library put there would be loaded as this user's), and it is pruned by
+        // last use (runFolders.hpp).
+        requireOwnCache(folders.cache);
+        pruneCache(folders.cache);
+        providers.put("buildDirectory", utf8OfPath(folders.cache / "programs"));
+    }
     if (needs.cpp && providers.get<std::string>("cpp.compiler", "").empty()) {
         if (const auto compiler = chooseCompiler(settings, folders.toolchains, folders.cache); !compiler.empty()) providers.put("cpp.compiler", compiler);
     }
@@ -1422,18 +1518,21 @@ void installCommand(int argc, char** argv) {
             }
             const auto sha256 = digestOfFile(archive, EVP_sha256());
             const auto directory = unpackedDirectory(folders.toolchains, name, toolchainVersion, sha256);
+            const auto owner = installationOf(executableDirectory());
             if (isReady(directory, sha256)) {
+                addOwner(directory, owner);
                 std::cout << displayName(name) << " " << toolchainVersion << " is installed in " << utf8OfPath(directory) << "." << std::endl;
                 continue;
             }
             Lock lock(folders.toolchains / (name + ".lock"));
             // Another install may have unpacked it (and removed the archive) while this one waited for the lock.
             if (isReady(directory, sha256)) {
+                addOwner(directory, owner);
                 std::cout << displayName(name) << " " << toolchainVersion << " is installed in " << utf8OfPath(directory) << "." << std::endl;
                 continue;
             }
             if (digestOfFile(archive, EVP_sha256()) != sha256) throw ToolchainError("download", "The archive " + utf8OfPath(archive) + " changed while waiting to unpack it.");
-            unpackChecked(archive, folders.toolchains, name, directory, sha256, {}, 0, 0);
+            unpackChecked(archive, folders.toolchains, name, directory, sha256, {}, 0, 0, owner);
             std::filesystem::remove(archive, error);
             std::cout << "Installed " << displayName(name) << " " << toolchainVersion << " in " << utf8OfPath(directory) << "." << std::endl;
         }

@@ -164,16 +164,21 @@ describe('packing and unpacking', () => {
         assert.equal(await downloadChecked('u', join(folder, 'b'), { size: bytes.length, sha256 }, { fetchImpl: async () => new Response(bytes) }), join(folder, 'b'));
     });
 
+    // An update puts the new archive where the old one was: the copy only this installation used goes; one another installation (its
+    // archives in another folder, still there) unpacked stays.
     test('an unpacked toolchain of another archive is removed when a new one is put in place', async () => {
         const root = await sampleTree();
         const data = await fresh('data');
-        const outOld = await fresh('out');
-        const old = await packToolchain(root, await listTree(root), join(outOld, 'sample.tar.zst'), identity({ version: '0.9' }));
-        await ensureToolchain({ resourcesDirectory: outOld, descriptorFile: 'sample.tar.zst.json', dataDirectory: data });
-        const outNew = await fresh('out');
-        await packToolchain(root, await listTree(root), join(outNew, 'sample.tar.zst'), identity());
-        await ensureToolchain({ resourcesDirectory: outNew, descriptorFile: 'sample.tar.zst.json', dataDirectory: data });
+        const installation = await fresh('out');
+        const other = await fresh('out');
+        const old = await packToolchain(root, await listTree(root), join(installation, 'sample.tar.zst'), identity({ version: '0.9' }));
+        await ensureToolchain({ resourcesDirectory: installation, descriptorFile: 'sample.tar.zst.json', dataDirectory: data });
+        const others = await packToolchain(root, await listTree(root), join(other, 'sample.tar.zst'), identity({ version: '0.8' }));
+        await ensureToolchain({ resourcesDirectory: other, descriptorFile: 'sample.tar.zst.json', dataDirectory: data });
+        await packToolchain(root, await listTree(root), join(installation, 'sample.tar.zst'), identity());
+        await ensureToolchain({ resourcesDirectory: installation, descriptorFile: 'sample.tar.zst.json', dataDirectory: data });
         await assert.rejects(stat(unpackedDirectory(data, old)));
+        await stat(unpackedDirectory(data, others));
     });
 });
 
@@ -346,6 +351,28 @@ test('removeOtherVersions removes only other unpacked copies: not Zig\'s cache, 
         await removeOtherVersions(data, 'zig', join(data, 'toolchains', names[1]));
         const left = (await readdir(join(data, 'toolchains'))).sort();
         assert.deepEqual(left, names.slice(1).sort());
+    } finally {
+        await rm(data, { recursive: true, force: true });
+    }
+});
+
+test('removeOtherVersions keeps a copy another installation on this computer still uses, and removes one only this or a removed one used', async () => {
+    const data = await mkdtemp(join(tmpdir(), 'konjugateRemoveVersions-'));
+    try {
+        const self = join(data, 'app');
+        const other = join(data, 'pipEngine');
+        await mkdir(self);
+        await mkdir(other);
+        const copies = { 'zig-0.15.0-macos-aarch64-000000000000': [self], 'zig-0.15.1-macos-aarch64-111111111111': [self, other],
+            'zig-0.15.2-macos-aarch64-222222222222': [join(data, 'uninstalled')], 'zig-0.15.3-macos-aarch64-333333333333': [] };
+        for (const [name, owners] of Object.entries(copies)) {
+            await mkdir(join(data, 'toolchains', name), { recursive: true });
+            if (owners.length) await writeFile(join(data, 'toolchains', name, '.konjugate-owners'), owners.map((owner) => `${owner}\n`).join(''));
+        }
+        const keep = join(data, 'toolchains', 'zig-0.15.9-macos-aarch64-999999999999');
+        await mkdir(keep);
+        await removeOtherVersions(data, 'zig', keep, self);
+        assert.deepEqual((await readdir(join(data, 'toolchains'))).sort(), ['zig-0.15.1-macos-aarch64-111111111111', 'zig-0.15.9-macos-aarch64-999999999999']);
     } finally {
         await rm(data, { recursive: true, force: true });
     }

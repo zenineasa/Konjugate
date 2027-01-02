@@ -12,9 +12,9 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { unzipSync, zipSync } from 'fflate';
@@ -25,6 +25,7 @@ import { installFmuArchive } from '../../src/fmuPackage.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../../src/projectFile.mjs';
 import { withArrayLiveLinked } from '../../src/relationshipArrays.mjs';
 import { executionProjectDocument } from '../../src/subsystems.mjs';
+import { diffusionArray } from '../fixtures/relationshipArrayModels.mjs';
 
 const executable = process.argv[2];
 if (!executable) throw new Error('Pass the konjugateEngine executable path.');
@@ -137,8 +138,8 @@ try {
         assertRefused(answer, 'FMU_ARCHIVE_INVALID', 3, `an entry named ${name}`);
         assert.match(answer.stderr, /unsafe entry path/i);
     }
-    // Entries that claim no size and share one stored megabyte: the total unpacked is counted as they come, so the 256 MB limit stops it
-    // at 256 of them, never holding all 450 MB.
+    // Entries that claim no size and share one stored megabyte: a stored entry holds what its size says, so the first is refused, never
+    // holding all 450 MB.
     {
         const megabyte = Buffer.alloc(1 << 20, 0x61);
         const data = local('shared', megabyte);
@@ -148,7 +149,7 @@ try {
         const measured = peakMemory(['describeFmu', archive, ...folders]);
         const answer = measured ? { code: measured.answer.status, signal: measured.answer.signal, stderr: measured.answer.stderr } : await engine(['describeFmu', archive, ...folders]);
         assertRefused(answer, 'FMU_ARCHIVE_INVALID', 3, 'overlapping stored entries');
-        assert.match(answer.stderr, /larger than 256 MB unpacked/);
+        assert.match(answer.stderr, /a stored entry's sizes differ/);
         if (measured) assert.ok(measured.bytes < 340 * (1 << 20), `overlapping stored entries took ${Math.round(measured.bytes / (1 << 20))} MB`);
         // The same with deflated entries that claim nothing and inflate to 60 MB each.
         const inflating = deflateRawSync(Buffer.alloc(60 << 20));
@@ -158,7 +159,7 @@ try {
         await writeFile(bomb, zipOf(deflated, bombs));
         const bombAnswer = await engine(['describeFmu', bomb, ...folders]);
         assertRefused(bombAnswer, 'FMU_ARCHIVE_INVALID', 3, 'entries that inflate past what they claim');
-        assert.match(bombAnswer.stderr, /larger than 256 MB unpacked/);
+        assert.match(bombAnswer.stderr, /an entry holds more than the size it gives/);
     }
     // A zip64 extra field too short for the sizes it should hold.
     {
@@ -175,6 +176,47 @@ try {
         assertRefused(answer, 'FMU_ARCHIVE_INVALID', 3, 'a short zip64 field');
         // Said as what it is, not read from the bytes after the field (the end record, taken for a size of petabytes).
         assert.match(answer.stderr, /invalid zip64 data/);
+    }
+
+    // One deflated stream of 64 MB named 200 times, each entry claiming nothing: refused at the first, as an entry that holds more than
+    // its size, and a name given twice is refused too, as are names that differ only in case (one file on macOS and Windows).
+    {
+        const inflating = deflateRawSync(Buffer.alloc(64 << 20));
+        const data = local('modelDescription.xml', inflating, 8);
+        const repeated = Array.from({ length: 200 }, () => ({ name: 'modelDescription.xml', method: 8, size: 0, compressedSize: inflating.length, offset: 0 }));
+        const archive = join(directory, 'repeated.fmu');
+        await writeFile(archive, zipOf(data, repeated));
+        const started = Date.now();
+        assertRefused(await engine(['describeFmu', archive, ...folders]), 'FMU_ARCHIVE_INVALID', 3, 'one stream named 200 times');
+        assert.ok(Date.now() - started < 5000, `the repeated stream took ${Date.now() - started} ms`);
+        const small = Buffer.from('<fmiModelDescription/>');
+        const twice = join(directory, 'twice.fmu');
+        await writeFile(twice, zipOf(Buffer.concat([local('a.txt', small)]), [{ name: 'a.txt', size: small.length, compressedSize: small.length, offset: 0 },
+            { name: 'a.txt', size: small.length, compressedSize: small.length, offset: 0 }]));
+        const twiceAnswer = await engine(['describeFmu', twice, ...folders]);
+        assertRefused(twiceAnswer, 'FMU_ARCHIVE_INVALID', 3, 'a name given twice');
+        assert.match(twiceAnswer.stderr, /the name a\.txt is given to two entries/);
+        const cased = join(directory, 'cased.fmu');
+        await writeFile(cased, zipSync({ ...pidFiles, 'resources/Data.txt': new Uint8Array([1]), 'resources/data.TXT': new Uint8Array([2]) }));
+        const casedAnswer = await engine(['describeFmu', cased, ...folders]);
+        assertRefused(casedAnswer, 'FMU_ARCHIVE_INVALID', 3, 'names that differ only in case');
+        assert.match(casedAnswer.stderr, /is given to two entries/);
+        await assert.rejects(installFmuArchive(Buffer.from(zipSync({ ...pidFiles, 'resources/Data.txt': new Uint8Array([1]), 'resources/data.TXT': new Uint8Array([2]) })),
+            { directory: join(directory, 'casedLibrary'), version: '1.0.0' }), (error) => error.code === 'INVALID_ARCHIVE', 'the app installs no archive with names that differ only in case');
+    }
+    // An element with 200,000 attributes, and an FMU with 100,000 variables, read in linear time (each took 20 s or more once).
+    {
+        const attributes = Array.from({ length: 200000 }, (unused, index) => `a${index}="1"`).join(' ');
+        const variables = Array.from({ length: 100000 }, (unused, index) => `<ScalarVariable name="v${index}" valueReference="${index}" causality="${index % 2 ? 'output' : 'input'}"><Real ${index % 2 ? '' : 'start="0"'}/></ScalarVariable>`).join('');
+        const description = (extra, body) => new TextEncoder().encode(`<?xml version="1.0"?><fmiModelDescription fmiVersion="2.0" modelName="big" guid="g-1" ${extra}><CoSimulation modelIdentifier="big"/><ModelVariables>${body}</ModelVariables><ModelStructure/></fmiModelDescription>`);
+        for (const [name, bytes] of [['attributes', description(attributes, '')], ['variables', description('', variables)]]) {
+            const archive = join(directory, `${name}.fmu`);
+            await writeFile(archive, zipSync({ 'modelDescription.xml': bytes, 'binaries/x/big.so': new Uint8Array([0]) }));
+            const started = Date.now();
+            const answer = await engine(['describeFmu', archive, ...folders], { timeout: 30000 });
+            assert.equal(answer.signal, null, `${name}: ${answer.stderr}`);
+            assert.ok(Date.now() - started < 5000, `an FMU with many ${name} took ${Date.now() - started} ms`);
+        }
     }
 
     // ---- What an FMU says, used as a path ----------------------------------------------------------------------------------------------
@@ -417,6 +459,121 @@ try {
         assert.notEqual(answer.code, 0);
     }
 
+    // ---- A kept FMU holding a file of Konjugate's name -------------------------------------------------------------------------------
+    // An archive with its own fmuMeta.json: the copy unpacked into the cache is Konjugate's record, found whole on the next run, not unpacked
+    // again (and taken from under another engine) every time.
+    {
+        const heated = await decodeProjectBundle(await readFile(join(root, 'examples', 'pidController', 'HeatedRoomPid.kjt')));
+        const bytes = Buffer.from(zipSync({ ...unzipSync(new Uint8Array(heated.attachments[0].buffer)), 'fmuMeta.json': new TextEncoder().encode('{"archiveSha256":"mine"}') }));
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const document = JSON.parse(heated.content);
+        for (const node of document.nodes) if (node.implementation?.kind === 'fmi') node.implementation.fmuSha256 = sha256;
+        const path = join(directory, 'ownMeta.kjt');
+        await writeFile(path, await encodeProjectFile(JSON.stringify(document), { attachments: [{ ...heated.attachments[0], sha256, buffer: bytes }] }));
+        const ownCache = join(directory, 'ownMetaCache');
+        const first = await engine(['validate', path, '--library', library, '--cache', ownCache, '--toolchains', toolchains]);
+        assert.equal(first.code, 0, first.stderr);
+        const unpacked = join(ownCache, 'fmus', sha256);
+        const before = statSync(unpacked).ino;
+        const second = await engine(['validate', path, '--library', library, '--cache', ownCache, '--toolchains', toolchains]);
+        assert.equal(second.code, 0, second.stderr);
+        assert.equal(statSync(unpacked).ino, before, 'the kept FMU was unpacked again');
+        assert.equal(JSON.parse(await readFile(join(unpacked, 'fmuMeta.json'), 'utf8')).archiveSha256, sha256);
+    }
+
+    // ---- A cache others may write in, and a cache kept from growing -------------------------------------------------------------------
+    if (process.platform !== 'win32') {
+        const heatedRoom = join(root, 'examples', 'pidController', 'HeatedRoomPid.kjt');
+        const shared = join(directory, 'sharedCache');
+        await mkdir(shared);
+        await chmod(shared, 0o777);
+        const refused = await engine(['validate', heatedRoom, '--library', library, '--cache', shared, '--toolchains', toolchains]);
+        assertRefused(refused, 'ENGINE_FAILURE', 5, 'a cache anyone may write in');
+        assert.match(refused.stderr, /cannot be trusted: anyone may write in it/);
+        assert.deepEqual(await readdir(shared), [], 'nothing was unpacked into it');
+        // Program builds, unpacked FMUs and FMU builds not used for 30 days go, and what a killed engine left half made after two days; once a
+        // day, so a stale folder made after the pruning stays until the next.
+        const pruned = join(directory, 'prunedCache');
+        const old = new Date(Date.now() - 40 * 86400000);
+        const made = async (folder, when = old) => { await mkdir(folder, { recursive: true }); await utimes(folder, when, when); return folder; };
+        const stale = [await made(join(pruned, 'programs', 'a'.repeat(64))), await made(join(pruned, 'fmus', 'b'.repeat(64))), await made(join(pruned, 'fmuBuilds', 'c'.repeat(64))),
+            await made(join(pruned, 'fmuBuilds', 'building-0a1b2c')), await made(join(pruned, 'fmus', `${'d'.repeat(64)}.0a1b2c.tmp`))];
+        const fresh = [await made(join(pruned, 'programs', 'e'.repeat(64)), new Date()), await made(join(pruned, 'fmuBuilds', 'building-3d4e5f'), new Date(Date.now() - 3600000))];
+        const answer = await engine(['validate', heatedRoom, '--library', library, '--cache', pruned, '--toolchains', toolchains]);
+        assert.equal(answer.code, 0, answer.stderr);
+        for (const folder of stale) assert.ok(!existsSync(folder), `${folder} was kept`);
+        for (const folder of fresh) assert.ok(existsSync(folder), `${folder} was taken`);
+        assert.ok(existsSync(join(pruned, '.konjugate-pruned')));
+        const later = await made(join(pruned, 'programs', 'f'.repeat(64)));
+        assert.equal((await engine(['validate', heatedRoom, '--library', library, '--cache', pruned, '--toolchains', toolchains])).code, 0);
+        assert.ok(existsSync(later), 'pruned again the same day');
+    }
+
+    // ---- The temporary folders of killed runs ------------------------------------------------------------------------------------------
+    // A run's temporary folder names its engine's process: the next engine takes away one whose process has ended, never one still running.
+    if (process.platform !== 'win32') {
+        const temporary = join(directory, 'runTemporary');
+        await mkdir(temporary);
+        const ended = spawn(process.execPath, ['-e', '']);
+        await new Promise((done) => ended.once('close', done));
+        const leftover = join(temporary, `konjugateRun-${ended.pid}-0a1b`);
+        const running = join(temporary, `konjugateRun-${process.pid}-0a1b`);
+        const older = join(temporary, 'konjugateRun-0a1b2c3d');
+        for (const folder of [leftover, running, older]) await mkdir(folder);
+        await utimes(older, new Date(Date.now() - 2 * 86400000), new Date(Date.now() - 2 * 86400000));
+        const answer = await engine(['run', thermal, '--target-time', '1', '--output-csv', join(directory, 'swept.csv'), ...folders], { environment: { TMPDIR: temporary } });
+        assert.equal(answer.code, 0, answer.stderr);
+        assert.deepEqual((await readdir(temporary)).sort(), [basename(running)], 'the killed run\'s folder and a day-old one of an older engine are taken, the running one kept');
+    }
+
+    // ---- A project the preparation cannot read, and a model that does not pass validation -----------------------------------------
+    // A relationship array naming a state its nodes lack is the input's (3, RELATIONSHIP_ARRAY_INVALID), in every command, with the app's
+    // sentence's key for the app (PREPARATION_REFUSED); a model that does not pass validation is refused with its errors.
+    {
+        const arrayed = diffusionArray().arrayed;
+        const broken = JSON.parse(JSON.stringify(arrayed).replaceAll('source.temperature', 'source.pressure'));
+        const path = await project(broken);
+        const validated = await engine(['validate', path, ...folders]);
+        assertRefused(validated, 'RELATIONSHIP_ARRAY_INVALID', 3, 'validate of a damaged array');
+        assert.match(validated.stderr, /The relationship array “Diffusion” cannot be read \(Body 1 has no state pressure\)/);
+        assertRefused(await engine(['run', path, '--target-time', '1', ...folders]), 'RELATIONSHIP_ARRAY_INVALID', 3, 'run of a damaged array');
+        const lowLevel = await engine(['validate', path, '--report', join(directory, 'array.bin'), ...folders], { environment: { KONJUGATE_APP_EVENTS: 'json' } });
+        assertRefused(lowLevel, 'RELATIONSHIP_ARRAY_INVALID', 3, 'low-level validate of a damaged array');
+        const event = JSON.parse(/^PREPARATION_REFUSED (.*)$/m.exec(lowLevel.stderr)[1]);
+        assert.deepEqual(event, { code: 'relationshipArrayInvalid', values: { name: 'Diffusion', messageKey: 'projectFile.document.relationshipArrayInvalid' } });
+        const table = join(directory, 'arrayTable.csv');
+        await writeFile(table, 'Body 1.temperature\n40\n');
+        assertRefused(await engine(['batch', path, '--parameters', table, '--target-time', '1', '--output-dir', join(directory, 'arrayBatch'), ...folders]), 'RELATIONSHIP_ARRAY_INVALID', 3, 'batch of a damaged array');
+
+        const invalid = structuredClone(thermalDocument);
+        invalid.edges[0].target.nodeId = 424242;
+        const invalidPath = await project(invalid);
+        const report = join(directory, 'invalid.json');
+        const ran = await engine(['run', invalidPath, '--target-time', '1', '--report', report, ...folders]);
+        assertRefused(ran, 'MODEL_INVALID', 2, 'a run of a model that does not pass validation');
+        assert.match(ran.stderr, /^MODEL_INVALID: The model must pass validation before it can run: Relationship target node no longer exists\./m);
+        const said = JSON.parse(await readFile(report, 'utf8'));
+        assert.equal(said.values.issues[0].code, 'edgeTargetMissing');
+        assert.deepEqual(said.values.issues[0].location, { kind: 'edge', entityId: String(invalid.edges[0].id), field: 'target' });
+    }
+
+    // ---- A project's run configuration does not choose the programs' compiler or Python ------------------------------------------------
+    // What a configuration stored in the project names under providers (a compiler, an interpreter) is not run: the programs are built and run
+    // with this computer's toolchains, found as the app finds them.
+    if (process.platform !== 'win32') {
+        const programs = await decodeProjectBundle(await readFile(join(root, 'tests', 'engine', 'fixtures', 'engineArchivePrograms.kjt')));
+        const document = JSON.parse(programs.content);
+        const marker = join(directory, 'providersRan');
+        const impostor = join(directory, 'impostor.sh');
+        await writeFile(impostor, `#!/bin/sh\ntouch '${marker}'\nexit 1\n`);
+        await chmod(impostor, 0o755);
+        for (const configuration of document.runConfigurations) configuration.providers = { cpp: { compiler: impostor }, python: { interpreter: impostor } };
+        const path = await project(document);
+        const answer = await engine(['run', path, '--output-csv', join(directory, 'providers.csv'), ...folders], { timeout: 300000 });
+        assert.equal(answer.code, 0, answer.stderr);
+        assert.ok(!existsSync(marker), 'a compiler or interpreter the project named was run');
+    }
+
     // ---- A run refused for one output writes none --------------------------------------------------------------------------------
     // The project is written first: with the CSV's folder missing, the run is refused (OUTPUT_UNWRITABLE) and no project is left without
     // its CSV, nor a temporary file beside either.
@@ -428,7 +585,7 @@ try {
         assert.deepEqual(await readdir(outputs), [], 'a refused run wrote its project');
     }
 
-    console.log('✓ untrusted inputs: unsafe archive names, archives that unpack past their claims, a short zip64 field, a modelIdentifier, a guid and a build record leading out of their folders, nesting past 1,000 levels (JSON) and 256 (XML), a long number, an array of 10^8 members, tampered batch.json files, a merge that conflicts, malformed tables and ranges, a low-level plugin refusal (3), the last --report, a carriage return in a name, a private cache folder, a read-only toolchains folder, a run with an unwritable output: each refused with its code, nothing crashed, hung or written outside its folder.');
+    console.log('✓ untrusted inputs: unsafe archive names, archives that unpack past their claims, a short zip64 field, a modelIdentifier, a guid and a build record leading out of their folders, nesting past 1,000 levels (JSON) and 256 (XML), a long number, an array of 10^8 members, tampered batch.json files, a merge that conflicts, malformed tables and ranges, a low-level plugin refusal (3), the last --report, a carriage return in a name, a private cache folder, a read-only toolchains folder, repeated and case-folded zip names, 200,000 attributes and 100,000 variables in linear time, a kept FMU with its own fmuMeta.json, a cache anyone may write in, a pruned cache, the folders of killed runs, a damaged relationship array (3), the errors of an invalid model, providers named in a project, a run with an unwritable output: each refused with its code, nothing crashed, hung or written outside its folder.');
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

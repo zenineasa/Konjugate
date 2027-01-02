@@ -143,6 +143,19 @@ Before a stage removes a JavaScript step from the app's run path, the app's run 
 
 A stage passes when none is slower beyond the measurement's noise and every example digest is unchanged.
 
+Measured on an Apple M1 with 8 GB: the app's validation and run, medians in ABBA order, the outputs' digests identical and the same binary against itself within the noise. Each row is before → after.
+
+| Stage | Project | Before → after |
+| --- | --- | --- |
+| 2 | 10,000-node grid | 4372 → 3396 ms |
+| 2 | the same grid in a component | 4929 → 5468 ms; after the fix in 4d539496, 4745 → 3996 ms (the plain grid 4044 → 2919 ms) |
+| 3 | 10,000-node grid | 2927 → 2948 ms |
+| 3 | a Python and a C++ program | 142.1 → 171.2 ms; after the probe cache in 57eb4390, 136.6 → 136.4 ms |
+| 3 | `HeatedRoomPid.kjt` | 83.8 → 93.3 ms; after 57eb4390, 77.4 → 75.8 ms (the grid 2886 → 2813 ms) |
+| 5 | `HeatedRoomPid.kjt` | 78.2 → 66.5 ms |
+| 5 | a Python and a C++ program | 130.4 → 128.1 ms |
+| 5 | 10,000-node grid | 2827 → 2755 ms |
+
 ## Recommendations
 
 1. **Option C**: every simulation command and every step of preparing a run in the engine; the MCP server, the push service and export in the app.

@@ -1,4 +1,4 @@
-/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* Copyright © 2026-2027 Zenin Easa Panthakkalakath */
 
 // Konjugate's Python (docs/proposals/oneCompilerEveryPlatform.md, Part D and recommendations 17-18): a relocatable CPython 3.14 from
 // python-build-standalone, pinned here by SHA-256, trimmed and packed by the release build into every installer, unpacked into the
@@ -9,8 +9,10 @@
 
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createPackedToolchain } from './appToolchains.mjs';
+import { withLock } from './packedToolchains.mjs';
 import { packedFileName, platformKey, pythonPin } from './toolchainPins.mjs';
 import { basename, dirname, join } from 'node:path';
 import { normalisedPackageName, validPackageName, validVersion } from './pythonPackages.mjs';
@@ -185,20 +187,37 @@ export function createKonjugatePython({ directory, shipped, run = runPython, pla
         try {
             const root = await shipped.ensure({ onProgress: tell });
             const base = pythonExecutableIn(root, platform);
-            const marker = await readMarker();
-            if (marker?.base === base && marker.version === pythonVersion && existsSync(executable)) return executable;
-            tell({ phase: 'environment' });
-            await rm(environment, { recursive: true, force: true });
+            const isReady = async () => {
+                const marker = await readMarker();
+                return marker?.base === base && marker.version === pythonVersion && existsSync(executable);
+            };
+            if (await isReady()) return executable;
             await mkdir(directory, { recursive: true });
             await mkdir(dirname(environment), { recursive: true });
-            const made = await run(base, ['-I', '-m', 'venv', '--without-scm-ignore-files', environment], { timeoutMs: 180000 });
-            if (made.code !== 0 || !existsSync(executable)) {
-                await rm(environment, { recursive: true, force: true });
-                const error = new Error((made.stderr || made.stdout).trim() || `venv exited with ${made.code}`); // i18n-ignore: shown under a translated title
-                error.code = 'pythonEnvironment';
-                throw error;
-            }
-            await writeFile(markerPath, `${JSON.stringify({ base, version: pythonVersion, made: now().toISOString() }, null, 4)}\n`);
+            // One process at a time, the engine's too (engine/src/toolchains.cpp readyPython takes the same lock), looked at again under
+            // the lock, and made in a folder of its own put in place whole: no process runs from one half made or has it taken away.
+            await withLock(join(dirname(environment), `${basename(environment)}.lock`), async () => {
+                if (await isReady()) return;
+                tell({ phase: 'environment' });
+                for (const entry of await readdir(dirname(environment)).catch(() => [])) {
+                    if (entry.startsWith(`${basename(environment)}.partial-`) || entry.startsWith(`${basename(environment)}.old-`)) {
+                        await rm(join(dirname(environment), entry), { recursive: true, force: true });
+                    }
+                }
+                const partial = `${environment}.partial-${randomBytes(4).toString('hex')}`;
+                const made = await run(base, ['-I', '-m', 'venv', '--without-scm-ignore-files', partial], { timeoutMs: 180000 });
+                if (made.code !== 0 || !existsSync(environmentExecutable(partial, platform))) {
+                    await rm(partial, { recursive: true, force: true });
+                    const error = new Error((made.stderr || made.stdout).trim() || `venv exited with ${made.code}`); // i18n-ignore: shown under a translated title
+                    error.code = 'pythonEnvironment';
+                    throw error;
+                }
+                await writeFile(join(partial, 'konjugate.json'), `${JSON.stringify({ base, version: pythonVersion, made: now().toISOString() }, null, 4)}\n`);
+                const old = `${environment}.old-${randomBytes(4).toString('hex')}`;
+                await rename(environment, old).catch(() => {});
+                await rename(partial, environment);
+                await rm(old, { recursive: true, force: true });
+            });
             tell({ phase: 'ready' });
             return executable;
         } catch (error) {

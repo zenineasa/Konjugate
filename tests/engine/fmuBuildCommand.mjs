@@ -13,6 +13,7 @@
 //   node tests/engine/fmuBuildCommand.mjs [path/to/konjugateEngine]
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,7 +102,18 @@ try {
         await new Promise((done) => setTimeout(done, 100));
     }
     assert.ok(await stat(rebuilt.libraryPath), 'A cancelled rebuild keeps the build before it.');
-    lines.push('rebuild, prefer, cancel');
+    // A lock left by an engine that was killed (its process ended) is taken over at once, not after ten minutes; one whose holder is still
+    // running is waited for until its time is past.
+    const { hostname } = await import('node:os');
+    const lockPath = join(engineBuilds, `${built.record.key}.lock`);
+    const ended = spawnSync(process.execPath, ['-e', '']).pid;
+    await writeFile(lockPath, `${ended} ${hostname().replace(/\s/g, '_')} ${Math.floor(Date.now() / 1000) + 3600}\n`);
+    const takenAt = Date.now();
+    assert.equal((await engineBuild(after, { force: true })).status, 'built', 'A dead engine\'s lock is taken over.');
+    assert.ok(Date.now() - takenAt < 60_000);
+    await writeFile(lockPath, `${process.pid} ${hostname().replace(/\s/g, '_')} ${Math.floor(Date.now() / 1000) + 2}\n`);
+    assert.equal((await engineBuild(after, { force: true })).status, 'built', 'A live holder\'s lock is taken over once its time is past.');
+    lines.push('rebuild, prefer, cancel, a dead or expired lock taken over');
 
     // 3. Refusals, the same words; and in another language.
     const same = async (archive, expected) => {

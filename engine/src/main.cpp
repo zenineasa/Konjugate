@@ -944,13 +944,15 @@ int main(int argc, char** argv) {
         auto pluginCode = coded ? konjugate::pluginRefusalCode(coded->code()) : std::string();
         // An FMU that cannot be run, likewise (FMU_NOT_INSTALLED, ...).
         if (pluginCode.empty() && coded) pluginCode = konjugate::fmu::fmuRefusalCode(coded->code());
+        // A project the preparation cannot read (a damaged relationship array), likewise (RELATIONSHIP_ARRAY_INVALID).
+        if (pluginCode.empty() && coded) pluginCode = konjugate::preparationRefusalCode(coded->code());
         std::cerr << (pluginCode.empty() ? std::string("ENGINE_FAILURE") : pluginCode) << ": " << error.what() << '\n';
         // For the app (KONJUGATE_APP_EVENTS=json), a plugin refused or Konjugate's Python not made ready by its code and values, to say it in
         // the person's language as it did when it did those itself.
         if (coded && (!pluginCode.empty() || coded->code() == "pythonNotPrepared") && std::getenv("KONJUGATE_APP_EVENTS") && std::string(std::getenv("KONJUGATE_APP_EVENTS")) == "json") {
             std::cerr << "PREPARATION_REFUSED " << konjugate::pluginRefusalJson(*coded) << '\n';
         }
-        // A plugin or an FMU refused is the input's (3), as the portable commands say it; only the engine's own failure is 5.
+        // A plugin or an FMU refused, or a project that cannot be read, is the input's (3), as the portable commands say it; only the engine's own failure is 5.
         konjugate::exitImmediately(pluginCode.empty() ? 5 : 3);
     }
 }

@@ -22,10 +22,12 @@ import json
 import math
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import weakref
 from pathlib import Path
 
 __version__ = "development"
@@ -152,6 +154,23 @@ def read_table(path):
 
 # ---- Running the engine ---------------------------------------------------------------------------------------------------------------
 
+def _stop(child):
+    """Stops an engine this started, as Ctrl-C in a terminal stops it: asked first (SIGINT, or on Windows the end of its process), so it
+    ends the programs it started in process groups of their own and a batch ends its workers; killed only if it has not ended after ten
+    seconds."""
+    try:
+        if os.name == "nt":
+            child.terminate()
+        else:
+            child.send_signal(signal.SIGINT)
+        child.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+    except OSError:
+        pass
+
+
 def command(*arguments, check=True, password=None, progress=False):
     """Runs `konjugate <arguments>` and returns its subprocess.CompletedProcess (stdout and stderr as text). With check, a nonzero exit
     raises KonjugateError read from its `CODE: message` line. With progress, standard output is printed as it comes."""
@@ -159,33 +178,30 @@ def command(*arguments, check=True, password=None, progress=False):
     if password is not None:
         environment["KONJUGATE_PASSWORD"] = password
     line = [engine_path(), *[str(argument) for argument in arguments]]
-    if progress:
-        child = subprocess.Popen(line, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                                 errors="replace", env=environment)
-        printed = []
-        errors = []
-        # Standard error read meanwhile, on a thread of its own: an engine that writes more of it than a pipe holds (a compiler's
-        # diagnostics, a program's prints) would otherwise wait for it to be read while this waits for standard output to end.
-        reader = threading.Thread(target=lambda: errors.append(child.stderr.read()), daemon=True)
-        reader.start()
-        try:
-            for text in child.stdout:
-                printed.append(text)
+    child = subprocess.Popen(line, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                             errors="replace", env=environment)
+    printed = []
+    errors = []
+    # Standard error read meanwhile, on a thread of its own: an engine that writes more of it than a pipe holds (a compiler's
+    # diagnostics, a program's prints) would otherwise wait for it to be read while this waits for standard output to end.
+    reader = threading.Thread(target=lambda: errors.append(child.stderr.read()), daemon=True)
+    reader.start()
+    try:
+        for text in child.stdout:
+            printed.append(text)
+            if progress:
                 sys.stdout.write(text)
                 sys.stdout.flush()
-            child.wait()
-        except BaseException:
-            # Interrupted (KeyboardInterrupt in a notebook): the engine is stopped, not left running.
-            child.kill()
-            child.wait()
-            raise
-        finally:
-            reader.join()
-            child.stdout.close()
-            child.stderr.close()
-        completed = subprocess.CompletedProcess(line, child.returncode, "".join(printed), "".join(errors))
-    else:
-        completed = subprocess.run(line, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", env=environment)
+        child.wait()
+    except BaseException:
+        # Interrupted (KeyboardInterrupt in a notebook): the engine is stopped, not left running, and its own programs with it.
+        _stop(child)
+        raise
+    finally:
+        reader.join()
+        child.stdout.close()
+        child.stderr.close()
+    completed = subprocess.CompletedProcess(line, child.returncode, "".join(printed), "".join(errors))
     if check and completed.returncode != 0:
         raise _refusal(completed)
     return completed
@@ -278,13 +294,21 @@ class BatchResult:
     `failed` (rows), `summary` (summary.csv: a line per finished row) and `parameters` (parameters.csv) as tables, and `row(n)`, the CSV of
     row n (counting from 1)."""
 
-    def __init__(self, output_dir, output=""):
+    def __init__(self, output_dir, output="", temporary=False):
         self.output_dir = Path(output_dir)
         self.output = output
         with open(self.output_dir / "batch.json", encoding="utf-8") as stream:
             self.info = json.load(stream)
         self.succeeded = self.info.get("succeeded", 0)
         self.failed = self.info.get("failed", 0)
+        # A folder batch() made for itself (no output_dir given) is removed with the result: when it is no longer used, at the latest when
+        # Python ends, or by remove().
+        self._remover = weakref.finalize(self, shutil.rmtree, str(self.output_dir), True) if temporary else None
+
+    def remove(self):
+        """Removes the batch's folder now, when batch() made it for itself (no output_dir given)."""
+        if self._remover is not None:
+            self._remover()
 
     @property
     def summary(self):
@@ -361,6 +385,14 @@ def _slice(value):
     return f"{int(index)}/{int(count)}"
 
 
+def _summary_item(name):
+    # One output of a list: quoted, as --summary reads a name holding a comma or a quote (its quotes doubled).
+    name = str(name)
+    if "," in name or '"' in name:
+        return '"' + name.replace('"', '""') + '"'
+    return name
+
+
 def batch(project, table=None, *, ranges=None, samples=None, seed=None, output_dir=None, slice=None, jobs=None, summary=None,
           configuration=None, target_time=None, record_array_parts=False, no_fmus=False, build_fmus=False, library=None, toolchains=None,
           cache=None, password=None, progress=False):
@@ -369,9 +401,11 @@ def batch(project, table=None, *, ranges=None, samples=None, seed=None, output_d
     `table` is a CSV file, a DataFrame, a dict of columns ({"Conduction.conductance": [20, 45]}) or a list of dicts, its columns named as
     the engine names them (a shared parameter by its name, a node's or relationship's as "Owner.symbol", a start value as "Owner.state").
     Or, in place of a table, a seeded Latin hypercube: `ranges` ({"Owner.symbol": (minimum, maximum)}), `samples` and `seed`.
-    `output_dir` is the batch's folder (a new temporary one when not given); run again into it, the batch runs only the rows not there yet.
+    `output_dir` is the batch's folder (a new temporary one when not given, removed with the result); run again into it, the batch runs
+    only the rows not there yet.
     `slice` is (i, n) or "i/n", `jobs` the rows run at once, `summary` the outputs summary.csv gives ("Owner.state", "max(Owner.state)",
-    ...). A row that fails is recorded in the result, not raised; a refusal of the batch itself raises KonjugateError."""
+    ...; a list's names may hold commas). A row that fails is recorded in the result, not raised; a refusal of the batch itself raises
+    KonjugateError."""
     if (table is None) == (ranges is None):
         raise TypeError("give a table, or ranges with samples and seed, not both")
     made = output_dir is None
@@ -379,7 +413,7 @@ def batch(project, table=None, *, ranges=None, samples=None, seed=None, output_d
         output_dir = tempfile.mkdtemp(prefix="konjugate-batch-")
     try:
         return _batch(project, table, ranges, samples, seed, output_dir, slice, jobs, summary, configuration, target_time, record_array_parts,
-                      no_fmus, build_fmus, library, toolchains, cache, password, progress)
+                      no_fmus, build_fmus, library, toolchains, cache, password, progress, made)
     except BaseException:
         # A folder made here for a batch that was refused (or interrupted) is not left behind.
         if made:
@@ -388,7 +422,7 @@ def batch(project, table=None, *, ranges=None, samples=None, seed=None, output_d
 
 
 def _batch(project, table, ranges, samples, seed, output_dir, slice, jobs, summary, configuration, target_time, record_array_parts, no_fmus,
-           build_fmus, library, toolchains, cache, password, progress):
+           build_fmus, library, toolchains, cache, password, progress, temporary=False):
     arguments = ["batch", os.fspath(project)]
     with tempfile.TemporaryDirectory(prefix="konjugate-") as scratch:
         if table is not None:
@@ -413,13 +447,13 @@ def _batch(project, table, ranges, samples, seed, output_dir, slice, jobs, summa
         if jobs is not None:
             arguments += ["--jobs", str(int(jobs))]
         if summary:
-            arguments += ["--summary", summary if isinstance(summary, str) else ",".join(summary)]
+            arguments += ["--summary", summary if isinstance(summary, str) else ",".join(_summary_item(item) for item in summary)]
         arguments += _flags(configuration, target_time, record_array_parts, no_fmus, build_fmus, library, toolchains, cache)
         completed = command(*arguments, check=False, password=password, progress=progress)
     # 1: some rows failed, which the result records.
     if completed.returncode not in (0, 1) or not (Path(output_dir) / "batch.json").is_file():
         raise _refusal(completed)
-    return BatchResult(output_dir, completed.stdout)
+    return BatchResult(output_dir, completed.stdout, temporary)
 
 
 def batch_merge(directories, output_dir, *, progress=False):

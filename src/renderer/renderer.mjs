@@ -2771,14 +2771,6 @@ function arrayMemberNameById(id) {
     return found ? arrayMemberName(found.record, found.member) : undefined;
 }
 
-// A document as the engine is given it, however a run, a fit or a comparison reaches it: the project as it is. The engine prepares it
-// itself (docs/proposals/engineCommandLine.md, stage 2): an array's live parameter linked to a shared parameter of its own (first, so its
-// id is the one the live controls use), its in ports' test signals applied, its components flattened, its groups' records taken off, its
-// relationship arrays packed as a file holds them and its algebraic states marked, as this did before.
-function documentForEngine(document_) {
-    return document_;
-}
-
 // How many relationships the model has: its own and every member of its packed arrays.
 function relationshipCount() {
     return heldRelationships().count();
@@ -10333,7 +10325,7 @@ function scheduleEngineValidation(projectDocument = null) {
             // The model as a run would have it: a part this window cannot run live (an FMU in the web edition) is checked, and run, as its
             // fitted version, so a fitted FMU node does not stop Start there.
             const { document: validated } = withFittedWhereCannotRun(projectDocument ?? serializeProjectDocument(), partCannotRunHere);
-            const result = await window.engine.validate(await engineContent(documentForEngine(validated)), { supersede: 'model' });
+            const result = await window.engine.validate(await engineContent(validated), { supersede: 'model' });
             // A cancelled validation was superseded by a newer one, which will render its own result.
             if (result.cancelled || revision !== validationRevision) return;
             if (!result.available) {
@@ -14160,8 +14152,8 @@ async function startSspCompare({ offer, original }) {
         const configuration = original.configuration;
         const { id: _id, name: _name, ...openedRun } = activeRunConfiguration() ?? {};
         const openedConfiguration = { ...openedRun, targetTime: configuration.targetTime, pacing: { mode: 'fastest' } };
-        const before = await window.engine.run(await engineContent(documentForEngine(original.document)), configuration);
-        const after = await window.engine.run(await engineContent(documentForEngine(serializeProjectDocument())), openedConfiguration);
+        const before = await window.engine.run(await engineContent(original.document), configuration);
+        const after = await window.engine.run(await engineContent(serializeProjectDocument()), openedConfiguration);
         if (!before.available || !after.available) throw new Error(t('engineUnavailable.simulation'));
         if (!before.result || !after.result) throw new Error(before.error ?? after.error ?? t('notices.exportSsp.runFailed'));
         const comparison = compareSspRuns({
@@ -14387,7 +14379,7 @@ async function startSimulation() {
         // moment it is asked for, so nothing seen with the one before counts as seen with it while the engine is starting.
         if (tour.active) tutorialRunModel = { jobId: null, document: runDocument, finished: false };
         // The project run on its own: its in ports' test signals applied (stage 6); an instance or an export never applies them.
-        const execution = await window.engine.start(await engineContent(documentForEngine(runDocument)), {
+        const execution = await window.engine.start(await engineContent(runDocument), {
             ...configuration,
             targetTime: runLaunchSettings.targetTime,
             pacing: runLaunchSettings.pacing,
@@ -18098,7 +18090,7 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
             updateAssistantCollapsedStatus(t('assistant.status.ready'));
             return { valid: true, changes: structuredClone(prepared.changes) };
         }
-        const validation = await window.engine.validate(await engineContent(documentForEngine(prepared.document)));
+        const validation = await window.engine.validate(await engineContent(prepared.document));
         if (validation.cancelled || revision !== assistantPreviewRevision) return { valid: false, superseded: true };
         if (!validation.available) throw new LocalizedError('assistant.validatorUnavailable');
         if (!validation.report.valid) {
@@ -18649,7 +18641,7 @@ async function commitCausalInference() {
         status.textContent = localizedMessage(error);
         return;
     }
-    const validation = await window.engine.validate(await engineContent(documentForEngine(prepared.document)));
+    const validation = await window.engine.validate(await engineContent(prepared.document));
     if (validation.cancelled) return;
     if (!validation.available || !validation.report.valid) {
         status.className = 'equationDiagnostics';
@@ -19947,7 +19939,7 @@ async function runParameterTuningReplay() {
     rememberReplaySetup();
     status.textContent = t('tuning.replay.replaying', { span: formatDuration(plan.configuration.targetTime) });
     try {
-        const run = await window.engine.run(await engineContent(documentForEngine(plan.document)), plan.configuration);
+        const run = await window.engine.run(await engineContent(plan.document), plan.configuration);
         if (parameterTuningReplay !== replay) return; // the card was reset while it ran
         if (!run.available) throw new Error(t('engineUnavailable.simulation'));
         replay.lastRun = { plan, series: resultSeriesForStateIds(run.result, plan.outputs.map((output) => output.stateId)) };
@@ -20232,7 +20224,7 @@ async function calibrateOnStretch() {
     $('#replayCalibrateRows').replaceChildren();
     status.textContent = t('tuning.calibrate.running', { span: formatDuration(plan.steps * Number($('#replayCalibrateStep').value)), outputs: plan.outputs.join(listSeparator()) });
     try {
-        const result = await window.engine.fit(JSON.stringify(documentForEngine(plan.document)), plan.csv, { backend: $('#parameterTuningBackend').value || 'nlopt-bobyqa', maxIterations: 400 });
+        const result = await window.engine.fit(JSON.stringify(plan.document), plan.csv, { backend: $('#parameterTuningBackend').value || 'nlopt-bobyqa', maxIterations: 400 });
         if (!result.available) throw new Error(t('engineUnavailable.fitting'));
         replayCalibration = { report: result.report, tunable };
         const label = (parameterId) => { const parameter = tunable.find((entry) => entry.parameterId === parameterId); return parameter ? `${parameter.edgeName ?? parameter.ownerName} · ${parameter.name}` : t('tuning.parameterN', { id: parameterId }); };
@@ -20477,7 +20469,7 @@ async function renderParameterTuningComparison() {
 
         const document_ = documentWithFittedValues();
 
-        const runResult = await window.engine.run(await engineContent(documentForEngine(document_)), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
+        const runResult = await window.engine.run(await engineContent(document_), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
         if (!runResult.available) throw new Error(t('engineUnavailable.simulation'));
 
         const simulatedByState = resultSeriesForStateIds(runResult.result, parameterTuningState.mapping.map((entry) => entry.stateId));
@@ -20706,7 +20698,7 @@ $('#runParameterTuning').addEventListener('click', async () => {
     setParameterTuningRunning(true);
     try {
         // An array's parameter to fit linked to a shared parameter of its own, one variable for every member.
-        const content = JSON.stringify(documentForEngine(withArrayTuningLinked(serializeProjectDocument())));
+        const content = JSON.stringify(withArrayTuningLinked(serializeProjectDocument()));
         const config = { backend: $('#parameterTuningBackend').value, maxIterations: simulations, ...(seconds ? { maxSeconds: seconds } : {}), ...(objective ? { objective } : {}) };
         const result = await window.engine.fit(content, parameterTuningState.csvContent, config);
         if (run.discarded) return;
@@ -20785,8 +20777,8 @@ async function renderParameterTuningObjectiveOutcome(run, objective) {
         if (!stateIds.length) return;
         status.textContent = `${summary} ${t('tuning.outcome.plotting')}`;
         const configuration = { globalTimeStep: objective.timeStep, outputInterval: objective.timeStep, targetTime: objective.targetTime };
-        const before = await window.engine.run(await engineContent(documentForEngine(serializeProjectDocument())), configuration);
-        const after = await window.engine.run(await engineContent(documentForEngine(documentWithFittedValues())), configuration);
+        const before = await window.engine.run(await engineContent(serializeProjectDocument()), configuration);
+        const after = await window.engine.run(await engineContent(documentWithFittedValues()), configuration);
         if (!before.available || !after.available) throw new Error(t('engineUnavailable.simulation'));
         const beforeSeries = resultSeriesForStateIds(before.result, stateIds);
         const afterSeries = resultSeriesForStateIds(after.result, stateIds);
@@ -20839,7 +20831,7 @@ async function applyFittedValues(values) {
     } catch (error) {
         return { applied: false, message: localizedMessage(error) };
     }
-    const validation = await window.engine.validate(await engineContent(documentForEngine(prepared.document)));
+    const validation = await window.engine.validate(await engineContent(prepared.document));
     if (validation.cancelled) return { applied: false, message: '' };
     if (!validation.available || !validation.report.valid) {
         return {
@@ -25502,8 +25494,8 @@ async function runFittedCompare() {
         const configuration = { ...settings, targetTime: runUntil(), pacing: { mode: 'fastest' } };
         syncComponents();
         const document_ = serializeProjectDocument();
-        const live = await window.engine.run(await engineContent(documentForEngine(withFittedUse(document_, 'live', context.part))), configuration);
-        const fitted = await window.engine.run(await engineContent(documentForEngine(withFittedUse(document_, 'fitted', context.part))), configuration);
+        const live = await window.engine.run(await engineContent(withFittedUse(document_, 'live', context.part)), configuration);
+        const fitted = await window.engine.run(await engineContent(withFittedUse(document_, 'fitted', context.part)), configuration);
         if (!live.available || !fitted.available) throw new Error(t('engineUnavailable.simulation'));
         if (!live.result || !fitted.result) throw new Error(live.error ?? fitted.error ?? t('cards.fitted.compareFailed'));
         const ids = stateIds.map((id) => (Number.isNaN(Number(id)) ? id : Number(id)));
@@ -25807,7 +25799,7 @@ async function objectiveTrial() {
     if (problem) return { error: problem };
     const unbound = parameterTuningProgram.bindings.find((binding) => !binding.key || (binding.kind === 'measured' ? !binding.column : binding.id === null || binding.id === undefined));
     if (unbound) return { error: t('tuning.objectiveTest.unbound', { key: unbound.key }) };
-    const run = await window.engine.run(await engineContent(documentForEngine(serializeProjectDocument())), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
+    const run = await window.engine.run(await engineContent(serializeProjectDocument()), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
     if (!run?.available) return { error: t('tuning.objectiveTest.engineUnavailable') };
     const times = (run.result?.samples ?? []).map((sample) => Number(sample.time));
     const stateSeries = resultSeriesForStateIds(run.result, parameterTuningProgram.bindings.filter((binding) => binding.kind === 'state').map((binding) => binding.id));
